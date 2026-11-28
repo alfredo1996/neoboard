@@ -101,6 +101,15 @@ describe.each([
     );
   });
 
+  it("fails with 'other' when a 200 answer holds no completion", async () => {
+    reply = () => ({ status: 200, json: {} });
+    const e = await failure(
+      completeWith(cfg(), req, new AbortController().signal),
+    );
+    expect(e).toBeInstanceOf(ProviderError);
+    expect(e?.code).toBe("other");
+  });
+
   it.each([
     [401, "auth"],
     [403, "auth"],

@@ -10,7 +10,7 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
-import { sameTarget } from "@/lib/ai/same-target";
+import { KIND_USES_ADDRESS, sameTarget } from "@/lib/ai/same-target";
 import { decryptKey, getProviderRow, providerBodySchema } from "@/lib/ai/store";
 
 /**
@@ -70,7 +70,7 @@ export async function PUT(request: Request) {
     if (body.kind === "anthropic" && !credentialsEncrypted) {
       return apiError("VALIDATION_ERROR", "Enter the API key.");
     }
-    const baseUrl = body.kind === "openai-compatible" ? body.baseUrl! : null;
+    const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
 
     const values = {
       tenantId,
@@ -80,12 +80,18 @@ export async function PUT(request: Request) {
       model: body.model,
       updatedBy: userId,
     };
+    // A kept key stays in SQL: the update does not write the ciphertext read
+    // above back, so a key rotation that lands in between is not undone.
+    const { credentialsEncrypted: _written, ...rest } = values;
     await db
       .insert(modelProviders)
       .values(values)
       .onConflictDoUpdate({
         target: modelProviders.tenantId,
-        set: { ...values, updatedAt: new Date() },
+        set: {
+          ...(kept && !body.apiKey ? rest : values),
+          updatedAt: new Date(),
+        },
       });
 
     auditRequest(request, {

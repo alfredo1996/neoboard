@@ -226,6 +226,63 @@ describe("Model provider page", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(true);
   });
 
+  /** A fetch whose answer to `hold` waits until `release()`. */
+  function held(
+    hold: (url: string, method: string) => boolean,
+    answer: unknown,
+  ) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (hold(url, method)) {
+        await gate;
+        return envelope(answer);
+      }
+      return envelope(SAVED);
+    }) as never;
+    return release;
+  }
+
+  it("a Test answer that arrives after an edit is dropped, not shown beside the new model", async () => {
+    const release = held((u) => u.endsWith("/test"), {
+      success: true,
+      code: "ok",
+      message: "Works. claude-x answered.",
+    });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Test" }));
+    type("Model", "claude-z");
+    release();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Works\./)).toBeNull();
+  });
+
+  it("edits typed while Save is pending survive the refresh", async () => {
+    const release = held((_u, m) => m === "PUT", { success: true });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    type("Model", "claude-typed-meanwhile");
+    release();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(screen.getByLabelText("Model")).toHaveValue(
+      "claude-typed-meanwhile",
+    );
+  });
+
+  it("Remove is disabled while Save is pending", async () => {
+    held((_u, m) => m === "PUT", { success: true });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByRole("button", { name: "Remove provider" }),
+    ).toBeDisabled();
+  });
+
   it("says who can see it on a 403", async () => {
     global.fetch = vi
       .fn()

@@ -7,8 +7,17 @@ export function sameTarget(
   a: { kind: string; baseUrl?: string | null },
   b: { kind: string; baseUrl?: string | null },
 ): boolean {
-  return a.kind === b.kind && originOf(a.baseUrl) === originOf(b.baseUrl);
+  return (
+    a.kind === b.kind &&
+    (!KIND_USES_ADDRESS[a.kind] || originOf(a.baseUrl) === originOf(b.baseUrl))
+  );
 }
+
+/** Whether a kind sends to an address the admin types; the others have a fixed host. */
+export const KIND_USES_ADDRESS: Record<string, boolean> = {
+  anthropic: false,
+  "openai-compatible": true,
+};
 
 function originOf(url: string | null | undefined): string {
   if (!url) return "";

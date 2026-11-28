@@ -70,8 +70,22 @@ function fromAbort(signal: AbortSignal): ProviderError | null {
     : null;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return ""; // an unparseable base URL is reported without a host
+  }
+}
+
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "/") end--;
+  return s.slice(0, end);
+}
+
 const openAiCompatible: Adapter = async (config, req, signal) => {
-  const url = `${(config.baseUrl ?? "").replace(/\/+$/, "")}/chat/completions`;
+  const url = `${trimTrailingSlashes(config.baseUrl ?? "")}/chat/completions`;
   const post = (limit: "max_tokens" | "max_completion_tokens") =>
     fetch(url, {
       method: "POST",
@@ -96,17 +110,21 @@ const openAiCompatible: Adapter = async (config, req, signal) => {
     let res = await post("max_tokens");
     if (res.status === 400) {
       const text = await res.text();
-      if (text.includes("max_completion_tokens")) {
-        res = await post("max_completion_tokens");
-      } else {
-        throw fromStatus(400);
-      }
+      if (!text.includes("max_completion_tokens")) throw fromStatus(400);
+      res = await post("max_completion_tokens");
     }
     if (!res.ok) throw fromStatus(res.status);
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
-    return data.choices?.[0]?.message?.content ?? "";
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== "string") {
+      throw new ProviderError(
+        "other",
+        "The provider's answer held no completion. The address may not be the API's.",
+      );
+    }
+    return content;
   } catch (e) {
     if (e instanceof ProviderError) throw e;
     const timeout = fromAbort(signal);
@@ -118,17 +136,11 @@ const openAiCompatible: Adapter = async (config, req, signal) => {
         "The provider's answer was not JSON. The address may not be the API's.",
       );
     }
-    let host = "";
-    try {
-      host = new URL(url).host;
-    } catch {
-      // an unparseable base URL is reported without a host
-    }
     throw new ProviderError(
       "unreachable",
       "Could not reach the provider.",
       undefined,
-      host,
+      hostOf(url),
     );
   }
 };
@@ -155,6 +167,12 @@ const anthropic: Adapter = async (config, req, signal) => {
       },
       { signal },
     );
+    if (!Array.isArray(msg.content)) {
+      throw new ProviderError(
+        "other",
+        "The provider's answer held no completion.",
+      );
+    }
     return msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   } catch (e) {
     const timeout = fromAbort(signal);

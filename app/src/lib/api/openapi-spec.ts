@@ -1100,7 +1100,7 @@ const SPEC = {
         summary: "Save the workspace's model provider",
         description:
           "Admin only. One provider per workspace; this replaces it. A blank `apiKey` keeps the stored key, but only when " +
-          "`kind` is unchanged. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
+          "`kind` and the `baseUrl` origin are both unchanged. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
           "`model_provider.update` audit entry saying that the key changed, never the key.",
         requestBody: jsonBody("#/components/schemas/ModelProviderRequest"),
         responses: {
@@ -1132,8 +1132,9 @@ const SPEC = {
         summary: "Test a model provider with the form's values",
         description:
           "Admin only. Sends one tiny completion with the body's values, saved or not, and answers inside 15 seconds. " +
-          "Always 200 once the body is valid: `success` and a `code` (`ok`, `auth`, `model`, `unreachable`, `timeout`, " +
-          "`key_unreadable`, `other`) with a message in words. A blank `apiKey` uses the stored key of the same kind.",
+          "Answers 200 once the body is valid: `success` and a `code` (`ok`, `auth`, `model`, `unreachable`, `timeout`, " +
+          "`key_unreadable`, `other`) with a message in words. A blank `apiKey` uses the stored key only for the same `kind` and `baseUrl` origin; " +
+          "with no key to use, Anthropic answers 400 `VALIDATION_ERROR`.",
         requestBody: jsonBody("#/components/schemas/ModelProviderRequest"),
         responses: {
           200: jsonResponse(
@@ -3185,7 +3186,7 @@ const SPEC = {
           apiKey: {
             type: "string",
             description:
-              "Write-only. Blank keeps the stored key when `kind` is unchanged.",
+              "Write-only. Blank keeps the stored key when `kind` and the `baseUrl` origin are unchanged.",
           },
           model: {
             type: "string",

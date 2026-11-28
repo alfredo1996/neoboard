@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AlertDescription,
@@ -70,9 +70,16 @@ export default function ModelProviderPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
   useEffect(load, []);
 
+  // Bumped on every edit, so a Test answer for an older draft is dropped.
+  const testGen = useRef(0);
+  function resetTest() {
+    testGen.current++;
+    setTest(IDLE);
+  }
+
   function edit(patch: Partial<Draft>) {
     setDraft((d) => (d ? { ...d, ...patch } : d));
-    setTest(IDLE);
+    resetTest();
   }
 
   function pickKind(kind: Kind) {
@@ -85,11 +92,12 @@ export default function ModelProviderPage() {
       apiKey: "",
       model: same ? data.model : "",
     });
-    setTest(IDLE);
+    resetTest();
   }
 
   async function runTest() {
     if (!draft) return;
+    const gen = ++testGen.current;
     setTest({ state: "busy" });
     try {
       const res = await fetch("/api/model-provider/test", {
@@ -100,8 +108,10 @@ export default function ModelProviderPage() {
       const r = await unwrapResponse<{ success: boolean; message: string }>(
         res,
       );
+      if (gen !== testGen.current) return;
       setTest({ state: "done", success: r.success, message: r.message });
     } catch (e) {
+      if (gen !== testGen.current) return;
       setTest({
         state: "done",
         success: false,
@@ -112,6 +122,7 @@ export default function ModelProviderPage() {
 
   async function save() {
     if (!draft) return;
+    const sent = draft;
     setSaving(true);
     try {
       const res = await fetch("/api/model-provider", {
@@ -124,8 +135,9 @@ export default function ModelProviderPage() {
         await fetch("/api/model-provider"),
       );
       setData(fresh);
-      setDraft(draftFrom(fresh));
-      setTest(IDLE);
+      // Edits typed while the save ran are kept.
+      setDraft((d) => (d === sent ? draftFrom(fresh) : d));
+      resetTest();
       toast({ title: "Saved. AI features are on." });
     } catch (e) {
       toast({
@@ -146,7 +158,7 @@ export default function ModelProviderPage() {
       const off: ProviderData = { configured: false };
       setData(off);
       setDraft(draftFrom(off));
-      setTest(IDLE);
+      resetTest();
       toast({ title: "Provider removed. AI features are off." });
     } catch (e) {
       toast({
@@ -284,7 +296,7 @@ export default function ModelProviderPage() {
                     disabled={busy}
                     onClick={() => {
                       setDraft(draftFrom(data));
-                      setTest(IDLE);
+                      resetTest();
                     }}
                   >
                     Cancel
@@ -396,6 +408,7 @@ export default function ModelProviderPage() {
               <Button
                 type="button"
                 variant="danger"
+                disabled={busy}
                 onClick={() => setConfirmRemove(true)}
               >
                 Remove provider

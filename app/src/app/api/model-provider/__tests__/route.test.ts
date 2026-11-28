@@ -10,7 +10,10 @@ const mockRequireAdmin =
   vi.fn<() => Promise<{ userId: string; tenantId: string }>>();
 const mockGetRow = vi.fn();
 const mockAudit = vi.fn();
-const upserted: { values?: Record<string, unknown> } = {};
+const upserted: {
+  values?: Record<string, unknown>;
+  set?: Record<string, unknown>;
+} = {};
 const mockDelete = vi.fn();
 
 vi.mock("@/lib/auth/session", () => ({ requireAdmin: mockRequireAdmin }));
@@ -25,7 +28,11 @@ vi.mock("@/lib/db", () => ({
     insert: () => ({
       values: (v: Record<string, unknown>) => {
         upserted.values = v;
-        return { onConflictDoUpdate: async () => undefined };
+        return {
+          onConflictDoUpdate: async (o: { set: Record<string, unknown> }) => {
+            upserted.set = o.set;
+          },
+        };
       },
     }),
     delete: () => ({ where: mockDelete }),
@@ -50,6 +57,7 @@ const stored = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   upserted.values = undefined;
+  upserted.set = undefined;
   mockRequireAdmin.mockResolvedValue({ userId: "admin-1", tenantId: "t-1" });
   mockGetRow.mockResolvedValue(null);
 });
@@ -135,6 +143,32 @@ describe("PUT", () => {
       model: "claude-y",
     });
     expect(mockAudit.mock.calls[0][1].details.keyChanged).toBe(false);
+  });
+
+  it("a blank key leaves the stored ciphertext to SQL: the update never writes it, so a rotation in between is not undone", async () => {
+    mockGetRow.mockResolvedValue(stored());
+    await put({ kind: "anthropic", apiKey: "", model: "claude-y" });
+    expect(upserted.set).not.toHaveProperty("credentialsEncrypted");
+    expect(upserted.set).toMatchObject({ model: "claude-y" });
+
+    await put({ kind: "anthropic", apiKey: "sk-ant-new", model: "claude-y" });
+    expect(upserted.set).toHaveProperty("credentialsEncrypted");
+  });
+
+  it("an Anthropic save keeps its key whatever stray address the body carries", async () => {
+    const row = stored();
+    mockGetRow.mockResolvedValue(row);
+    const res = await put({
+      kind: "anthropic",
+      baseUrl: "http://stray.example/v1",
+      apiKey: "",
+      model: "claude-y",
+    });
+    expect(res.status).toBe(200);
+    expect(upserted.values).toMatchObject({
+      credentialsEncrypted: row.credentialsEncrypted,
+      baseUrl: null,
+    });
   });
 
   it("keeps the key for the same address, written differently, but not for another origin", async () => {

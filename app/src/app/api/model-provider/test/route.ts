@@ -6,6 +6,7 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { completeWith, ProviderError } from "@/lib/ai/provider";
+import { KIND_USES_ADDRESS } from "@/lib/ai/same-target";
 import {
   effectiveKey,
   getProviderRow,
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
       }
       const config = await toConfig({
         kind: body.kind,
-        baseUrl: body.kind === "openai-compatible" ? body.baseUrl! : null,
+        baseUrl: KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null,
         apiKey,
         model: body.model,
       });

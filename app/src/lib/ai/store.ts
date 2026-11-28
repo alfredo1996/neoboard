@@ -25,6 +25,16 @@ export class ModelProviderNotConfiguredError extends Error {
   }
 }
 
+/** The address is stored and returned in clear, so no user:pass@ in it. */
+function hasCredentials(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.username !== "" || u.password !== "";
+  } catch {
+    return false;
+  }
+}
+
 export const providerBodySchema = z
   .object({
     kind: z.enum(["anthropic", "openai-compatible"]),
@@ -39,6 +49,12 @@ export const providerBodySchema = z
         code: "custom",
         path: ["baseUrl"],
         message: "Enter an address that starts with http:// or https://.",
+      });
+    } else if (hasCredentials(v.baseUrl)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["baseUrl"],
+        message: "Put the key in the key field, not in the address.",
       });
     }
   });
