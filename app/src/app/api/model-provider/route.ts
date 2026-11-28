@@ -10,6 +10,7 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
+import { sameTarget } from "@/lib/ai/same-target";
 import { decryptKey, getProviderRow, providerBodySchema } from "@/lib/ai/store";
 
 /**
@@ -47,8 +48,8 @@ export async function GET() {
 
 /**
  * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model }
- * A blank key keeps the stored one, but only for the same kind: a key is never
- * sent to a different kind of server. Save does not wait on a passing Test.
+ * A blank key keeps the stored one, but only for the same kind and address origin: a saved key never
+ * goes to a host the admin just typed in. Save does not wait on a passing Test.
  */
 export async function PUT(request: Request) {
   try {
@@ -62,7 +63,7 @@ export async function PUT(request: Request) {
 
     const stored = await getProviderRow(tenantId);
     const kept =
-      !body.apiKey && stored?.kind === body.kind
+      !body.apiKey && stored && sameTarget(stored, body)
         ? stored.credentialsEncrypted
         : null;
     const credentialsEncrypted = body.apiKey ? encrypt(body.apiKey) : kept;

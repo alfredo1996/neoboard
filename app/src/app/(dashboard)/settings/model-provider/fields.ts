@@ -3,6 +3,8 @@
  * layout and the rules can be read (and tested) on their own.
  */
 
+import { sameTarget } from "@/lib/ai/same-target";
+
 export type Kind = "anthropic" | "openai-compatible";
 
 /** The kinds as data: the page lists these, and names no provider anywhere else. */
@@ -72,9 +74,9 @@ export const draftFrom = (data: ProviderData): Draft =>
       }
     : emptyDraft();
 
-/** A blank key keeps the saved one, but only for the same kind. */
+/** A blank key keeps the saved one, but only for the same kind and address origin. */
 export const keepsSavedKey = (data: ProviderData, d: Draft) =>
-  data.configured && data.hasKey && data.kind === d.kind;
+  data.configured && data.hasKey && sameTarget(data, d);
 
 export interface Errors {
   baseUrl?: string;
@@ -118,6 +120,13 @@ export function keyHelp(data: ProviderData, d: Draft): string {
       info.keyOptional
         ? "Leave it empty if this server needs no key."
         : `Enter a ${info.label} key.`
+    }`;
+  }
+  if (data.configured && data.hasKey) {
+    return `The saved key isn't sent to a different address. ${
+      info.keyOptional
+        ? "Leave it empty if this server needs no key."
+        : "Enter the key for this one."
     }`;
   }
   return info.keyOptional

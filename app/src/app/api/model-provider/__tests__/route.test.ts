@@ -137,6 +137,30 @@ describe("PUT", () => {
     expect(mockAudit.mock.calls[0][1].details.keyChanged).toBe(false);
   });
 
+  it("keeps the key for the same address, written differently, but not for another origin", async () => {
+    const row = stored({
+      kind: "openai-compatible",
+      baseUrl: "http://gpu:8000/v1",
+    });
+    mockGetRow.mockResolvedValue(row);
+    await put({
+      kind: "openai-compatible",
+      baseUrl: "http://gpu:8000/other",
+      model: "m",
+    });
+    expect(upserted.values).toMatchObject({
+      credentialsEncrypted: row.credentialsEncrypted,
+    });
+
+    upserted.values = undefined;
+    await put({
+      kind: "openai-compatible",
+      baseUrl: "http://evil.example/v1",
+      model: "m",
+    });
+    expect(upserted.values).toMatchObject({ credentialsEncrypted: null });
+  });
+
   it("asks for a key again when the kind changes: Anthropic needs one", async () => {
     mockGetRow.mockResolvedValue(
       stored({ kind: "openai-compatible", baseUrl: "http://x/v1" }),

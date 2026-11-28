@@ -72,9 +72,8 @@ function fromAbort(signal: AbortSignal): ProviderError | null {
 
 const openAiCompatible: Adapter = async (config, req, signal) => {
   const url = `${(config.baseUrl ?? "").replace(/\/+$/, "")}/chat/completions`;
-  let res: Response;
-  try {
-    res = await fetch(url, {
+  const post = (limit: "max_tokens" | "max_completion_tokens") =>
+    fetch(url, {
       method: "POST",
       signal,
       headers: {
@@ -83,17 +82,42 @@ const openAiCompatible: Adapter = async (config, req, signal) => {
       },
       body: JSON.stringify({
         model: config.model,
-        max_tokens: req.maxTokens,
+        [limit]: req.maxTokens,
         messages: [
           { role: "system", content: req.system },
           { role: "user", content: req.prompt },
         ],
       }),
     });
+  try {
+    // Ollama reads only max_tokens (its request struct has no other field) and
+    // vLLM takes both; OpenAI's newer models reject max_tokens with a 400 that
+    // names max_completion_tokens, so retry once, only on that answer.
+    let res = await post("max_tokens");
+    if (res.status === 400) {
+      const text = await res.text();
+      if (text.includes("max_completion_tokens")) {
+        res = await post("max_completion_tokens");
+      } else {
+        throw fromStatus(400);
+      }
+    }
+    if (!res.ok) throw fromStatus(res.status);
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data.choices?.[0]?.message?.content ?? "";
   } catch (e) {
+    if (e instanceof ProviderError) throw e;
     const timeout = fromAbort(signal);
     if (timeout) throw timeout;
     if (signal.aborted) throw e;
+    if (e instanceof SyntaxError) {
+      throw new ProviderError(
+        "other",
+        "The provider's answer was not JSON. The address may not be the API's.",
+      );
+    }
     let host = "";
     try {
       host = new URL(url).host;
@@ -107,11 +131,6 @@ const openAiCompatible: Adapter = async (config, req, signal) => {
       host,
     );
   }
-  if (!res.ok) throw fromStatus(res.status);
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  return data.choices?.[0]?.message?.content ?? "";
 };
 
 const anthropic: Adapter = async (config, req, signal) => {

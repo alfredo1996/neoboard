@@ -5,6 +5,7 @@ import { modelProviders, users } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { decrypt } from "@/lib/crypto/crypto";
 import { resolveContainerHost } from "@/lib/connector/container-host";
+import { sameTarget } from "./same-target";
 import {
   completeWith,
   ProviderError,
@@ -83,14 +84,15 @@ export function decryptKey(encrypted: string | null): string | null {
 
 /**
  * The key the form means: a typed one wins; a blank one keeps the stored key,
- * but only for the same kind, so a key is never sent to another kind of server.
+ * but only for the same kind and address origin, so a saved key never goes to a
+ * host the admin has just typed in.
  */
 export function effectiveKey(
-  body: Pick<ProviderBody, "kind" | "apiKey">,
-  stored: Pick<ProviderRow, "kind" | "credentialsEncrypted"> | null,
+  body: Pick<ProviderBody, "kind" | "baseUrl" | "apiKey">,
+  stored: Pick<ProviderRow, "kind" | "baseUrl" | "credentialsEncrypted"> | null,
 ): string | null {
   if (body.apiKey) return body.apiKey;
-  if (stored && stored.kind === body.kind) {
+  if (stored && sameTarget(stored, body)) {
     return decryptKey(stored.credentialsEncrypted);
   }
   return null;

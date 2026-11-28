@@ -335,7 +335,7 @@ export default function ModelProviderPage() {
                     NeoBoard runs in Docker.
                   </>
                 }
-                error={draft.baseUrl ? errors.baseUrl : undefined}
+                error={errors.baseUrl}
               >
                 <Input
                   className="font-mono"
@@ -352,6 +352,7 @@ export default function ModelProviderPage() {
               id="f-apiKey"
               optional={info.keyOptional}
               help={keyHelp(data, draft)}
+              error={errors.apiKey}
             >
               <Input
                 className="font-mono"
@@ -371,6 +372,7 @@ export default function ModelProviderPage() {
               label="Model"
               id="f-model"
               help="The model id exactly as the provider names it. Test checks that it exists."
+              error={errors.model}
             >
               <Input
                 className="font-mono"

@@ -97,6 +97,38 @@ describe("Model provider page", () => {
     expect(within(form()).getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
+  it("names every empty required field instead of only greying out Save", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(screen.getByText("Enter the API key.")).toBeInTheDocument();
+    expect(screen.getByText("Enter the model id.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/API key/)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(screen.getByText("Enter the server's address.")).toBeInTheDocument();
+    type("Model", "qwen");
+    expect(screen.queryByText("Enter the model id.")).toBeNull();
+  });
+
+  it("asks for the key again when the address origin changes", async () => {
+    stub({
+      ...SAVED,
+      kind: "openai-compatible",
+      baseUrl: "http://gpu:8000/v1",
+    });
+    await loaded();
+    expect(screen.getByText(/A key is saved/)).toBeInTheDocument();
+    type(/Address/, "http://gpu:8000/other");
+    expect(screen.getByText(/A key is saved/)).toBeInTheDocument();
+    type(/Address/, "http://evil.example/v1");
+    expect(screen.queryByText(/A key is saved/)).toBeNull();
+    expect(
+      screen.getByText(/isn't sent to a different address/),
+    ).toBeInTheDocument();
+  });
+
   it("an OpenAI-compatible provider needs an address but no key", async () => {
     stub(NOT_SET);
     await loaded();

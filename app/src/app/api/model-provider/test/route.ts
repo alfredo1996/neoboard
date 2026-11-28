@@ -21,7 +21,7 @@ function failureMessage(e: ProviderError, model: string): string {
     case "auth":
       return `The provider rejected the key${http}. Check the key, then test again.`;
     case "model":
-      return `The provider doesn't know the model "${model}"${http}. Check the id against the provider's model list.`;
+      return `The provider doesn't know the model "${model}"${http}. Check the id against the provider's model list. A 404 also means the address may not be the API's: it should end in /v1.`;
     case "unreachable":
       return `Couldn't reach ${e.host || "the provider"}. Check the address and that the server is running.`;
     case "timeout":

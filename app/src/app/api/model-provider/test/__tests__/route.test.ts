@@ -71,6 +71,7 @@ describe("POST /api/model-provider/test", () => {
   it("uses the stored key for a blank key of the same kind, but not across kinds", async () => {
     mockGetRow.mockResolvedValue({
       kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
       credentialsEncrypted: encrypt("sk-stored"),
     });
     await post({ ...form, apiKey: "" });
@@ -84,6 +85,17 @@ describe("POST /api/model-provider/test", () => {
     expect(mockComplete.mock.calls[1][0].apiKey).toBeNull();
   });
 
+  it("a changed address with a blank key never sends the saved key to the new host", async () => {
+    mockGetRow.mockResolvedValue({
+      kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+      credentialsEncrypted: encrypt("sk-stored"),
+    });
+    await post({ ...form, baseUrl: "http://evil.example/v1", apiKey: "" });
+    expect(mockComplete.mock.calls[0][0].apiKey).toBeNull();
+    expect(JSON.stringify(mockComplete.mock.calls)).not.toContain("sk-stored");
+  });
+
   it("answers 400 for Anthropic with no key to test", async () => {
     const res = await post({ kind: "anthropic", model: "m" });
     expect(res.status).toBe(400);
@@ -93,6 +105,11 @@ describe("POST /api/model-provider/test", () => {
   it.each([
     [new ProviderError("auth", "x", 401), "rejected the key", "401"],
     [new ProviderError("model", "x", 404), "doesn't know the model", "404"],
+    [
+      new ProviderError("model", "x", 404),
+      "address may not be the API's",
+      "404",
+    ],
     [
       new ProviderError("unreachable", "x", undefined, "localhost:11434"),
       "Couldn't reach localhost:11434",
@@ -121,6 +138,7 @@ describe("POST /api/model-provider/test", () => {
   it("says the saved key can't be read when it won't decrypt", async () => {
     mockGetRow.mockResolvedValue({
       kind: "openai-compatible",
+      baseUrl: form.baseUrl,
       credentialsEncrypted: "x:y:z",
     });
     const data = (await (await post({ ...form, apiKey: "" })).json()).data;

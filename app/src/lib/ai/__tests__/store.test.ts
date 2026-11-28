@@ -19,6 +19,12 @@ vi.mock("@/lib/db", () => {
   chain.limit = () => mockRows();
   return { db: chain };
 });
+vi.mock("@/lib/connector/is-containerised", () => ({
+  isContainerised: () => true,
+}));
+vi.mock("@/lib/connector/host-alias", () => ({
+  hostAliasResolves: async () => true,
+}));
 vi.mock("../provider", async (orig) => ({
   ...(await orig<typeof import("../provider")>()),
   completeWith: mockCompleteWith,
@@ -60,5 +66,20 @@ describe("complete()", () => {
     });
     expect(req).toMatchObject({ system: "sys", prompt: "ask" });
     expect(passed).toBe(signal);
+  });
+
+  it("reaches a loopback address from inside a container through the host alias", async () => {
+    mockRows.mockResolvedValue([
+      {
+        kind: "openai-compatible",
+        baseUrl: "http://localhost:11434/v1",
+        credentialsEncrypted: null,
+        model: "qwen",
+      },
+    ]);
+    await complete("s", "p", new AbortController().signal);
+    expect(mockCompleteWith.mock.calls[0][0].baseUrl).toBe(
+      "http://host.docker.internal:11434/v1",
+    );
   });
 });

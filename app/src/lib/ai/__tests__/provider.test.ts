@@ -10,7 +10,13 @@ let base: string;
 let reply: (
   req: IncomingMessage,
   body: string,
-) => { status: number; json?: unknown; delayMs?: number };
+) => {
+  status: number;
+  json?: unknown;
+  raw?: string;
+  delayMs?: number;
+  bodyDelayMs?: number;
+};
 let seen: { url?: string; auth?: string; body?: string } = {};
 
 beforeAll(async () => {
@@ -26,7 +32,11 @@ beforeAll(async () => {
       const r = reply(req, body);
       setTimeout(() => {
         res.writeHead(r.status, { "content-type": "application/json" });
-        res.end(JSON.stringify(r.json ?? {}));
+        if (r.bodyDelayMs) res.write(" ");
+        setTimeout(
+          () => res.end(r.raw ?? JSON.stringify(r.json ?? {})),
+          r.bodyDelayMs ?? 0,
+        );
       }, r.delayMs ?? 0);
     });
   });
@@ -134,6 +144,62 @@ describe("completeWith — openai-compatible wire format", () => {
         { role: "user", content: "hi" },
       ],
     });
+  });
+
+  it("sends max_tokens first, and max_completion_tokens when the provider asks for it", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    reply = (_r, body) => {
+      bodies.push(JSON.parse(body));
+      return bodies.length === 1
+        ? {
+            status: 400,
+            json: {
+              error: {
+                message:
+                  "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
+              },
+            },
+          }
+        : okCompat;
+    };
+    expect(
+      await completeWith(compat(), req, new AbortController().signal),
+    ).toBe("hello");
+    expect(bodies[0]).toMatchObject({ max_tokens: 50 });
+    expect(bodies[0]).not.toHaveProperty("max_completion_tokens");
+    expect(bodies[1]).toMatchObject({ max_completion_tokens: 50 });
+    expect(bodies[1]).not.toHaveProperty("max_tokens");
+  });
+
+  it("does not retry another 400", async () => {
+    let n = 0;
+    reply = () => {
+      n++;
+      return { status: 400, json: { error: { message: "bad json" } } };
+    };
+    const e = await failure(
+      completeWith(compat(), req, new AbortController().signal),
+    );
+    expect(e).toMatchObject({ code: "other", status: 400 });
+    expect(n).toBe(1);
+  });
+
+  it("is a ProviderError 'other' when a 200 answer is not JSON", async () => {
+    reply = () => ({ status: 200, raw: "<html>proxy</html>" });
+    const e = await failure(
+      completeWith(compat(), req, new AbortController().signal),
+    );
+    expect(e).toBeInstanceOf(ProviderError);
+    expect(e).toMatchObject({ code: "other" });
+  });
+
+  it("is a timeout when the deadline passes while the body is arriving", async () => {
+    reply = () => ({ status: 200, raw: "{}", bodyDelayMs: 500 });
+    const e = await failure(
+      completeWith(compat(), req, AbortSignal.timeout(100)),
+    );
+    expect(e).toBeInstanceOf(ProviderError);
+    expect(e).toMatchObject({ code: "timeout" });
   });
 
   it("sends no Authorization header when there is no key", async () => {
