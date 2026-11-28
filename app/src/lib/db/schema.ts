@@ -666,3 +666,29 @@ export type DashboardShare = typeof dashboardShares.$inferSelect;
 export type NewDashboardShare = typeof dashboardShares.$inferInsert;
 export type SsoProvider = typeof ssoProviders.$inferSelect;
 export type NewSsoProvider = typeof ssoProviders.$inferInsert;
+
+/**
+ * The tenant's one language-model provider (#2417). `credentialsEncrypted`
+ * holds the API key under the same AES-256-GCM scheme as connection
+ * credentials; null means no key (a local server). Several providers per
+ * tenant would be an additive migration (drop the unique).
+ */
+export const modelProviders = pgTable(
+  "model_provider",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    tenantId: text("tenant_id").notNull().default("default"),
+    kind: text("kind").$type<"anthropic" | "openai-compatible">().notNull(),
+    baseUrl: text("base_url"),
+    credentialsEncrypted: text("credentials_encrypted"),
+    model: text("model").notNull(),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow(),
+  },
+  (table) => [unique("model_provider_tenant_unique").on(table.tenantId)],
+);

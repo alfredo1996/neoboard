@@ -792,6 +792,14 @@ const ALLOWLIST: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: "re-encrypts each row fetched by the instance-wide select above",
   },
+  "app/api/admin/rotate-key/route.ts::modelProviders::from": {
+    count: 1,
+    reason: "key rotation is instance-wide by design",
+  },
+  "app/api/admin/rotate-key/route.ts::modelProviders::update": {
+    count: 1,
+    reason: "re-encrypts each row fetched by the instance-wide select above",
+  },
   // "Does ANY user exist?" — the first-admin bootstrap gate. Scoping
   // these per tenant would let every new tenant bootstrap its own admin
   // without ADMIN_BOOTSTRAP_TOKEN. Returns a count, never row data.
@@ -1073,6 +1081,7 @@ describe("tenant scoping guard (#1226)", () => {
       widgetTemplates: "widget_template",
       apiKeys: "api_key",
       ssoProviders: "sso_provider",
+      modelProviders: "model_provider",
       auditLogs: "audit_log",
       revokedSessions: "revoked_session",
       ontologyTerms: "ontology_term",

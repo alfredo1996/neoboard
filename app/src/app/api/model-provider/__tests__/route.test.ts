@@ -1,0 +1,201 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { makeRequest } from "@/__tests__/helpers/request-helpers";
+import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
+import { ForbiddenError } from "@/lib/auth/errors";
+import { encrypt, decrypt } from "@/lib/crypto/crypto";
+
+process.env.ENCRYPTION_KEY = "ab".repeat(32);
+
+const mockRequireAdmin =
+  vi.fn<() => Promise<{ userId: string; tenantId: string }>>();
+const mockGetRow = vi.fn();
+const mockAudit = vi.fn();
+const upserted: { values?: Record<string, unknown> } = {};
+const mockDelete = vi.fn();
+
+vi.mock("@/lib/auth/session", () => ({ requireAdmin: mockRequireAdmin }));
+vi.mock("@/lib/audit/audit", () => ({ auditRequest: mockAudit }));
+vi.mock("next/server", () => nextResponseMockFactory());
+vi.mock("@/lib/ai/store", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ai/store")>()),
+  getProviderRow: mockGetRow,
+}));
+vi.mock("@/lib/db", () => ({
+  db: {
+    insert: () => ({
+      values: (v: Record<string, unknown>) => {
+        upserted.values = v;
+        return { onConflictDoUpdate: async () => undefined };
+      },
+    }),
+    delete: () => ({ where: mockDelete }),
+  },
+}));
+
+const { GET, PUT, DELETE } = await import("../route");
+
+const put = (body: unknown) =>
+  PUT(makeRequest(body, "http://localhost/api/model-provider"));
+const stored = (over: Record<string, unknown> = {}) => ({
+  id: "p1",
+  kind: "anthropic",
+  baseUrl: null,
+  credentialsEncrypted: encrypt("sk-ant-stored"),
+  model: "claude-x",
+  updatedAt: new Date("2026-11-27T10:00:00Z"),
+  updatedByName: "Giulia Bianchi",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  upserted.values = undefined;
+  mockRequireAdmin.mockResolvedValue({ userId: "admin-1", tenantId: "t-1" });
+  mockGetRow.mockResolvedValue(null);
+});
+
+describe("admin only", () => {
+  it.each([
+    ["GET", () => GET()],
+    ["PUT", () => put({ kind: "anthropic", apiKey: "k", model: "m" })],
+    ["DELETE", () => DELETE(makeRequest({}))],
+  ])("%s answers 403 to a non-admin and touches nothing", async (_m, call) => {
+    mockRequireAdmin.mockRejectedValue(new ForbiddenError());
+    expect((await call()).status).toBe(403);
+    expect(upserted.values).toBeUndefined();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET", () => {
+  it("is not configured when nothing is saved", async () => {
+    const body = await (await GET()).json();
+    expect(body.data).toEqual({ configured: false });
+  });
+
+  it("describes the provider and never contains the key, in any form", async () => {
+    mockGetRow.mockResolvedValue(stored());
+    const res = await GET();
+    const text = JSON.stringify(await res.json());
+    expect(JSON.parse(text).data).toMatchObject({
+      configured: true,
+      kind: "anthropic",
+      model: "claude-x",
+      hasKey: true,
+      keyReadable: true,
+      updatedByName: "Giulia Bianchi",
+    });
+    expect(text).not.toContain("sk-ant-stored");
+    expect(text).not.toContain(stored().credentialsEncrypted.split(":")[0]);
+    expect(mockGetRow).toHaveBeenCalledWith("t-1");
+  });
+
+  it("says the key can't be read when it won't decrypt", async () => {
+    mockGetRow.mockResolvedValue(stored({ credentialsEncrypted: "x:y:z" }));
+    const body = await (await GET()).json();
+    expect(body.data).toMatchObject({ hasKey: true, keyReadable: false });
+  });
+});
+
+describe("PUT", () => {
+  it("saves an encrypted key under the session's tenant and audits that a key changed, not the key", async () => {
+    const res = await put({
+      kind: "anthropic",
+      apiKey: "sk-ant-new",
+      model: " claude-x ",
+      tenantId: "evil",
+    });
+    expect(res.status).toBe(200);
+    expect(upserted.values).toMatchObject({
+      tenantId: "t-1",
+      kind: "anthropic",
+      baseUrl: null,
+      model: "claude-x",
+      updatedBy: "admin-1",
+    });
+    const cipher = upserted.values!.credentialsEncrypted as string;
+    expect(cipher).not.toContain("sk-ant-new");
+    expect(decrypt(cipher)).toBe("sk-ant-new");
+    const entry = mockAudit.mock.calls[0][1];
+    expect(entry).toMatchObject({
+      action: "model_provider.update",
+      tenantId: "t-1",
+      details: { kind: "anthropic", model: "claude-x", keyChanged: true },
+    });
+    expect(JSON.stringify(entry)).not.toContain("sk-ant-new");
+    expect(JSON.stringify(await res.json())).not.toContain("sk-ant-new");
+  });
+
+  it("keeps the stored key when the key is blank and the kind is the same", async () => {
+    const row = stored();
+    mockGetRow.mockResolvedValue(row);
+    await put({ kind: "anthropic", apiKey: "", model: "claude-y" });
+    expect(upserted.values).toMatchObject({
+      credentialsEncrypted: row.credentialsEncrypted,
+      model: "claude-y",
+    });
+    expect(mockAudit.mock.calls[0][1].details.keyChanged).toBe(false);
+  });
+
+  it("asks for a key again when the kind changes: Anthropic needs one", async () => {
+    mockGetRow.mockResolvedValue(
+      stored({ kind: "openai-compatible", baseUrl: "http://x/v1" }),
+    );
+    const res = await put({ kind: "anthropic", model: "m" });
+    expect(res.status).toBe(400);
+    expect(upserted.values).toBeUndefined();
+  });
+
+  it("drops the stored key when the kind changes to a keyless compatible server", async () => {
+    mockGetRow.mockResolvedValue(stored());
+    await put({
+      kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen",
+    });
+    expect(upserted.values).toMatchObject({
+      kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+      credentialsEncrypted: null,
+    });
+    expect(mockAudit.mock.calls[0][1].details.keyChanged).toBe(true);
+  });
+
+  it.each([
+    ["no model", { kind: "anthropic", apiKey: "k", model: " " }],
+    [
+      "compatible without an address",
+      { kind: "openai-compatible", model: "m" },
+    ],
+    [
+      "an address that is not http(s)",
+      { kind: "openai-compatible", baseUrl: "ftp://x", model: "m" },
+    ],
+    ["an unknown kind", { kind: "gemini", apiKey: "k", model: "m" }],
+  ])("rejects %s with 400 and writes nothing", async (_n, body) => {
+    expect((await put(body)).status).toBe(400);
+    expect(upserted.values).toBeUndefined();
+  });
+
+  it("ignores a base URL sent for Anthropic", async () => {
+    await put({
+      kind: "anthropic",
+      apiKey: "k",
+      baseUrl: "http://evil",
+      model: "m",
+    });
+    expect(upserted.values).toMatchObject({ baseUrl: null });
+  });
+});
+
+describe("DELETE", () => {
+  it("removes the session tenant's provider and audits it", async () => {
+    const res = await DELETE(makeRequest({}));
+    expect(res.status).toBe(200);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockAudit.mock.calls[0][1]).toMatchObject({
+      action: "model_provider.delete",
+      tenantId: "t-1",
+    });
+  });
+});
