@@ -38,6 +38,7 @@ sequenceDiagram
     participant PS as Parameter Store
     participant TQ as TanStack Query
     participant API as /api/query
+    participant MW as Middleware (dead-connector, Scheduler, audit)
     participant QE as Query Executor
     participant CM as Connection Module
     participant DB as Database
@@ -49,13 +50,16 @@ sequenceDiagram
     alt Cache miss or stale
         TQ->>API: POST /api/query
         API->>API: requireSession() + decrypt credentials
-        API->>QE: executeQuery(type, credentials, queryParams)
+        API->>MW: runPipeline(ctx), priority from x-query-priority
+        MW->>MW: Scheduler waits for a slot on this connection (P1 > P2 > P3; 503 if the queue is full, 408 if the wait runs out)
+        MW->>QE: executeQuery(type, credentials, queryParams)
         QE->>QE: Get/create cached connection module
         QE->>CM: runQuery(query, params, config)
         CM->>DB: Execute (Cypher or SQL)
         DB-->>CM: Result rows
         CM-->>QE: Parsed records
-        QE-->>API: { data, fields }
+        QE-->>MW: { data, truncated, rowLimit } (cut at the row limit, backstop deadline)
+        MW-->>API: result, slot released
         API-->>TQ: JSON response
     end
     TQ-->>W: Cached data
@@ -182,15 +186,20 @@ app/src/
 │   ├── transforms/         # Data transform functions
 │   └── settings/           # Zod settings schemas
 ├── lib/
+│   ├── ai/                 # Model provider: complete(), provider adapters, key handling (#2417)
 │   ├── api/                # API client, response helpers, OpenAPI
 │   ├── auth/               # Session, API key, signup, bootstrap
 │   ├── connector/          # Connection adapter, types, schema prefetch
 │   ├── crypto/             # AES-256-GCM encryption, rate limiter
 │   ├── dashboard/          # Export, import, migrate, thumbnails
 │   ├── db/                 # Drizzle ORM client + schema
+│   ├── extensions/         # Extension points the enterprise package registers into
+│   ├── features/           # Edition switch (NEOBOARD_EDITION) and feature ids
+│   ├── ontology/           # Terms, concepts, import/export, grounding model
 │   ├── parameter/          # Collect, format, apply defaults
 │   ├── plugin/             # Chart registry, helpers
-│   ├── query/              # Executor, hash, cache, params
+│   ├── query/              # Executor, pipeline, scheduler, middleware, params
+│   ├── settings/           # Runtime settings: defaults, database rows, SETTINGS_LOCKED
 │   ├── shared/             # Date utils, normalize, parse, URL params
 │   └── widget/             # Utils, actions, click, form fields
 └── proxy.ts                # Edge middleware (auth guard)
@@ -213,20 +222,31 @@ connection/
 └── dist/                   # Compiled JS + .d.ts (built via tsc)
 ```
 
-## Database Schema (key tables)
+## Database Schema
+
+Every table, by its SQL name (`app/src/lib/db/schema.ts`; migrations in `app/drizzle/migrations/`).
+
+| Group        | Tables                                                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity     | `user`, `account`, `session`, `verificationToken` (the last three belong to the Auth.js adapter and carry no `tenant_id`), `revoked_session`, `sso_provider`, `api_key` |
+| Data sources | `connection`                                                                                                                                                            |
+| Dashboards   | `dashboard`, `dashboard_share`, `widget_template`                                                                                                                       |
+| Ontology     | `ontology_term`, `ontology_concept`, `ontology_concept_side`                                                                                                            |
+| Operations   | `audit_log`, `settings`, `model_provider`                                                                                                                               |
 
 ```
-users            connections         dashboards          dashboardShares
-+-----------+    +---------------+   +---------------+   +---------------+
-| id (PK)   |    | id (PK)       |   | id (PK)       |   | id (PK)       |
-| email      |    | userId (FK)   |   | userId (FK)   |   | dashboardId   |
-| role       |    | tenantId      |   | tenantId      |   | userId (FK)   |
-| canWrite   |    | type (enum)   |   | name          |   | tenantId      |
-| tenantId   |    | configEncrypt |   | layoutJson    |   | role (enum)   |
-+------------+    | advancedJson  |   | thumbnailJson |   +---------------+
-                  +---------------+   +---------------+
+user             connection            dashboard           dashboard_share
++-----------+    +-----------------+   +---------------+   +---------------+
+| id (PK)   |    | id (PK)         |   | id (PK)       |   | id (PK)       |
+| email     |    | userId          |   | userId        |   | dashboardId   |
+| role      |    | tenant_id       |   | tenant_id     |   | userId (FK)   |
+| canWrite  |    | name            |   | name          |   | tenantId      |
+| tenantId  |    | type (text)     |   | description   |   | role (enum)   |
++-----------+    | configEncrypted |   | tags          |   +---------------+
+                 +-----------------+   | layoutJson    |
+                                       +---------------+
 
-apiKeys              widgetTemplates
+api_key              widget_template
 +---------------+    +---------------+
 | id (PK)       |    | id (PK)       |
 | userId (FK)   |    | chartType     |
@@ -237,6 +257,6 @@ apiKeys              widgetTemplates
                      +---------------+
 ```
 
-**Multi-tenancy:** Every table includes `tenantId`. The filter is written per query, in the route — `eq(table.tenantId, session.tenantId)` with the id taken from `requireSession()`, never from the request body. Nothing enforces it at runtime: `app/src/lib/db/index.ts` is a plain Drizzle client with no middleware. The safety net is a build-time ratchet, `app/src/lib/db/__tests__/tenant-scope.test.ts`, which fails the build on an unscoped query against a tenant table.
+**Multi-tenancy:** Every application table includes `tenantId` (the Auth.js adapter tables do not). The filter is written per query, in the route — `eq(table.tenantId, session.tenantId)` with the id taken from `requireSession()`, never from the request body. Nothing enforces it at runtime: `app/src/lib/db/index.ts` is a plain Drizzle client with no middleware. The safety net is a build-time ratchet, `app/src/lib/db/__tests__/tenant-scope.test.ts`, which fails the build on an unscoped query against a tenant table.
 
-**Encryption:** Connection credentials use AES-256-GCM with the `ENCRYPTION_KEY` (a 64-character hex string = 32 bytes) as the key directly (no HKDF derivation, no envelope wrapping); ciphertext is stored as `iv:authTag:ciphertext` (base64), with key rotation via `ENCRYPTION_KEY_OLD`. Lost `ENCRYPTION_KEY` = all credentials unrecoverable.
+**Encryption:** Connection credentials, SSO client secrets and model provider keys use AES-256-GCM with the `ENCRYPTION_KEY` (a 64-character hex string = 32 bytes) as the key directly (no HKDF derivation, no envelope wrapping); ciphertext is stored as `iv:authTag:ciphertext` (base64), with key rotation via `ENCRYPTION_KEY_OLD`. Lost `ENCRYPTION_KEY` = all credentials unrecoverable.

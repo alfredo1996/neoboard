@@ -5,7 +5,9 @@ sidebar:
   order: 1
 ---
 
-NeoBoard is a monorepo with three packages plus a CLI. Each package has strict boundaries that keep the codebase modular and testable.
+NeoBoard is a monorepo with three packages plus a CLI. Each package has strict boundaries that keep the codebase modular and testable. This page is the map: each section says where the code lives and links the page that goes deeper. [`ARCHITECTURE.md`](https://github.com/alfredo1996/neoboard/blob/dev/ARCHITECTURE.md) in the repository root has the file-level reference and diagrams.
+
+Working on the code? Read [Development setup](/extend/setup), [Code style](/extend/code-style), [Testing](/extend/testing) and [PR workflow](/extend/pr-workflow) next. This page does not repeat them.
 
 ## Package Boundaries
 
@@ -31,7 +33,7 @@ NeoBoard is a monorepo with three packages plus a CLI. Each package has strict b
 |---------|-------------|---------------------|
 | `app/` | API routes, pages, stores, hooks, plugins. Orchestrates the other two. | -- |
 | `component/` | React UI components, charts, forms. Viewable in Storybook. | No business logic. No API calls. No imports from `app/`. |
-| `connection/` | Neo4j and PostgreSQL drivers, schema introspection, query parsing. | No UI. No React. No imports from `app/` or `component/`. |
+| `connection/` | The connector registry and the built-in Neo4j and PostgreSQL connectors: drivers, schema introspection, query parsing. Built on `connector-sdk/`, the contract a connector implements. | No UI. No React. No imports from `app/` or `component/`. |
 | `cli/` | Setup, migrations, dev server management. | Standalone Node.js tool. |
 
 ## Tech Stack
@@ -43,26 +45,57 @@ NeoBoard is a monorepo with three packages plus a CLI. Each package has strict b
 | Charts | ECharts (modular imports) |
 | Graph | Neo4j NVL |
 | Maps | Leaflet |
-| State | Zustand (7 stores), TanStack Query |
+| State | Zustand (8 stores), TanStack Query |
 | Auth | Auth.js v5 (JWT sessions) |
 | ORM | Drizzle (PostgreSQL) |
 | Testing | Vitest, Playwright, Testcontainers |
 | Build | npm workspaces, Turbopack (dev), webpack (build) |
 
-## Data Flow: Query Execution
+## How Connectors Describe Themselves
 
-When a widget renders its data, here is the full path:
+NeoBoard is one dashboard for many systems. Neo4j and PostgreSQL are the first two connectors, not the product, so `app/` and `component/` know that connectors exist and never which ones.
 
-1. **Widget component** reads parameters from the Parameter Store (Zustand)
-2. **`useWidgetQuery` hook** copies the Parameter Store values that the query references as `$param_xxx` into the request's `params` and calls TanStack Query. The query text is sent unchanged and parameter values are never inserted into it. The connector binds them through its driver (the PostgreSQL connector only renames the `$param_xxx` placeholders to positional `$1, $2, …` on the way)
-3. **TanStack Query** checks its cache. On miss, sends `POST /api/query`
-4. **API route** validates auth via `requireSession()`, decrypts connection credentials
-5. **Query Executor** gets or creates a cached connection module
-6. **Connection Module** runs the query (Cypher for Neo4j, SQL for PostgreSQL)
-7. **Database** returns results
-8. **Response** flows back through the API to TanStack Query cache
-9. **Plugin transform** converts raw rows into chart-specific data format
-10. **Chart component** renders (ECharts, NVL, Leaflet, or custom)
+1. **Descriptor.** A connector is declared as plain data: its type, label, category, query language, whether it returns graph data, and the config fields it needs (`connector-sdk/src/generalized/descriptor.ts`). A descriptor has no layout and no components, so it can be serialised.
+2. **Registry.** `connection/src/connector-registry.ts` holds the registered connectors (`getAllConnectors()`, `getConnector(type)`). The built-ins live in `connection/src/neo4j/` and `connection/src/postgresql/`.
+3. **API.** `GET /api/connectors` (`app/src/app/api/connectors/route.ts`) returns every descriptor as JSON. The registry pulls in database drivers, so the browser never imports it. It asks this route.
+4. **Props.** `app/` hands the descriptor data to `component/` as props. The connection form, the connector icon and the query editor language all come from it.
+
+Two rules keep this honest. The guard in `app/src/lib/__tests__/connector-agnostic.test.ts` (#1894, #1905) fails when `app/src` or `component/src` names a connector, and when the `connection` or `connector-sdk` entry points export a connector name. And a row value is recognised by its `$type` tag, never by guessing at its keys (#1925); `@neoboard/components/row-shapes` carries the guards for browser code.
+
+To add a connector, follow [New connector plugin](/extend/new-connector-plugin). For what users see, read [Connectors](/using/connectors).
+
+## A Query's Path
+
+When a widget renders its data, here is the full path. Where each limit is enforced is noted in the step.
+
+1. **Widget component** reads parameters from the Parameter Store (Zustand).
+2. **`useWidgetQuery` hook** copies the Parameter Store values that the query references as `$param_xxx` into the request's `params` and calls TanStack Query. Parameter values are never inserted into the query text. For a widget saved on a dashboard the request carries `connectionId`, a `ref` to the saved query, and `params`, and the API loads the saved query text and database itself; otherwise it carries the query text unchanged, the connection and the database. The connector binds them through its driver (the PostgreSQL connector only renames the `$param_xxx` placeholders to positional `$1, $2, …` on the way).
+3. **TanStack Query** checks its cache. A hit never leaves the browser.
+4. **Browser limiter** (`app/src/lib/query/limited-fetch.ts`) runs inside the query function, so only a miss reaches it. It keeps a small number of `/api/query` requests in flight per tab, so a page navigation never waits behind a dashboard of slow cards (#2443). The request is `POST /api/query` with an `x-query-priority` header: P1 interactive, P2 dashboard load (the default), P3 auto-refresh.
+5. **API route** (`app/src/app/api/query/route.ts`) calls `requireSession()`, finds the connection under the session's tenant, checks the caller may use it, and decrypts its credentials. Access is the tenant filter plus either direct use of the connection or a dashboard the caller can open. A caller who can only view a dashboard is bound to that dashboard's own saved queries; only someone who can edit it may run others (#972).
+6. **Middleware pipeline** (`app/src/lib/query/pipeline.ts`). `runPipeline` composes whatever is registered in `extensions.queryMiddleware`, ordered by priority number. In the community edition that is the dead-connector memo, then the scheduler, then the audit log. Priorities 1 to 28 are reserved for enterprise middleware (cache, impersonation, rate limiting); no such code ships today.
+7. **Scheduler** (`app/src/lib/query/scheduler.ts`, one per connection via `scheduler-registry.ts`). Each connection has its own budget, so a slow connector cannot starve another. It enforces:
+   - a cap on queries running at once, and a smaller cap per user;
+   - round-robin between users inside a priority tier, with P1 always ahead of P2 and P2 ahead of P3;
+   - a limit on how many wait, and how long they wait. A full queue answers 503, a wait that runs out answers 408;
+   - shedding: once the queue passes a fill threshold, new P3 requests are refused to protect P1 and P2.
+
+   The caps are runtime settings (see [Runtime Settings, Editions and Extensions](#runtime-settings-editions-and-extensions)).
+8. **Query executor** (`app/src/lib/query/query-executor.ts`) gets or creates the connector module and passes the row limit and the access mode. No caller sets a timeout, so the connector applies its own default.
+9. **Connector** runs the query: Cypher for Neo4j, SQL for PostgreSQL. This is where the safety rules are enforced, at the driver level and never by editing the query: a read-only transaction or session, a timeout, and a row cap that reads one row past the limit to know the result was cut. See [Query safety](/security/query-safety).
+10. **Executor backstop.** If a connector ignores its row limit or never answers, the executor cuts the result and rejects at its own deadline (#2060). It acts on the result or the clock, never on the query.
+11. **Response** flows back to the TanStack Query cache, the slot is released, and the audit middleware records the query.
+12. **Plugin transform** converts raw rows into the chart's data shape, and the **chart component** renders (ECharts, NVL, Leaflet, or custom).
+
+## Writes
+
+A write goes to `POST /api/query/write` (`app/src/app/api/query/write/route.ts`), never to `/api/query`. It runs as P1, in write access mode, through the same pipeline.
+
+- `can_write` is checked on the server in that route. The widget editor hiding the button is not the check.
+- **The form exception (#1831).** A form widget's submit is not gated by `can_write`. Anyone who can open the dashboard can submit it. The server runs only the form's saved query, with the form's field values as parameters, on its saved connection and database. The request carries a hash of the text the page shows, not text to run, and the server refuses a submit whose saved text differs.
+- Adding or changing a form's query, connection or database needs access to that connection.
+
+See [Roles](/security/roles) and [Form widget](/charts/form).
 
 ## State Management
 
@@ -76,9 +109,10 @@ NeoBoard uses **Zustand** for client-only state and **TanStack Query** for serve
 | Connection Store | Active connection ID, widget-to-connection mapping | Ephemeral |
 | Schema Store | Cached database schemas by connection ID | Ephemeral |
 | Graph Widget Store | Graph exploration state (nodes, edges, layout) | Ephemeral |
+| Widget Run Store | Which manual-run widgets have had Run Query clicked, so an evicted dashboard page comes back with its result | Ephemeral |
 | Connection Status Store | Live connection-test results (status and error) keyed by connection ID, kept across client-side navigation | Ephemeral (tab lifetime, deliberately not persisted) |
 
-**TanStack Query** manages all API data: dashboards list, connections, users, API keys, widget templates. There are no optimistic updates: a mutation that changes data invalidates the affected queries after the server confirms success, and the list refetches then.
+**TanStack Query** manages all API data: dashboards list, connections, users, API keys, widget templates. A mutation that changes data invalidates the affected queries after the server confirms success, and the list refetches then. The one exception is saving ontology terms (`useSaveTerms`), which updates the cache at once and rolls back on error.
 
 ## Plugin System
 
@@ -110,9 +144,57 @@ Inside route handlers, `requireSession()` extracts the user's `userId`, `role`, 
 
 The application tables carry a `tenant_id` column. The Auth.js adapter tables (`account`, `session` and `verificationToken`) do not. Each route writes its own tenant filter into its queries, using the tenant from the session. Nothing adds that filter automatically at the ORM or middleware level. A test-time check fails the build when a query on a tenant table has no tenant filter, unless the query is on its list of reviewed exceptions. The list covers instance-wide operations such as key rotation and the first-admin check, the API-key lookup that establishes the tenant, and queries narrowed by the caller's own user id or by a row that is already tenant-scoped. See [Multi-Tenancy](/security/multi-tenancy) for details.
 
+## Data Model
+
+The application keeps its own state in PostgreSQL through Drizzle: 17 tables declared in `app/src/lib/db/schema.ts`, grouped here by purpose.
+
+| Purpose | Tables |
+|---------|--------|
+| Identity | `user`, `account`, `session`, `verificationToken`, `revoked_session`, `sso_provider`, `api_key` |
+| Data sources | `connection` |
+| Dashboards | `dashboard`, `dashboard_share`, `widget_template` |
+| Ontology | `ontology_term`, `ontology_concept`, `ontology_concept_side` |
+| Operations | `audit_log`, `settings`, `model_provider` |
+
+Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0013_model_provider`. Write them so running one twice does nothing, because nothing checks that for you. Boot migrations are opt-in: the server runs them only when `MIGRATE_ON_START` is `1` or `true`, which the production image sets; from source, run `npm run db:migrate`. `MIGRATE_ON_START=0` boots without migrating. Backups and restores are in [Backup and restore](/deploy/backup-restore).
+
+## Ontology and Grounding
+
+The ontology describes what a connection's data *means*, in the words of the people who use it. The structure itself is never stored. It is read from the connector when needed.
+
+- **Terms** (`ontology_term`). A creator's display name, description or hidden flag for one part of a connection's structure (an entity, a property). A row exists only once someone describes or hides a term. It is matched to the live structure by kind, key and parent key on every read, so a term the connection no longer reports shows as orphaned.
+- **Concepts** (`ontology_concept`, `ontology_concept_side`). One idea that spans connections, such as a customer that is a node in one database and a table in another. Each side names an entity and its key on one connection. A concept carries a parameter name (`$param_<name>`).
+- **Import and export** (#2510). Concepts and terms move between workspaces as a `neoboard-ontology` file: `GET /api/ontology/export`, and `POST /api/ontology/import`.
+- **Grounding** (#2574). `getGroundingModel` builds, for one connection, the terms and concepts a caller may see, with a version hash that changes when any field does. It is the model an assistant needs to write a query. At this release it is a library function that no route calls yet.
+
+The code is in `app/src/lib/ontology/`, the routes under `app/src/app/api/ontology/` and `app/src/app/api/connections/[id]/ontology/`. For users, read [The model](/using/model).
+
+## Runtime Settings, Editions and Extensions
+
+**Runtime settings** (#2416, `app/src/lib/settings/`). Operational limits that used to come only from environment variables can be changed by an admin without a restart: the `QUERY_*` scheduler caps, `REGISTRATION_ENABLED` and `LOG_LEVEL`. A value comes from, in order of precedence:
+
+1. a variable named in `SETTINGS_LOCKED` (the operator pins it, and the admin cannot change it);
+2. the `settings` table;
+3. the environment variable;
+4. the built-in default.
+
+Reads are synchronous and cached. Another replica picks up a change on a short refresh interval. The API is `/api/settings`. See [Configuration](/deploy/configuration).
+
+**Editions** (`app/src/lib/features/registry.ts`). `NEOBOARD_EDITION=enterprise` unlocks enterprise features. It is a switch on an environment variable, never a code branch, and the community edition must work without it. The only feature id today is `sso`, and the SSO code stays dormant unless an operator sets the variable. See [Enterprise](/start-here/enterprise).
+
+**Extension seam** (`app/src/lib/extensions/`). Five extension points are declared: auth providers, permission checkers, resource filters, role providers and query middleware. The core reads only `queryMiddleware` today; the other four are slots nothing consults yet. An enterprise package registers into them at boot, and the core does nothing when they are empty. The registry sits on `globalThis`, because a production Next.js build gives each route its own copy of a module, and middleware registered at boot was invisible to the query routes until that was fixed (#1888). Any boot-time state that routes read follows the same rule.
+
+## AI Model Providers
+
+A workspace can save one model provider, which an admin manages (#2417). The code is in `app/src/lib/ai/` and the route is `app/src/app/api/model-provider/route.ts` (admin only, tenant from the session).
+
+- The provider is either Anthropic or any OpenAI-compatible address.
+- `complete(system, prompt, signal)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
+- The key is write-only: it is encrypted like connection credentials, and the API says whether one is saved, never what it is. The admin rotate-key endpoint re-encrypts model provider keys with the other credentials.
+
 ## Security
 
-- **Credentials**: AES-256-GCM, with the 64-character hex `ENCRYPTION_KEY` used directly as the key (no key derivation, no envelope); each value is stored as `iv:authTag:ciphertext`. Covers connection credentials and SSO client secrets. `ENCRYPTION_KEY_OLD` plus the admin rotate-key endpoint handles [rotation](/security/credential-encryption). Lost `ENCRYPTION_KEY` = unrecoverable.
+- **Credentials**: AES-256-GCM, with the 64-character hex `ENCRYPTION_KEY` used directly as the key (no key derivation, no envelope); each value is stored as `iv:authTag:ciphertext`. Covers connection credentials, SSO client secrets and model provider keys. `ENCRYPTION_KEY_OLD` plus the admin rotate-key endpoint handles [rotation](/security/credential-encryption). Lost `ENCRYPTION_KEY` = unrecoverable.
 - **Queries**: Always parameterized. User input never interpolated into query strings.
 - **Read-only**: PostgreSQL uses `BEGIN TRANSACTION READ ONLY`. Neo4j uses `session.executeRead()`.
 - **Timeouts**: Enforced at driver level (statement timeout for PostgreSQL, transaction timeout for Neo4j). The query executor adds a backstop deadline for a connector that never answers: the longest millisecond timeout the connection holds, at least 30 s, plus 10 s. It also cuts a result longer than the row limit.

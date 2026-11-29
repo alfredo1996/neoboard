@@ -69,7 +69,11 @@ const registeredPlugins = (): string[] => [
 ];
 
 describe("documentation accuracy", () => {
-  describe.each([".claude/CLAUDE.md", "ARCHITECTURE.md"])("%s", (docName) => {
+  describe.each([
+    ".claude/CLAUDE.md",
+    "ARCHITECTURE.md",
+    "docs/src/content/docs/extend/architecture.mdx",
+  ])("%s", (docName) => {
     it("references only file paths that exist", () => {
       const missing = referencedPaths(readDoc(docName)).filter(
         (p) => !existsSync(resolve(REPO_ROOT, p)),
@@ -116,6 +120,15 @@ describe("documentation accuracy", () => {
     // Assert the canonical debunk is present rather than blocklisting one
     // phrasing — "use `--skip-migrations`" would slip past a negative regex.
     expect(doc).toContain("there is no `--skip-migrations` CLI flag");
+  });
+
+  it("the architecture docs say boot migrations are opt-in and the executor returns truncated/rowLimit (#2590)", () => {
+    const mdx = readDoc("docs/src/content/docs/extend/architecture.mdx");
+    expect(mdx).toContain("Boot migrations are opt-in");
+    expect(mdx).not.toContain("unless `MIGRATE_ON_START=0`");
+    const arch = readDoc("ARCHITECTURE.md");
+    expect(arch).toContain("{ data, truncated, rowLimit }");
+    expect(arch).not.toContain("{ data, fields }");
   });
 
   it(".claude/CLAUDE.md points at the tenant guard by path, and that path exists", () => {
@@ -238,6 +251,74 @@ describe("documentation accuracy", () => {
       expect([...names].sort()).toEqual([...registeredPlugins()].sort());
       expect(Number(listed![1])).toBe(names.length);
     });
+  });
+
+  describe("the architecture overview agrees with the code and with ARCHITECTURE.md (#2590)", () => {
+    const OVERVIEW = "docs/src/content/docs/extend/architecture.mdx";
+    const schema = () => readDoc("app/src/lib/db/schema.ts");
+    /** SQL names of the tables, read off `pgTable("<name>"`; the declaration may wrap. */
+    const tableNames = () =>
+      [...schema().matchAll(/pgTable\(\s*"([\w]+)"/g)].map((m) => m[1]);
+
+    it("states the store count ARCHITECTURE.md states, and the filesystem's", () => {
+      const overview = /Zustand \((\d+) stores\)/.exec(readDoc(OVERVIEW));
+      const reference = /Zustand stores \((\d+)\)/.exec(
+        readDoc("ARCHITECTURE.md"),
+      );
+      expect(overview, "overview states no store count").not.toBeNull();
+      expect(reference).not.toBeNull();
+      expect(Number(overview![1])).toBe(Number(reference![1]));
+      expect(Number(overview![1])).toBe(countFiles("app/src/stores", ".ts"));
+    });
+
+    it("states the plugin count the registry loads", () => {
+      const claimed = /(\d+) chart plugins/.exec(readDoc(OVERVIEW));
+      expect(claimed, "overview states no plugin count").not.toBeNull();
+      expect(Number(claimed![1])).toBe(registeredPlugins().length);
+    });
+
+    it("states the table count schema.ts declares", () => {
+      const claimed = /(\d+) tables/.exec(readDoc(OVERVIEW));
+      expect(claimed, "overview states no table count").not.toBeNull();
+      expect(Number(claimed![1])).toBe(tableNames().length);
+    });
+
+    it("names the latest migration", () => {
+      const latest = readdirSync(resolve(REPO_ROOT, "app/drizzle/migrations"))
+        .filter((f) => f.endsWith(".sql"))
+        .sort()
+        .at(-1)!
+        .replace(/\.sql$/, "");
+      expect(readDoc(OVERVIEW)).toContain(`\`${latest}\``);
+    });
+
+    it.each([OVERVIEW, "ARCHITECTURE.md"])(
+      "%s names every table by its SQL name",
+      (doc) => {
+        const text = readDoc(doc);
+        expect(tableNames().filter((t) => !text.includes(`\`${t}\``))).toEqual(
+          [],
+        );
+      },
+    );
+
+    it("ARCHITECTURE.md puts the scheduler in the query sequence diagram", () => {
+      const diagram = /sequenceDiagram[\s\S]*?```/.exec(
+        readDoc("ARCHITECTURE.md"),
+      )![0];
+      expect(diagram).toMatch(/Scheduler/);
+    });
+
+    it.each(["ai", "extensions", "features", "ontology", "settings"])(
+      "ARCHITECTURE.md's tree lists lib/%s, which exists",
+      (dir) => {
+        expect(existsSync(resolve(REPO_ROOT, "app/src/lib", dir))).toBe(true);
+        const libTree = /├── lib\/[\s\S]*?proxy\.ts/.exec(
+          readDoc("ARCHITECTURE.md"),
+        )![0];
+        expect(libTree).toMatch(new RegExp(`── ${dir}/\\s+#`));
+      },
+    );
   });
 
   describe("stated chart counts match the registry (#1687, #1782)", () => {
