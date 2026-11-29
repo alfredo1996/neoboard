@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { connections, ssoProviders } from "@/lib/db/schema";
+import { connections, modelProviders, ssoProviders } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { decrypt, encrypt } from "@/lib/crypto/crypto";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -66,9 +66,36 @@ export async function POST(request: Request) {
           .where(eq(ssoProviders.id, provider.id));
       }
 
+      // ── Re-encrypt model provider keys (#2417) ──────────────────────
+      // A provider with no key (a local server) has nothing to re-encrypt.
+      const allProviders = (
+        await tx
+          .select({
+            id: modelProviders.id,
+            credentialsEncrypted: modelProviders.credentialsEncrypted,
+          })
+          .from(modelProviders)
+      ).filter((p) => p.credentialsEncrypted !== null);
+
+      // One transaction client runs the updates one after another; a failed
+      // decrypt or update rejects the transaction and rolls back every row.
+      await Promise.all(
+        allProviders.map((provider) =>
+          tx
+            .update(modelProviders)
+            .set({
+              credentialsEncrypted: encrypt(
+                decrypt(provider.credentialsEncrypted!),
+              ),
+            })
+            .where(eq(modelProviders.id, provider.id)),
+        ),
+      );
+
       return {
         connections: allConnections.length,
         ssoProviders: allSsoProviders.length,
+        modelProviders: allProviders.length,
       };
     });
 

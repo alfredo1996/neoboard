@@ -1,0 +1,301 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
+import React from "react";
+
+const mockToast = vi.fn();
+vi.mock("@neoboard/components", async (orig) => ({
+  ...(await orig<typeof import("@neoboard/components")>()),
+  useToast: () => ({ toast: mockToast }),
+}));
+vi.mock("../../settings-tabs", () => ({
+  SettingsTabs: () => <nav aria-label="Settings" />,
+}));
+
+import ModelProviderPage from "../page";
+
+const SAVED = {
+  configured: true,
+  kind: "anthropic",
+  baseUrl: null,
+  model: "claude-x",
+  hasKey: true,
+  keyReadable: true,
+  updatedByName: "Giulia Bianchi",
+  updatedAt: "2026-11-27T10:00:00.000Z",
+};
+const NOT_SET = { configured: false };
+
+const envelope = (data: unknown, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => ({ data, error: null, meta: null }),
+});
+
+/** Answers by method and path; records what was sent. */
+function stub(initial: unknown, testAnswer: unknown = undefined) {
+  let current = initial;
+  const calls: {
+    url: string;
+    method: string;
+    body?: Record<string, unknown>;
+  }[] = [];
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method, body });
+    if (url.endsWith("/test")) return envelope(testAnswer);
+    if (method === "PUT") {
+      current = { ...SAVED, ...body, apiKey: undefined, hasKey: true };
+      return envelope({ success: true });
+    }
+    if (method === "DELETE") {
+      current = NOT_SET;
+      return envelope({ deleted: true });
+    }
+    return envelope(current);
+  }) as never;
+  return calls;
+}
+
+async function loaded() {
+  render(<ModelProviderPage />);
+  await screen.findByRole("form", { name: "Provider" });
+}
+const form = () => screen.getByRole("form", { name: "Provider" });
+const type = (label: RegExp | string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("Model provider page", () => {
+  it("shows Off and a disabled Save when nothing is saved", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(screen.getByText("Off")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove provider" }),
+    ).toBeNull();
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(within(form()).getByRole("button", { name: "Test" })).toBeDisabled();
+  });
+
+  it("an Anthropic provider needs a key and a model; the address field is absent", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(screen.queryByLabelText(/Address/)).toBeNull();
+    type("Model", "claude-x");
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeDisabled();
+    type(/API key/, "sk-ant-1");
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("names every empty required field instead of only greying out Save", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(screen.getByText("Enter the API key.")).toBeInTheDocument();
+    expect(screen.getByText("Enter the model id.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/API key/)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(screen.getByText("Enter the server's address.")).toBeInTheDocument();
+    type("Model", "qwen");
+    expect(screen.queryByText("Enter the model id.")).toBeNull();
+  });
+
+  it("asks for the key again when the address origin changes", async () => {
+    stub({
+      ...SAVED,
+      kind: "openai-compatible",
+      baseUrl: "http://gpu:8000/v1",
+    });
+    await loaded();
+    expect(screen.getByText(/A key is saved/)).toBeInTheDocument();
+    type(/Address/, "http://gpu:8000/other");
+    expect(screen.getByText(/A key is saved/)).toBeInTheDocument();
+    type(/Address/, "http://evil.example/v1");
+    expect(screen.queryByText(/A key is saved/)).toBeNull();
+    expect(
+      screen.getByText(/isn't sent to a different address/),
+    ).toBeInTheDocument();
+  });
+
+  it("an OpenAI-compatible provider needs an address but no key", async () => {
+    stub(NOT_SET);
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    type("Model", "qwen");
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeDisabled();
+    type(/Address/, "localhost:11434");
+    expect(screen.getByText(/starts with http/)).toBeInTheDocument();
+    type(/Address/, "http://localhost:11434/v1");
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("shows On with who saved it, never the key, and keeps the key field empty", async () => {
+    stub(SAVED);
+    await loaded();
+    expect(screen.getByText("On")).toBeInTheDocument();
+    expect(screen.getByText(/Saved by Giulia Bianchi on/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/API key/)).toHaveValue("");
+    expect(screen.getByText(/A key is saved/)).toBeInTheDocument();
+    expect(within(form()).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("Test sends the form's unsaved values, shows the answer, and editing clears it", async () => {
+    const calls = stub(SAVED, {
+      success: false,
+      code: "auth",
+      message: "The provider rejected the key (HTTP 401).",
+    });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Test" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The provider rejected the key (HTTP 401).",
+    );
+    const sent = calls.find((c) => c.url.endsWith("/test"));
+    expect(sent?.body).toEqual({
+      kind: "anthropic",
+      apiKey: "",
+      model: "claude-y",
+    });
+    type("Model", "claude-z");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a passing Test is announced as a status", async () => {
+    stub(SAVED, {
+      success: true,
+      code: "ok",
+      message: "Works. claude-x answered in 1.2 s.",
+    });
+    await loaded();
+    fireEvent.click(within(form()).getByRole("button", { name: "Test" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Works.");
+  });
+
+  it("Save sends a blank key to keep the stored one, then shows the fresh state", async () => {
+    const calls = stub(SAVED);
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith({
+        title: "Saved. AI features are on.",
+      }),
+    );
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      kind: "anthropic",
+      apiKey: "",
+      model: "claude-y",
+    });
+    expect(screen.getByLabelText("Model")).toHaveValue("claude-y");
+  });
+
+  it("changing the kind drops a typed key and says the saved key isn't sent", async () => {
+    stub(SAVED);
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(screen.getByLabelText(/API key/)).toHaveValue("");
+    expect(
+      screen.getByText(/saved key belongs to Anthropic and isn't sent here/),
+    ).toBeInTheDocument();
+  });
+
+  it("Remove asks first, then turns the status Off", async () => {
+    const calls = stub(SAVED);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Remove provider" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/turn off for everyone here/);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove provider" }),
+    );
+    await waitFor(() => expect(screen.getByText("Off")).toBeInTheDocument());
+    expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+  });
+
+  /** A fetch whose answer to `hold` waits until `release()`. */
+  function held(
+    hold: (url: string, method: string) => boolean,
+    answer: unknown,
+  ) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (hold(url, method)) {
+        await gate;
+        return envelope(answer);
+      }
+      return envelope(SAVED);
+    }) as never;
+    return release;
+  }
+
+  it("a Test answer that arrives after an edit is dropped, not shown beside the new model", async () => {
+    const release = held((u) => u.endsWith("/test"), {
+      success: true,
+      code: "ok",
+      message: "Works. claude-x answered.",
+    });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Test" }));
+    type("Model", "claude-z");
+    release();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Works\./)).toBeNull();
+  });
+
+  it("edits typed while Save is pending survive the refresh", async () => {
+    const release = held((_u, m) => m === "PUT", { success: true });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    type("Model", "claude-typed-meanwhile");
+    release();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(screen.getByLabelText("Model")).toHaveValue(
+      "claude-typed-meanwhile",
+    );
+  });
+
+  it("Remove is disabled while Save is pending", async () => {
+    held((_u, m) => m === "PUT", { success: true });
+    await loaded();
+    type("Model", "claude-y");
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByRole("button", { name: "Remove provider" }),
+    ).toBeDisabled();
+  });
+
+  it("says who can see it on a 403", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue({ ok: false, status: 403 }) as never;
+    render(<ModelProviderPage />);
+    expect(
+      await screen.findByText("Only admins can see the model provider."),
+    ).toBeInTheDocument();
+  });
+
+  it("warns, in words, when the saved key can't be read", async () => {
+    stub({ ...SAVED, keyReadable: false });
+    await loaded();
+    expect(screen.getByRole("alert")).toHaveTextContent(/can't be read/);
+  });
+});

@@ -50,6 +50,28 @@ describe("SettingsTabs — System tab (#2416)", () => {
   });
 });
 
+describe("SettingsTabs — Model provider tab (#2417)", () => {
+  it("an admin sees it, linked to /settings/model-provider, before System", () => {
+    mockRole = "admin";
+    render(<SettingsTabs />);
+    const names = screen
+      .getAllByRole("link")
+      .map((l) => l.textContent?.replace(/\s+/g, " ").trim());
+    expect(
+      screen.getByRole("link", { name: "Model provider" }),
+    ).toHaveAttribute("href", "/settings/model-provider");
+    expect(names.indexOf("Model provider")).toBe(names.indexOf("System") - 1);
+    mockRole = "creator";
+  });
+
+  it.each(["creator", "reader"])("a %s does not", (role) => {
+    mockRole = role;
+    render(<SettingsTabs />);
+    expect(screen.queryByRole("link", { name: "Model provider" })).toBeNull();
+    mockRole = "creator";
+  });
+});
+
 describe("SettingsTabs — API docs discoverability (#1056, #2255)", () => {
   it("renders an API docs link that opens /api/docs in a new tab", () => {
     render(<SettingsTabs />);

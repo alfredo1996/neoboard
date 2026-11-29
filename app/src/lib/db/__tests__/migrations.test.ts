@@ -161,6 +161,7 @@ describe("Database migrations", () => {
       "ontology_concept",
       "ontology_concept_side",
       "settings",
+      "model_provider",
     ];
 
     const columns = await client`
@@ -196,6 +197,7 @@ describe("Database migrations", () => {
     "ontology_concept",
     "ontology_concept_side",
     "settings",
+    "model_provider",
   ];
 
   it("indexes tenant_id as the LEADING column on every tenant-scoped table (#1646)", async () => {

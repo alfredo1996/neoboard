@@ -189,10 +189,16 @@ describe("POST /api/admin/rotate-key", () => {
       update: vi.fn(),
     };
 
-    // First select = connections, second = sso_providers
+    // Selects, in order: connections, sso_providers, model_provider (#2417).
+    // The provider with no key (a local server) is skipped, not decrypted.
+    const providerRows = [
+      { id: "mp-1", credentialsEncrypted: "old-mp-cipher-1" },
+      { id: "mp-2", credentialsEncrypted: null },
+    ];
     mockTx.select
       .mockReturnValueOnce(makeSelectChain(connectionRows))
-      .mockReturnValueOnce(makeSelectChain(ssoRows));
+      .mockReturnValueOnce(makeSelectChain(ssoRows))
+      .mockReturnValueOnce(makeSelectChain(providerRows));
     mockTx.update.mockReturnValue(makeUpdateChain());
 
     mockDb.transaction.mockImplementation(
@@ -203,13 +209,16 @@ describe("POST /api/admin/rotate-key", () => {
     expect(res.status).toBe(200);
     expect(res._body.data.connections).toBe(2);
     expect(res._body.data.ssoProviders).toBe(1);
+    expect(res._body.data.modelProviders).toBe(1);
 
     // Verify decrypt was called for each row
-    expect(mockDecrypt).toHaveBeenCalledTimes(3);
+    expect(mockDecrypt).toHaveBeenCalledTimes(4);
+    expect(mockDecrypt).toHaveBeenCalledWith("old-mp-cipher-1");
     // Verify encrypt was called for each row
-    expect(mockEncrypt).toHaveBeenCalledTimes(3);
+    expect(mockEncrypt).toHaveBeenCalledWith("plain:old-mp-cipher-1");
+    expect(mockEncrypt).toHaveBeenCalledTimes(4);
     // Verify update was called for each row
-    expect(mockTx.update).toHaveBeenCalledTimes(3);
+    expect(mockTx.update).toHaveBeenCalledTimes(4);
   });
 
   it("records an admin.key.rotate audit entry with no key material (#1234)", async () => {
@@ -228,7 +237,8 @@ describe("POST /api/admin/rotate-key", () => {
       )
       .mockReturnValueOnce(
         makeSelectChain([{ id: "sso-1", clientSecretEncrypted: "old-sso-1" }]),
-      );
+      )
+      .mockReturnValueOnce(makeSelectChain([]));
     mockTx.update.mockReturnValue(makeUpdateChain());
     mockDecrypt.mockImplementation((s: string) => `plain:${s}`);
     mockEncrypt.mockImplementation((s: string) => `new:${s}`);
@@ -283,6 +293,7 @@ describe("POST /api/admin/rotate-key", () => {
     };
 
     mockTx.select
+      .mockReturnValueOnce(makeSelectChain([]))
       .mockReturnValueOnce(makeSelectChain([]))
       .mockReturnValueOnce(makeSelectChain([]));
 

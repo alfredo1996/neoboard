@@ -24,6 +24,11 @@ const tabs: Tab[] = [
   // Swagger UI lives at an API route, not a settings page — link out so the
   // OpenAPI docs are discoverable from the app (#1056).
   { href: "/api/docs", label: "API docs", external: true },
+  {
+    href: "/settings/model-provider",
+    label: "Model provider",
+    adminOnly: true,
+  },
   { href: "/settings/system", label: "System", adminOnly: true },
   {
     href: "/settings/authentication",

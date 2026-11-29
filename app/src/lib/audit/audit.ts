@@ -40,7 +40,9 @@ export type AuditAction =
   | "admin.key.rotate"
   | "sso.provider.create"
   | "sso.provider.update"
-  | "sso.provider.delete";
+  | "sso.provider.delete"
+  | "model_provider.update"
+  | "model_provider.delete";
 
 export interface AuditEntry {
   tenantId: string;

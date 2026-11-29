@@ -1078,6 +1078,77 @@ const SPEC = {
         },
       },
     },
+    "/api/model-provider": {
+      get: {
+        tags: ["Settings"],
+        summary: "Get the workspace's model provider",
+        description:
+          "Admin only (#2417). `configured: false` when none is saved. The key is write-only: the response says `hasKey` " +
+          "and whether it can still be decrypted (`keyReadable`), never the key or its ciphertext.",
+        responses: {
+          200: jsonResponse(
+            "The provider, or `{ configured: false }`",
+            "#/components/schemas/ModelProvider",
+          ),
+          401: R.unauthorized,
+          403: R.forbidden,
+          500: R.serverError,
+        },
+      },
+      put: {
+        tags: ["Settings"],
+        summary: "Save the workspace's model provider",
+        description:
+          "Admin only. One provider per workspace; this replaces it. A blank `apiKey` keeps the stored key, but only when " +
+          "`kind` and the `baseUrl` origin are both unchanged. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
+          "`model_provider.update` audit entry saying that the key changed, never the key.",
+        requestBody: jsonBody("#/components/schemas/ModelProviderRequest"),
+        responses: {
+          200: jsonResponse("Saved", "#/components/schemas/SuccessResult"),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          413: R.tooLarge,
+          500: R.serverError,
+        },
+      },
+      delete: {
+        tags: ["Settings"],
+        summary: "Remove the workspace's model provider",
+        description:
+          "Admin only. Deletes the provider and its saved key; AI features turn off for everyone. Writes one " +
+          "`model_provider.delete` audit entry.",
+        responses: {
+          200: jsonResponse("Removed", "#/components/schemas/DeletedResult"),
+          401: R.unauthorized,
+          403: R.forbidden,
+          500: R.serverError,
+        },
+      },
+    },
+    "/api/model-provider/test": {
+      post: {
+        tags: ["Settings"],
+        summary: "Test a model provider with the form's values",
+        description:
+          "Admin only. Sends one tiny completion with the body's values, saved or not, and answers inside 15 seconds. " +
+          "Answers 200 once the body is valid: `success` and a `code` (`ok`, `auth`, `model`, `unreachable`, `timeout`, " +
+          "`key_unreadable`, `other`) with a message in words. A blank `apiKey` uses the stored key only for the same `kind` and `baseUrl` origin; " +
+          "with no key to use, Anthropic answers 400 `VALIDATION_ERROR`.",
+        requestBody: jsonBody("#/components/schemas/ModelProviderRequest"),
+        responses: {
+          200: jsonResponse(
+            "The outcome",
+            "#/components/schemas/ModelProviderTestResult",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          413: R.tooLarge,
+          500: R.serverError,
+        },
+      },
+    },
     "/api/settings": {
       get: {
         tags: ["Settings"],
@@ -3101,6 +3172,65 @@ const SPEC = {
         type: "object",
         required: ["name"],
         properties: { name: { type: "string", minLength: 1 } },
+      },
+      ModelProviderRequest: {
+        type: "object",
+        required: ["kind", "model"],
+        properties: {
+          kind: { type: "string", enum: ["anthropic", "openai-compatible"] },
+          baseUrl: {
+            type: "string",
+            description:
+              "Required for `openai-compatible` (http or https, ending in /v1); ignored for `anthropic`.",
+          },
+          apiKey: {
+            type: "string",
+            description:
+              "Write-only. Blank keeps the stored key when `kind` and the `baseUrl` origin are unchanged.",
+          },
+          model: {
+            type: "string",
+            description: "The model id, typed by the admin.",
+          },
+        },
+      },
+      ModelProvider: {
+        type: "object",
+        required: ["configured"],
+        properties: {
+          configured: { type: "boolean" },
+          kind: { type: "string", enum: ["anthropic", "openai-compatible"] },
+          baseUrl: { type: "string", nullable: true },
+          model: { type: "string" },
+          hasKey: { type: "boolean" },
+          keyReadable: { type: "boolean" },
+          updatedByName: { type: "string", nullable: true },
+          updatedAt: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      ModelProviderTestResult: {
+        type: "object",
+        required: ["success", "code", "message"],
+        properties: {
+          success: { type: "boolean" },
+          code: {
+            type: "string",
+            enum: [
+              "ok",
+              "auth",
+              "model",
+              "unreachable",
+              "timeout",
+              "key_unreadable",
+              "other",
+            ],
+          },
+          status: {
+            type: "integer",
+            description: "The provider's HTTP status, when it answered.",
+          },
+          message: { type: "string" },
+        },
       },
       UpdateSettingsRequest: {
         type: "object",
