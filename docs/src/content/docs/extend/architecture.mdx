@@ -70,10 +70,10 @@ When a widget renders its data, here is the full path. Where each limit is enfor
 
 1. **Widget component** reads parameters from the Parameter Store (Zustand).
 2. **`useWidgetQuery` hook** copies the Parameter Store values that the query references as `$param_xxx` into the request's `params` and calls TanStack Query. The query text is sent unchanged and parameter values are never inserted into it. The connector binds them through its driver (the PostgreSQL connector only renames the `$param_xxx` placeholders to positional `$1, $2, …` on the way).
-3. **Browser limiter** (`app/src/lib/query/limited-fetch.ts`) keeps a small number of `/api/query` requests in flight per tab, so a page navigation never waits behind a dashboard of slow cards (#2443).
-4. **TanStack Query** checks its cache. On a miss it sends `POST /api/query` with an `x-query-priority` header: P1 interactive, P2 dashboard load (the default), P3 auto-refresh.
-5. **API route** (`app/src/app/api/query/route.ts`) calls `requireSession()`, finds the connection under the session's tenant, checks the caller may use it, and decrypts its credentials. Access is the tenant filter plus either direct use of the connection or a dashboard the caller can open.
-6. **Middleware pipeline** (`app/src/lib/query/pipeline.ts`). `runPipeline` composes whatever is registered in `extensions.queryMiddleware`, ordered by priority number. In the community edition that is the dead-connector memo, then the scheduler, then the audit log. Enterprise middleware (cache, impersonation, rate limiting) wraps around them.
+3. **TanStack Query** checks its cache. A hit never leaves the browser.
+4. **Browser limiter** (`app/src/lib/query/limited-fetch.ts`) runs inside the query function, so only a miss reaches it. It keeps a small number of `/api/query` requests in flight per tab, so a page navigation never waits behind a dashboard of slow cards (#2443). The request is `POST /api/query` with an `x-query-priority` header: P1 interactive, P2 dashboard load (the default), P3 auto-refresh.
+5. **API route** (`app/src/app/api/query/route.ts`) calls `requireSession()`, finds the connection under the session's tenant, checks the caller may use it, and decrypts its credentials. Access is the tenant filter plus either direct use of the connection or a dashboard the caller can open. A caller who can only view a dashboard is bound to that dashboard's own saved queries; only someone who can edit it may run others (#972).
+6. **Middleware pipeline** (`app/src/lib/query/pipeline.ts`). `runPipeline` composes whatever is registered in `extensions.queryMiddleware`, ordered by priority number. In the community edition that is the dead-connector memo, then the scheduler, then the audit log. Priorities 1 to 28 are reserved for enterprise middleware (cache, impersonation, rate limiting); no such code ships today.
 7. **Scheduler** (`app/src/lib/query/scheduler.ts`, one per connection via `scheduler-registry.ts`). Each connection has its own budget, so a slow connector cannot starve another. It enforces:
    - a cap on queries running at once, and a smaller cap per user;
    - round-robin between users inside a priority tier, with P1 always ahead of P2 and P2 ahead of P3;
@@ -81,7 +81,7 @@ When a widget renders its data, here is the full path. Where each limit is enfor
    - shedding: once the queue passes a fill threshold, new P3 requests are refused to protect P1 and P2.
 
    The caps are runtime settings (see [Runtime Settings, Editions and Extensions](#runtime-settings-editions-and-extensions)).
-8. **Query executor** (`app/src/lib/query/query-executor.ts`) gets or creates the connector module and passes the row limit, the timeout and the access mode.
+8. **Query executor** (`app/src/lib/query/query-executor.ts`) gets or creates the connector module and passes the row limit and the access mode. No caller sets a timeout, so the connector applies its own default.
 9. **Connector** runs the query: Cypher for Neo4j, SQL for PostgreSQL. This is where the safety rules are enforced, at the driver level and never by editing the query: a read-only transaction or session, a timeout, and a row cap that reads one row past the limit to know the result was cut. See [Query safety](/security/query-safety).
 10. **Executor backstop.** If a connector ignores its row limit or never answers, the executor cuts the result and rejects at its own deadline (#2060). It acts on the result or the clock, never on the query.
 11. **Response** flows back to the TanStack Query cache, the slot is released, and the audit middleware records the query.
@@ -112,7 +112,7 @@ NeoBoard uses **Zustand** for client-only state and **TanStack Query** for serve
 | Widget Run Store | Which manual-run widgets have had Run Query clicked, so an evicted dashboard page comes back with its result | Ephemeral |
 | Connection Status Store | Live connection-test results (status and error) keyed by connection ID, kept across client-side navigation | Ephemeral (tab lifetime, deliberately not persisted) |
 
-**TanStack Query** manages all API data: dashboards list, connections, users, API keys, widget templates. There are no optimistic updates: a mutation that changes data invalidates the affected queries after the server confirms success, and the list refetches then.
+**TanStack Query** manages all API data: dashboards list, connections, users, API keys, widget templates. A mutation that changes data invalidates the affected queries after the server confirms success, and the list refetches then. The one exception is saving ontology terms (`useSaveTerms`), which updates the cache at once and rolls back on error.
 
 ## Plugin System
 
@@ -156,7 +156,7 @@ The application keeps its own state in PostgreSQL through Drizzle: 17 tables dec
 | Ontology | `ontology_term`, `ontology_concept`, `ontology_concept_side` |
 | Operations | `audit_log`, `settings`, `model_provider` |
 
-Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0013_model_provider`. Write them so running one twice does nothing, because nothing checks that for you. The server runs them at boot unless `MIGRATE_ON_START=0`. Backups and restores are in [Backup and restore](/deploy/backup-restore).
+Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0013_model_provider`. Write them so running one twice does nothing, because nothing checks that for you. Boot migrations are opt-in: the server runs them only when `MIGRATE_ON_START` is `1` or `true`, which the production image sets; from source, run `npm run db:migrate`. `MIGRATE_ON_START=0` boots without migrating. Backups and restores are in [Backup and restore](/deploy/backup-restore).
 
 ## Ontology and Grounding
 
@@ -182,7 +182,7 @@ Reads are synchronous and cached. Another replica picks up a change on a short r
 
 **Editions** (`app/src/lib/features/registry.ts`). `NEOBOARD_EDITION=enterprise` unlocks enterprise features. It is a switch on an environment variable, never a code branch, and the community edition must work without it. The only feature id today is `sso`, and the SSO code stays dormant unless an operator sets the variable. See [Enterprise](/start-here/enterprise).
 
-**Extension seam** (`app/src/lib/extensions/`). An enterprise package registers into named extension points at boot: auth providers, permission checkers, resource filters, role providers and query middleware. The core reads them where it needs to and does nothing when they are empty. The registry sits on `globalThis`, because a production Next.js build gives each route its own copy of a module, and middleware registered at boot was invisible to the query routes until that was fixed (#1888). Any boot-time state that routes read follows the same rule.
+**Extension seam** (`app/src/lib/extensions/`). Five extension points are declared: auth providers, permission checkers, resource filters, role providers and query middleware. The core reads only `queryMiddleware` today; the other four are slots nothing consults yet. An enterprise package registers into them at boot, and the core does nothing when they are empty. The registry sits on `globalThis`, because a production Next.js build gives each route its own copy of a module, and middleware registered at boot was invisible to the query routes until that was fixed (#1888). Any boot-time state that routes read follows the same rule.
 
 ## AI Model Providers
 

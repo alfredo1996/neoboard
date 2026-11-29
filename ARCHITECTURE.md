@@ -58,7 +58,7 @@ sequenceDiagram
         CM->>DB: Execute (Cypher or SQL)
         DB-->>CM: Result rows
         CM-->>QE: Parsed records
-        QE-->>MW: { data, fields } (cut at the row limit, backstop deadline)
+        QE-->>MW: { data, truncated, rowLimit } (cut at the row limit, backstop deadline)
         MW-->>API: result, slot released
         API-->>TQ: JSON response
     end
@@ -238,12 +238,13 @@ Every table, by its SQL name (`app/src/lib/db/schema.ts`; migrations in `app/dri
 user             connection          dashboard           dashboard_share
 +-----------+    +---------------+   +---------------+   +---------------+
 | id (PK)   |    | id (PK)       |   | id (PK)       |   | id (PK)       |
-| email     |    | userId (FK)   |   | userId (FK)   |   | dashboardId   |
-| role      |    | tenantId      |   | tenantId      |   | userId (FK)   |
-| canWrite  |    | type (enum)   |   | name          |   | tenantId      |
-| tenantId  |    | configEncrypt |   | layoutJson    |   | role (enum)   |
-+-----------+    | advancedJson  |   | thumbnailJson |   +---------------+
-                 +---------------+   +---------------+
+| email     |    | userId        |   | userId        |   | dashboardId   |
+| role      |    | tenant_id     |   | tenant_id     |   | userId (FK)   |
+| canWrite  |    | name          |   | name          |   | tenantId      |
+| tenantId  |    | type (text)   |   | description   |   | role (enum)   |
++-----------+    | configEncrypt |   | tags          |   +---------------+
+                 +---------------+   | layoutJson    |
+                                     +---------------+
 
 api_key              widget_template
 +---------------+    +---------------+

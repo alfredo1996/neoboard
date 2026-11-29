@@ -122,6 +122,15 @@ describe("documentation accuracy", () => {
     expect(doc).toContain("there is no `--skip-migrations` CLI flag");
   });
 
+  it("the architecture docs say boot migrations are opt-in and the executor returns truncated/rowLimit (#2590)", () => {
+    const mdx = readDoc("docs/src/content/docs/extend/architecture.mdx");
+    expect(mdx).toContain("Boot migrations are opt-in");
+    expect(mdx).not.toContain("unless `MIGRATE_ON_START=0`");
+    const arch = readDoc("ARCHITECTURE.md");
+    expect(arch).toContain("{ data, truncated, rowLimit }");
+    expect(arch).not.toContain("{ data, fields }");
+  });
+
   it(".claude/CLAUDE.md points at the tenant guard by path, and that path exists", () => {
     // The section used to say a forgotten tenant filter is "a leak that
     // nothing catches. Adding a guard is tracked in #1226." The guard shipped
