@@ -235,16 +235,16 @@ Every table, by its SQL name (`app/src/lib/db/schema.ts`; migrations in `app/dri
 | Operations   | `audit_log`, `settings`, `model_provider`                                                                                                                               |
 
 ```
-user             connection          dashboard           dashboard_share
-+-----------+    +---------------+   +---------------+   +---------------+
-| id (PK)   |    | id (PK)       |   | id (PK)       |   | id (PK)       |
-| email     |    | userId        |   | userId        |   | dashboardId   |
-| role      |    | tenant_id     |   | tenant_id     |   | userId (FK)   |
-| canWrite  |    | name          |   | name          |   | tenantId      |
-| tenantId  |    | type (text)   |   | description   |   | role (enum)   |
-+-----------+    | configEncrypt |   | tags          |   +---------------+
-                 +---------------+   | layoutJson    |
-                                     +---------------+
+user             connection            dashboard           dashboard_share
++-----------+    +-----------------+   +---------------+   +---------------+
+| id (PK)   |    | id (PK)         |   | id (PK)       |   | id (PK)       |
+| email     |    | userId          |   | userId        |   | dashboardId   |
+| role      |    | tenant_id       |   | tenant_id     |   | userId (FK)   |
+| canWrite  |    | name            |   | name          |   | tenantId      |
+| tenantId  |    | type (text)     |   | description   |   | role (enum)   |
++-----------+    | configEncrypted |   | tags          |   +---------------+
+                 +-----------------+   | layoutJson    |
+                                       +---------------+
 
 api_key              widget_template
 +---------------+    +---------------+
