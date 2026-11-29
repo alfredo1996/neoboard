@@ -77,13 +77,20 @@ export async function POST(request: Request) {
           .from(modelProviders)
       ).filter((p) => p.credentialsEncrypted !== null);
 
-      for (const provider of allProviders) {
-        const plaintext = decrypt(provider.credentialsEncrypted!);
-        await tx
-          .update(modelProviders)
-          .set({ credentialsEncrypted: encrypt(plaintext) })
-          .where(eq(modelProviders.id, provider.id));
-      }
+      // One transaction client runs the updates one after another; a failed
+      // decrypt or update rejects the transaction and rolls back every row.
+      await Promise.all(
+        allProviders.map((provider) =>
+          tx
+            .update(modelProviders)
+            .set({
+              credentialsEncrypted: encrypt(
+                decrypt(provider.credentialsEncrypted!),
+              ),
+            })
+            .where(eq(modelProviders.id, provider.id)),
+        ),
+      );
 
       return {
         connections: allConnections.length,
