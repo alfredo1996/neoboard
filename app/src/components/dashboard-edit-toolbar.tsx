@@ -103,6 +103,7 @@ export function DashboardEditToolbar({
               isPublic={isPublic}
               onTogglePublic={onTogglePublic}
               label="Sharing"
+              compact
             />
           )}
           <Button

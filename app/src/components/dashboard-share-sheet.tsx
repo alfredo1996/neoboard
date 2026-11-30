@@ -15,18 +15,25 @@ export function DashboardShareSheet({
   isPublic,
   onTogglePublic,
   label,
+  compact = false,
 }: Readonly<{
   dashboardId: string;
   isPublic: boolean;
   onTogglePublic: (value: boolean) => void;
   label: string;
+  /** Icon-only below xl, so a crowded header's actions do not wrap it taller (#2353). */
+  compact?: boolean;
 }>) {
   return (
     <Sheet>
       <SheetTrigger asChild>
-        <Button variant="secondary" size="sm">
-          <Users className="mr-2 h-4 w-4" />
-          {label}
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={compact ? label : undefined}
+        >
+          <Users className={compact ? "h-4 w-4 xl:mr-2" : "mr-2 h-4 w-4"} />
+          {compact ? <span className="hidden xl:inline">{label}</span> : label}
         </Button>
       </SheetTrigger>
       <SheetContent>

@@ -412,6 +412,7 @@ export function DashboardWorkspace({
     <HeaderFilters
       parameterSourceMap={parameterSourceMap}
       onJump={jumpToFilter}
+      compact={editMode}
     />
   );
 
