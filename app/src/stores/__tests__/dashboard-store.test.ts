@@ -941,14 +941,32 @@ describe("useDashboardStore", () => {
       ]) {
         load();
         st().renamePage(0, "X");
-        st().undo();
         st().renamePage(0, "Y");
         st().undo();
+        expect(st().canUndo()).toBe(true);
         expect(st().canRedo()).toBe(true);
         clear();
         expect(st().canUndo()).toBe(false);
         expect(st().canRedo()).toBe(false);
       }
+    });
+
+    it("undo and redo on an empty stack change nothing", () => {
+      load();
+      const before = st().layout;
+      st().undo();
+      st().redo();
+      expect(st().layout).toBe(before);
+      expect(st().canUndo()).toBe(false);
+      expect(st().canRedo()).toBe(false);
+    });
+
+    it("renaming a page to its own title, or an unknown page, records no step", () => {
+      load();
+      st().renamePage(0, st().layout.pages[0].title);
+      st().renamePage(99, "Nope");
+      expect(st().canUndo()).toBe(false);
+      expect(st().hasUnsavedChanges()).toBe(false);
     });
 
     it("is clean exactly when the layout is the saved one", () => {

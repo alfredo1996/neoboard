@@ -116,7 +116,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
   const commit = (fn: (state: DashboardState) => Change) =>
     set((state) => {
       const change = fn(state);
-      if (!change || change.layout === state.layout) return state;
+      if (!change) return state;
       const activePageIndex = change.activePageIndex ?? state.activePageIndex;
       return {
         layout: change.layout,
@@ -245,15 +245,19 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
       }),
 
     renamePage: (index, title) =>
-      commit((state) => ({
-        layout: {
-          ...state.layout,
-          pages: updatePage(state.layout.pages, index, (p) => ({
-            ...p,
-            title,
-          })),
-        },
-      })),
+      commit((state) => {
+        const page = state.layout.pages[index];
+        if (!page || page.title === title) return null;
+        return {
+          layout: {
+            ...state.layout,
+            pages: updatePage(state.layout.pages, index, (p) => ({
+              ...p,
+              title,
+            })),
+          },
+        };
+      }),
 
     reorderPages: (fromIndex, toIndex) =>
       commit((state) => {
