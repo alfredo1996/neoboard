@@ -175,7 +175,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
     setLayout: (layout, initialPageIndex = 0) =>
       set({
         layout,
-        savedLayout: JSON.parse(JSON.stringify(layout)) as DashboardLayoutV2,
+        savedLayout: structuredClone(layout),
         _savedRef: layout,
         _dirty: false,
         past: [],
@@ -211,7 +211,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
       set((state) => {
         const saved = submitted ?? state.layout;
         return {
-          savedLayout: JSON.parse(JSON.stringify(saved)) as DashboardLayoutV2,
+          savedLayout: structuredClone(saved),
           _savedRef: saved,
           _dirty: state.layout !== saved,
         };
