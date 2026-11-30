@@ -14,8 +14,10 @@ import {
 const item = (page: Page, id: string) =>
   page.locator(`[data-widget-id="${id}"]`);
 const tabs = (page: Page) => page.getByTestId("page-tab");
-const undoBtn = (page: Page) => page.getByRole("button", { name: "Undo" });
-const redoBtn = (page: Page) => page.getByRole("button", { name: "Redo" });
+const undoBtn = (page: Page) =>
+  page.getByRole("button", { name: "Undo", exact: true });
+const redoBtn = (page: Page) =>
+  page.getByRole("button", { name: "Redo", exact: true });
 
 const markdown = (id: string) => ({
   id,
@@ -92,7 +94,7 @@ test.describe("Undo and redo in edit mode (#2353)", () => {
       await openEditor(page, id);
       await expect(undoBtn(page)).toBeDisabled();
 
-      await page.getByRole("button", { name: "Add page" }).click();
+      await page.getByRole("button", { name: "Add page", exact: true }).click();
       await expect(tabs(page)).toHaveCount(2);
       await tabs(page).first().click();
       await dragRightBesideLeft(page);
@@ -137,11 +139,11 @@ test.describe("Undo and redo in edit mode (#2353)", () => {
     try {
       await seedStackedPair(page, id);
       await openEditor(page, id);
-      await page.getByRole("button", { name: "Add page" }).click();
+      await page.getByRole("button", { name: "Add page", exact: true }).click();
       await expect(tabs(page)).toHaveCount(2);
 
       await page.getByRole("button", { name: /Page options for/ }).click();
-      await page.getByRole("menuitem", { name: "Rename" }).click();
+      await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
       const field = page.getByRole("textbox", { name: /Rename page/ });
       await expect(field).toBeFocused();
 
