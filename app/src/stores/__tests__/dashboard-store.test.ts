@@ -805,4 +805,206 @@ describe("useDashboardStore", () => {
     useDashboardStore.getState().removePage(1);
     expect(useDashboardStore.getState().hasUnsavedChanges()).toBe(true);
   });
+
+  // ── Undo / redo (#2353) ────────────────────────────────────────────
+
+  describe("undo and redo", () => {
+    const w = (id: string) => ({
+      id,
+      chartType: "bar",
+      connectionId: "c",
+      query: "q",
+      settings: {},
+    });
+    const g = (i: string, x = 0) => ({ i, x, y: 0, w: 4, h: 3 });
+    const base = () => ({
+      version: 2 as const,
+      pages: [
+        { id: "p1", title: "A", widgets: [w("w1")], gridLayout: [g("w1")] },
+        { id: "p2", title: "B", widgets: [], gridLayout: [] },
+      ],
+    });
+    const st = () => useDashboardStore.getState();
+    const load = (page = 0) => st().setLayout(base(), page);
+
+    // Each: how to change the base layout, and what the layout is after.
+    const actions: [string, () => void][] = [
+      ["addPage", () => st().addPage()],
+      ["removePage", () => st().removePage(1)],
+      ["renamePage", () => st().renamePage(0, "Z")],
+      ["reorderPages", () => st().reorderPages(0, 1)],
+      ["addWidget", () => st().addWidget(w("w2"), g("w2", 4))],
+      ["removeWidget", () => st().removeWidget("w1")],
+      ["updateWidget", () => st().updateWidget("w1", { chartType: "line" })],
+      ["updateGridLayout", () => st().updateGridLayout([g("w1", 8)])],
+      ["duplicateWidget", () => st().duplicateWidget("w1")],
+    ];
+
+    it.each(actions)(
+      "%s: undo restores the exact layout, redo re-applies",
+      (_n, act) => {
+        load();
+        act();
+        const changed = st().layout;
+        expect(changed).not.toEqual(base());
+        st().undo();
+        expect(st().layout).toEqual(base());
+        st().redo();
+        expect(st().layout).toBe(changed);
+      },
+    );
+
+    it("undoing addPage returns to the page that was on screen; redo goes to the new page", () => {
+      load(1);
+      st().addPage();
+      expect(st().activePageIndex).toBe(2);
+      st().undo();
+      expect(st().activePageIndex).toBe(1);
+      st().redo();
+      expect(st().activePageIndex).toBe(2);
+    });
+
+    it("undoing removePage shows the page that was on screen when it was removed", () => {
+      load(1);
+      st().removePage(1);
+      expect(st().activePageIndex).toBe(0);
+      st().undo();
+      expect(st().activePageIndex).toBe(1);
+      expect(st().layout.pages).toHaveLength(2);
+    });
+
+    it("a new change after undo clears redo", () => {
+      load();
+      st().renamePage(0, "X");
+      st().undo();
+      expect(st().canRedo()).toBe(true);
+      st().renamePage(0, "Y");
+      expect(st().canRedo()).toBe(false);
+    });
+
+    it("keeps at most 50 steps, dropping the oldest", () => {
+      load();
+      for (let i = 0; i < 55; i++) st().renamePage(0, `T${i}`);
+      expect(st().past).toHaveLength(50);
+      for (let i = 0; i < 50; i++) st().undo();
+      expect(st().canUndo()).toBe(false);
+      expect(st().layout.pages[0].title).toBe("T4");
+    });
+
+    it.each([
+      [
+        "removing the only page",
+        () => {
+          st().setLayout({ version: 2, pages: [base().pages[0]] });
+          st().removePage(0);
+        },
+      ],
+      [
+        "an invalid reorder",
+        () => {
+          load();
+          st().reorderPages(0, 9);
+        },
+      ],
+      [
+        "a grid equal to the current one",
+        () => {
+          load();
+          st().updateGridLayout([g("w1")]);
+        },
+      ],
+      [
+        "duplicating a missing widget",
+        () => {
+          load();
+          st().duplicateWidget("nope");
+        },
+      ],
+    ])("%s adds no step", (_n, act) => {
+      act();
+      expect(st().canUndo()).toBe(false);
+    });
+
+    it("one updateGridLayout is one step", () => {
+      load();
+      st().updateGridLayout([g("w1", 8)]);
+      st().undo();
+      expect(st().layout).toEqual(base());
+      expect(st().canUndo()).toBe(false);
+    });
+
+    it("setLayout, reset and clearHistory empty both stacks", () => {
+      for (const clear of [
+        () => load(),
+        () => st().reset(),
+        () => st().clearHistory(),
+      ]) {
+        load();
+        st().renamePage(0, "X");
+        st().renamePage(0, "Y");
+        st().undo();
+        expect(st().canUndo()).toBe(true);
+        expect(st().canRedo()).toBe(true);
+        clear();
+        expect(st().canUndo()).toBe(false);
+        expect(st().canRedo()).toBe(false);
+      }
+    });
+
+    it("undo and redo on an empty stack change nothing", () => {
+      load();
+      const before = st().layout;
+      st().undo();
+      st().redo();
+      expect(st().layout).toBe(before);
+      expect(st().canUndo()).toBe(false);
+      expect(st().canRedo()).toBe(false);
+    });
+
+    it("renaming a page to its own title, or an unknown page, records no step", () => {
+      load();
+      st().renamePage(0, st().layout.pages[0].title);
+      st().renamePage(99, "Nope");
+      expect(st().canUndo()).toBe(false);
+      expect(st().hasUnsavedChanges()).toBe(false);
+    });
+
+    it("is clean exactly when the layout is the saved one", () => {
+      load();
+      st().renamePage(0, "X");
+      expect(st().hasUnsavedChanges()).toBe(true);
+      st().undo();
+      expect(st().hasUnsavedChanges()).toBe(false);
+      st().redo();
+      expect(st().hasUnsavedChanges()).toBe(true);
+    });
+
+    it("after a save, undoing is unsaved and redoing back to the saved layout is clean", () => {
+      load();
+      st().renamePage(0, "X");
+      st().markSaved();
+      expect(st().hasUnsavedChanges()).toBe(false);
+      st().undo();
+      expect(st().hasUnsavedChanges()).toBe(true);
+      st().redo();
+      expect(st().hasUnsavedChanges()).toBe(false);
+    });
+
+    it("markSaved takes the submitted layout: an edit made after it stays unsaved", () => {
+      load();
+      st().renamePage(0, "X");
+      const submitted = st().layout;
+      st().renamePage(0, "Y");
+      st().markSaved(submitted);
+      expect(st().hasUnsavedChanges()).toBe(true);
+      st().undo();
+      expect(st().hasUnsavedChanges()).toBe(false);
+    });
+
+    it("setActivePage is not a step", () => {
+      load();
+      st().setActivePage(1);
+      expect(st().canUndo()).toBe(false);
+    });
+  });
 });

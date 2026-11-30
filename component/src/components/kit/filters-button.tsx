@@ -35,6 +35,11 @@ export interface FiltersButtonProps {
   barShown?: boolean;
   /** Called by the "Show filter bar" switch; without it the switch is left out. */
   onShowChange?: (shown: boolean) => void;
+  /**
+   * Icon and count only below xl; the word stays for screen readers. For a
+   * header whose actions would otherwise wrap it taller (#2353).
+   */
+  compact?: boolean;
 }
 
 /** More filters than this and the list gets a search box. */
@@ -139,6 +144,7 @@ function FiltersButton({
   onClearAll,
   barShown = true,
   onShowChange,
+  compact = false,
 }: Readonly<FiltersButtonProps>) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -191,8 +197,15 @@ function FiltersButton({
     >
       <PopoverTrigger asChild>
         <Button variant="secondary" size="sm">
-          <SlidersHorizontal className="mr-2 h-4 w-4" aria-hidden />
-          Filters
+          <SlidersHorizontal
+            className={compact ? "h-4 w-4 xl:mr-2" : "mr-2 h-4 w-4"}
+            aria-hidden
+          />
+          {compact ? (
+            <span className="sr-only xl:not-sr-only">Filters</span>
+          ) : (
+            "Filters"
+          )}
           {setCount > 0 && (
             <span
               aria-label={`${setCount} set`}
