@@ -231,6 +231,9 @@ export function DashboardWorkspace({
     (result: unknown) => {
       const version = (result as { version?: unknown } | undefined)?.version;
       if (typeof version !== "number") return;
+      // Only the very next version: a larger jump means someone else saved a
+      // layout this editor never loaded, and the refetch must bring it in.
+      if (version !== loadedVersionRef.current + 1) return;
       loadedStampRef.current = `${id}:${version}`;
       loadedVersionRef.current = version;
     },
@@ -629,7 +632,7 @@ export function DashboardWorkspace({
         expectedVersion: dashboard?.version,
       });
       adoptSavedVersion(saved);
-      markSaved();
+      markSaved(layout);
       // Explicit Save (button / Cmd+S) gets explicit confirmation (#1046);
       // the failure path already has its own sticky error toast (#836).
       toast({ title: "Dashboard saved" });

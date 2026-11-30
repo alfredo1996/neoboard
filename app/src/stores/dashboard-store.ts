@@ -34,7 +34,8 @@ interface DashboardState {
 
   // Unsaved changes tracking
   hasUnsavedChanges: () => boolean;
-  markSaved: () => void;
+  /** Marks `submitted` (the layout that was sent) saved; an edit made since stays unsaved. */
+  markSaved: (submitted?: DashboardLayoutV2) => void;
 
   // Page management
   setActivePage: (index: number) => void;
@@ -206,14 +207,15 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
       if (savedLayout === null) return false;
       return _dirty;
     },
-    markSaved: () =>
-      set((state) => ({
-        savedLayout: JSON.parse(
-          JSON.stringify(state.layout),
-        ) as DashboardLayoutV2,
-        _savedRef: state.layout,
-        _dirty: false,
-      })),
+    markSaved: (submitted) =>
+      set((state) => {
+        const saved = submitted ?? state.layout;
+        return {
+          savedLayout: JSON.parse(JSON.stringify(saved)) as DashboardLayoutV2,
+          _savedRef: saved,
+          _dirty: state.layout !== saved,
+        };
+      }),
 
     // ── Page management ──────────────────────────────────────────────
 

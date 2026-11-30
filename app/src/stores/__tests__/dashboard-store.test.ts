@@ -990,6 +990,17 @@ describe("useDashboardStore", () => {
       expect(st().hasUnsavedChanges()).toBe(false);
     });
 
+    it("markSaved takes the submitted layout: an edit made after it stays unsaved", () => {
+      load();
+      st().renamePage(0, "X");
+      const submitted = st().layout;
+      st().renamePage(0, "Y");
+      st().markSaved(submitted);
+      expect(st().hasUnsavedChanges()).toBe(true);
+      st().undo();
+      expect(st().hasUnsavedChanges()).toBe(false);
+    });
+
     it("setActivePage is not a step", () => {
       load();
       st().setActivePage(1);

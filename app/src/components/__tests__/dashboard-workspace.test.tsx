@@ -2400,6 +2400,38 @@ describe("DashboardWorkspace undo and redo (#2353)", () => {
     expect(store().hasUnsavedChanges()).toBe(true);
   });
 
+  it("an edit made while Save is pending stays unsaved", async () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    let resolveSave: (v: unknown) => void = () => {};
+    mockMutateAsync.mockReturnValueOnce(
+      new Promise((r) => {
+        resolveSave = r;
+      }),
+    );
+    await userEvent.click(screen.getByText("Save"));
+    act(() => store().addPage());
+    await act(async () => resolveSave({ version: 2 }));
+    expect(store().hasUnsavedChanges()).toBe(true);
+  });
+
+  it("a Public toggle answer that skips a version is not adopted", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    fireEvent.click(screen.getByTestId("toggle-public"));
+    const options = mockUpdateMutate.mock.calls[0][1] as {
+      onSuccess: (r: unknown) => void;
+    };
+    act(() => options.onSuccess({ version: 3 }));
+    const theirs = makeDashboard();
+    theirs.version = 3;
+    theirs.layoutJson.pages[0].title = "Theirs";
+    dashboard = theirs;
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(store().layout.pages[0].title).toBe("Theirs");
+  });
+
   it("the Public toggle keeps the history through its refetch", () => {
     pathname = "/d1/edit";
     const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
