@@ -172,6 +172,11 @@ export function DashboardWorkspace({
   const updateGridLayout = useDashboardStore((s) => s.updateGridLayout);
   const duplicateWidget = useDashboardStore((s) => s.duplicateWidget);
   const markSaved = useDashboardStore((s) => s.markSaved);
+  const undo = useDashboardStore((s) => s.undo);
+  const redo = useDashboardStore((s) => s.redo);
+  const clearHistory = useDashboardStore((s) => s.clearHistory);
+  const canUndo = useDashboardStore((s) => s.past.length > 0);
+  const canRedo = useDashboardStore((s) => s.future.length > 0);
   const { toast, dismiss } = useToast();
 
   // Load the server layout into the store. Keyed on id:version, NOT on the
@@ -179,6 +184,8 @@ export function DashboardWorkspace({
   // ["dashboards", id] after every save, and re-running this on the resulting
   // refetch is what threw you back to page 1 and clobbered savedLayout/_dirty.
   const loadedStampRef = useRef<string | null>(null);
+  const loadedVersionRef = useRef(0);
+  const storeDirty = useDashboardStore((s) => s._dirty);
   // The store emptied under us (a Leave from the unsaved-changes guard): load
   // the server copy again, not a savedLayout that may be stale.
   const storeLoaded = useDashboardStore((s) => s.savedLayout !== null);
@@ -201,12 +208,34 @@ export function DashboardWorkspace({
     // A dirty store holds edits that were never saved — another user's version
     // bump must not silently discard them.
     if (!first && useDashboardStore.getState().hasUnsavedChanges()) return;
+    // A refetch older than what we already hold (our own save landed first)
+    // must not roll the store back.
+    if (
+      !first &&
+      loadedStampRef.current?.startsWith(`${dashboard.id}:`) &&
+      dashboard.version < loadedVersionRef.current
+    )
+      return;
     loadedStampRef.current = stamp;
+    loadedVersionRef.current = dashboard.version;
     let page = useDashboardStore.getState().activePageIndex;
     if (reloaded) page = lastPageRef.current;
     else if (first) page = initialPage;
     setLayout(migrateLayout(dashboard.layoutJson), page);
-  }, [dashboard, setLayout, initialPage, storeLoaded]);
+    // `storeDirty`: undoing back to clean applies a bump skipped while dirty.
+  }, [dashboard, setLayout, initialPage, storeLoaded, storeDirty]);
+
+  // Our own save or Public toggle bumps the version; adopt it so the refetch
+  // does not reload the store and wipe the undo history (#2353).
+  const adoptSavedVersion = useCallback(
+    (result: unknown) => {
+      const version = (result as { version?: unknown } | undefined)?.version;
+      if (typeof version !== "number") return;
+      loadedStampRef.current = `${id}:${version}`;
+      loadedVersionRef.current = version;
+    },
+    [id],
+  );
 
   // View mode renders the server's layout, edit mode the store's working copy.
   // While the store is clean these are the same object (migrateLayout returns a
@@ -594,11 +623,12 @@ export function DashboardWorkspace({
           };
         }),
       };
-      await updateDashboard.mutateAsync({
+      const saved: unknown = await updateDashboard.mutateAsync({
         id,
         layoutJson: sanitizedLayout,
         expectedVersion: dashboard?.version,
       });
+      adoptSavedVersion(saved);
       markSaved();
       // Explicit Save (button / Cmd+S) gets explicit confirmation (#1046);
       // the failure path already has its own sticky error toast (#836).
@@ -608,7 +638,15 @@ export function DashboardWorkspace({
         error instanceof Error ? error.message : "Failed to save dashboard",
       );
     }
-  }, [id, layout, updateDashboard, markSaved, dashboard, toast]);
+  }, [
+    id,
+    layout,
+    updateDashboard,
+    markSaved,
+    adoptSavedVersion,
+    dashboard,
+    toast,
+  ]);
 
   const handleEditorSave = useCallback(
     (widget: DashboardWidget) => {
@@ -681,7 +719,28 @@ export function DashboardWorkspace({
     if (!canEdit) router.replace(`/${id}`, { scroll: false });
   }, [editMode, settled, canEdit, id, router]);
 
+  // The history lives for one edit session: the workspace stays mounted
+  // across the edit/view toggle, so empty it when edit mode ends (#2353).
+  useEffect(() => {
+    if (!editMode) clearHistory();
+  }, [editMode, clearHistory]);
+
+  // Not under the widget editor (it has its own), nor mid-save, nor from a
+  // dialog: the text-field cases the hook already skips (#2353).
+  const historyOff = !editMode || editorOpen || updateDashboard.isPending;
+  const stepHistory = (step: () => void) => () => {
+    if (document.activeElement?.closest('[role="dialog"],[role="alertdialog"]'))
+      return;
+    step();
+  };
+
   useKeyboardShortcuts([
+    { shortcut: "Cmd+Z", handler: stepHistory(undo), disabled: historyOff },
+    {
+      shortcut: "Cmd+Shift+Z",
+      handler: stepHistory(redo),
+      disabled: historyOff,
+    },
     {
       shortcut: "Cmd+E",
       handler: () => {
@@ -780,11 +839,18 @@ export function DashboardWorkspace({
           isAdmin={isAdmin}
           isPublic={dashboard.isPublic ?? false}
           onTogglePublic={(value) =>
-            updateDashboard.mutate({ id, isPublic: value })
+            updateDashboard.mutate(
+              { id, isPublic: value },
+              { onSuccess: adoptSavedVersion },
+            )
           }
           isSaving={updateDashboard.isPending}
           onAddWidget={openAddWidget}
           onSave={handleSave}
+          onUndo={undo}
+          onRedo={redo}
+          canUndo={canUndo}
+          canRedo={canRedo}
           onCancel={leaveEditMode}
           onDashboards={() => {
             if (requestNavigation("/")) router.push("/");

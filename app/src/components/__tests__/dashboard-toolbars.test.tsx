@@ -42,6 +42,10 @@ const editProps = {
   onLeave: vi.fn(),
   onCancel: vi.fn(),
   onDashboards: vi.fn(),
+  onUndo: vi.fn(),
+  onRedo: vi.fn(),
+  canUndo: true,
+  canRedo: true,
 };
 
 const crumbs = () => screen.getByRole("navigation", { name: "breadcrumb" });
@@ -207,6 +211,37 @@ describe("header filters slot (#2297)", () => {
 });
 
 describe("DashboardEditToolbar", () => {
+  describe("Undo and Redo (#2353)", () => {
+    it("names both buttons, with the shortcut in the tooltip, and calls the handlers", async () => {
+      const onUndo = vi.fn();
+      const onRedo = vi.fn();
+      render(
+        <DashboardEditToolbar {...editProps} onUndo={onUndo} onRedo={onRedo} />,
+      );
+      const undo = screen.getByRole("button", { name: "Undo" });
+      const redo = screen.getByRole("button", { name: "Redo" });
+      expect(undo).toHaveAttribute("title", "Undo (Cmd+Z)");
+      expect(redo).toHaveAttribute("title", "Redo (Cmd+Shift+Z)");
+      await userEvent.click(undo);
+      expect(onUndo).toHaveBeenCalledOnce();
+      expect(onRedo).not.toHaveBeenCalled();
+      await userEvent.click(redo);
+      expect(onRedo).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["nothing to undo", { canUndo: false }, ["Undo"], ["Redo"]],
+      ["nothing to redo", { canRedo: false }, ["Redo"], ["Undo"]],
+      ["a save in flight", { isSaving: true }, ["Undo", "Redo"], []],
+    ])("disables the right buttons for %s", (_n, props, off, on) => {
+      render(<DashboardEditToolbar {...editProps} {...props} />);
+      const state = (name: string) =>
+        screen.getByRole("button", { name }).hasAttribute("disabled");
+      expect(off.map(state)).toEqual(off.map(() => true));
+      expect(on.map(state)).toEqual(on.map(() => false));
+    });
+  });
+
   it("shows the name as the title, the Editing crumb, meta and the edit actions", async () => {
     const onSave = vi.fn();
     const onAddWidget = vi.fn();

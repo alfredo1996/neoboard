@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { FilePlus, Plus, Save } from "lucide-react";
+import { FilePlus, Plus, Redo2, Save, Undo2 } from "lucide-react";
 import { ShortcutHint } from "@/components/shortcut-hint";
 import { DashboardMeta } from "@/components/dashboard-meta";
 import { DashboardShareSheet } from "@/components/dashboard-share-sheet";
@@ -28,6 +28,11 @@ interface DashboardEditToolbarProps {
   isSaving: boolean;
   onAddWidget: () => void;
   onSave: () => void;
+  /** Step back / forward through the layout changes made in this edit (#2353). */
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   /** Cancel: leave edit mode without saving (⌘E); the caller asks first when dirty. */
   onCancel: () => void;
   /** The "Dashboards" crumb. */
@@ -56,6 +61,10 @@ export function DashboardEditToolbar({
   isSaving,
   onAddWidget,
   onSave,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
   onCancel,
   onDashboards,
   onLeave,
@@ -96,6 +105,26 @@ export function DashboardEditToolbar({
               label="Sharing"
             />
           )}
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            onClick={onUndo}
+            disabled={!canUndo || isSaving}
+            title="Undo (Cmd+Z)"
+            aria-label="Undo"
+          >
+            <Undo2 className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon-sm"
+            onClick={onRedo}
+            disabled={!canRedo || isSaving}
+            title="Redo (Cmd+Shift+Z)"
+            aria-label="Redo"
+          >
+            <Redo2 className="h-4 w-4" />
+          </Button>
           {onAddPage && (
             <Button
               variant="secondary"
