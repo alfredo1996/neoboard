@@ -52,12 +52,12 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
 ## Merge bar: all of it, checked live, right before merging
 
-1. **Every check passed, none pending:** `gh pr checks <N>`. Right after a push, GitHub can report CLEAN before any check has registered, so count them: 16 to 20 when `ci.yml` runs. A PR that touches only prose (docs, CHANGELOG, `.claude/` skills or rules) triggers fewer workflows and gets only their checks.
+1. **Every check passed, none pending:** read the head first, then its checks: `HEAD_SHA=$(gh pr view <N> --repo alfredo1996/neoboard --json headRefOid --jq .headRefOid)`, then `gh pr checks <N>`. Every later step and the merge use this `HEAD_SHA`. Right after a push, GitHub can report CLEAN before any check has registered, so count them: 16 to 20 when `ci.yml` runs. A PR that touches only prose (docs, CHANGELOG, `.claude/` skills or rules) triggers fewer workflows and gets only their checks.
 2. **The merge state is `CLEAN`:** `gh pr view <N> --json mergeStateStatus`. Never merge on `UNSTABLE`, `BLOCKED` or `UNKNOWN`.
 3. **No E2E test failed its first attempt.** CI runs Playwright with `retries: 1`, so a test that fails and then passes on retry still leaves the job green. That hid a red test for four days (#2184). Scan every shard:
 
    ```bash
-   RUN=$(gh run list --repo alfredo1996/neoboard --branch <branch> --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   RUN=$(gh run list --repo alfredo1996/neoboard --commit "$HEAD_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
    for j in $(gh run view "$RUN" --repo alfredo1996/neoboard --json jobs --jq '.jobs[] | select(.name|test("E2E \\(shard")) | .databaseId'); do
      gh api "repos/alfredo1996/neoboard/actions/jobs/$j/logs" | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^\s+✘'
    done
@@ -72,11 +72,9 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
 When `ci.yml` didn't run on the PR (a prose-only change), steps 3 and 5 don't apply: there is no E2E run and no SonarCloud comment. Say so in the PR.
 
-Merge, pinned to the head the checks ran on: the head of the CI run you scanned in step 3, or, when `ci.yml` didn't run, the PR head read in step 1 beside its checks. Take the SHA from a command, never type it: a reconstructed 40-character SHA was refused on #2591.
+Merge, pinned to the `HEAD_SHA` read in step 1, before the checks. Never type a SHA: a reconstructed 40-character one was refused on #2591. If the head moved since step 1, the merge is refused: run the bar again on the new head.
 
 ```bash
-HEAD_SHA=$(gh run view "$RUN" --repo alfredo1996/neoboard --json headSha --jq .headSha)          # ci.yml ran
-HEAD_SHA=$(gh pr view <N> --repo alfredo1996/neoboard --json headRefOid --jq .headRefOid)        # prose-only, in step 1
 gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit "$HEAD_SHA"
 ```
 
