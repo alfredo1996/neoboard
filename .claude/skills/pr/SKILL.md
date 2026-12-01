@@ -48,16 +48,16 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
    Get the body right first time. A body edited after creation may not close its issue on a release branch; if that happens, close the issue by hand with a comment naming the merge commit.
 
-5. **Review:** run `adversarial-reviewer` on the branch before merging (CLAUDE.md, #2180). Send every finding to a fresh `implementer`, spawned without `isolation` and given the worktree path, the branch, the findings and the diff, to be fixed test-first or dismissed with evidence.
+5. **Review:** run `adversarial-reviewer` on the branch before merging (CLAUDE.md, #2180), and at the same time `npm run review:local` in the worktree. Note the head both reviewed. Send every finding from both to one fresh `implementer`, spawned without `isolation` and given the worktree path, the branch, the findings and the diff, to be fixed test-first or dismissed with evidence.
 
 ## Merge bar: all of it, checked live, right before merging
 
-1. **Every check passed, none pending:** `gh pr checks <N>`. Right after a push, GitHub can report CLEAN before any check has registered, so count them: 16 to 20 when `ci.yml` runs. A PR that touches only prose (docs, CHANGELOG, `.claude/` skills or rules) triggers fewer workflows and gets only their checks.
+1. **Every check passed, none pending:** read the head first, then its checks: `HEAD_SHA=$(gh pr view <N> --repo alfredo1996/neoboard --json headRefOid --jq .headRefOid)`, then `gh pr checks <N>`. Every later step and the merge use this `HEAD_SHA`. Right after a push, GitHub can report CLEAN before any check has registered, so count them: 16 to 20 when `ci.yml` runs. A PR that touches only prose (docs, CHANGELOG, `.claude/` skills or rules) triggers fewer workflows and gets only their checks.
 2. **The merge state is `CLEAN`:** `gh pr view <N> --json mergeStateStatus`. Never merge on `UNSTABLE`, `BLOCKED` or `UNKNOWN`.
 3. **No E2E test failed its first attempt.** CI runs Playwright with `retries: 1`, so a test that fails and then passes on retry still leaves the job green. That hid a red test for four days (#2184). Scan every shard:
 
    ```bash
-   RUN=$(gh run list --repo alfredo1996/neoboard --branch <branch> --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   RUN=$(gh run list --repo alfredo1996/neoboard --branch <branch> --commit "$HEAD_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
    for j in $(gh run view "$RUN" --repo alfredo1996/neoboard --json jobs --jq '.jobs[] | select(.name|test("E2E \\(shard")) | .databaseId'); do
      gh api "repos/alfredo1996/neoboard/actions/jobs/$j/logs" | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^\s+✘'
    done
@@ -67,16 +67,15 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
 4. **The base is green too:** the base branch's latest push run (`gh run list --branch <base> --workflow ci.yml --limit 1`) passed with no first-attempt failures. A red base means every PR inherits it.
 5. **SonarCloud:** the PR comment reads **Quality Gate passed**, with 0 new issues, 0 security hotspots, and coverage on new code of at least 80% wherever there is new code in scope. Sonar scans only the package `src` directories. Read the metrics, not just the check.
-6. **Comments:** read every PR comment and inline review comment. CodeRabbit's check is green because it skips this repo (fewer than 10 stars). For a real CodeRabbit pass, run `npm run review:local`.
+6. **Comments:** read every PR comment and inline review comment. CodeRabbit's check is green because it skips this repo (fewer than 10 stars). For a real CodeRabbit pass, run `npm run review:local`. The pass from step 5 covers the branch up to the head it reviewed; for the commits after it, run `npm run review:local -- --base-commit <that head>`.
 7. **The base moved after CI ran:** rebase and push for a fresh run. Skip that only when the two changes touch different files and cannot interact, and say why in the PR.
 
 When `ci.yml` didn't run on the PR (a prose-only change), steps 3 and 5 don't apply: there is no E2E run and no SonarCloud comment. Say so in the PR.
 
-Merge, pinned to the head CI tested:
+Merge, pinned to the `HEAD_SHA` read in step 1, before the checks. Never type a SHA: a reconstructed 40-character one was refused on #2591. If the head moved since step 1, the merge is refused: run the bar again on the new head.
 
 ```bash
-gh pr view <N> --json headRefOid,mergeStateStatus
-gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit <headRefOid>
+gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit "$HEAD_SHA"
 ```
 
 Then:
