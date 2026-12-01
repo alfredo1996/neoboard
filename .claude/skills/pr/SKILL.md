@@ -48,7 +48,7 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
    Get the body right first time. A body edited after creation may not close its issue on a release branch; if that happens, close the issue by hand with a comment naming the merge commit.
 
-5. **Review:** run `adversarial-reviewer` on the branch before merging (CLAUDE.md, #2180). Send every finding to a fresh `implementer`, spawned without `isolation` and given the worktree path, the branch, the findings and the diff, to be fixed test-first or dismissed with evidence.
+5. **Review:** run `adversarial-reviewer` on the branch before merging (CLAUDE.md, #2180), and at the same time `npm run review:local` in the worktree. Note the head both reviewed. Send every finding from both to one fresh `implementer`, spawned without `isolation` and given the worktree path, the branch, the findings and the diff, to be fixed test-first or dismissed with evidence.
 
 ## Merge bar: all of it, checked live, right before merging
 
@@ -67,16 +67,16 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
 4. **The base is green too:** the base branch's latest push run (`gh run list --branch <base> --workflow ci.yml --limit 1`) passed with no first-attempt failures. A red base means every PR inherits it.
 5. **SonarCloud:** the PR comment reads **Quality Gate passed**, with 0 new issues, 0 security hotspots, and coverage on new code of at least 80% wherever there is new code in scope. Sonar scans only the package `src` directories. Read the metrics, not just the check.
-6. **Comments:** read every PR comment and inline review comment. CodeRabbit's check is green because it skips this repo (fewer than 10 stars). For a real CodeRabbit pass, run `npm run review:local`.
+6. **Comments:** read every PR comment and inline review comment. CodeRabbit's check is green because it skips this repo (fewer than 10 stars). For a real CodeRabbit pass, run `npm run review:local`. The pass from step 5 covers the branch up to the head it reviewed; for the commits after it, run `npm run review:local -- --base-commit <that head>`.
 7. **The base moved after CI ran:** rebase and push for a fresh run. Skip that only when the two changes touch different files and cannot interact, and say why in the PR.
 
 When `ci.yml` didn't run on the PR (a prose-only change), steps 3 and 5 don't apply: there is no E2E run and no SonarCloud comment. Say so in the PR.
 
-Merge, pinned to the head CI tested:
+Merge, pinned to the head of the CI run you scanned in step 3. Take the SHA from that run, never type it: a reconstructed 40-character SHA was refused on #2591.
 
 ```bash
-gh pr view <N> --json headRefOid,mergeStateStatus
-gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit <headRefOid>
+HEAD_SHA=$(gh run view "$RUN" --repo alfredo1996/neoboard --json headSha --jq .headSha)
+gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit "$HEAD_SHA"
 ```
 
 Then:
