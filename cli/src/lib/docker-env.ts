@@ -22,7 +22,8 @@ interface SeedConfig {
 
 /**
  * The Postgres URL the host reaches the Docker stack on: a `DATABASE_URL` in
- * the process environment, else the configured published port. One place, so
+ * the process environment (an empty one counts as unset, as in
+ * `scripts/db-migrate.mjs`), else the configured published port. One place, so
  * the seed and the migrator cannot disagree about the port (#2598). DSN
  * components are encoded — a password like "pa:ss@word" must not break the
  * URI (CodeRabbit, PR #1062).
@@ -30,7 +31,7 @@ interface SeedConfig {
 export function dockerDatabaseUrl(config: SeedConfig): string {
   const { user, password, database } = config.postgres;
   return (
-    process.env.DATABASE_URL ??
+    process.env.DATABASE_URL ||
     `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@localhost:${config.ports.postgres}/${encodeURIComponent(database)}`
   );
 }

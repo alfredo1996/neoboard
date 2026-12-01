@@ -142,11 +142,15 @@ describe("runDbMigrate", () => {
   });
 
   it("runs migrations locally with DATABASE_URL from .env.local", async () => {
+    // A URL the config cannot produce, so only reading .env.local passes.
+    mockReadFileSync.mockReturnValue(
+      "DATABASE_URL=postgresql://x:y@db.example:6543/z\n",
+    );
     await runDbMigrate({});
     expect(mockRun).toHaveBeenCalledWith("node scripts/db-migrate.mjs", {
       cwd: "/project",
       env: expect.objectContaining({
-        DATABASE_URL: "postgresql://neoboard:neoboard@localhost:5432/neoboard",
+        DATABASE_URL: "postgresql://x:y@db.example:6543/z",
       }),
     });
   });
@@ -173,6 +177,19 @@ describe("runDbMigrate", () => {
     afterEach(() => vi.unstubAllEnvs());
 
     it("ignores the stale port in .env.local and uses the configured one", async () => {
+      const { readProjectConfig } = await import("../../../lib/config.js");
+      vi.mocked(readProjectConfig).mockReturnValue({
+        ...DEFAULT_PROJECT_CONFIG,
+        ports: { postgres: 5433 },
+      } as ReturnType<typeof readProjectConfig>);
+      await runDbMigrate({});
+      expect(migratedUrl()).toBe(
+        "postgresql://neoboard:neoboard@localhost:5433/neoboard",
+      );
+    });
+
+    it("treats an empty DATABASE_URL as unset", async () => {
+      vi.stubEnv("DATABASE_URL", "");
       const { readProjectConfig } = await import("../../../lib/config.js");
       vi.mocked(readProjectConfig).mockReturnValue({
         ...DEFAULT_PROJECT_CONFIG,

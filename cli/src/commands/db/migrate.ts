@@ -111,8 +111,7 @@ export async function runDbMigrate(opts: {
   const spinner = createSpinner("Running migrations...");
   spinner.start();
 
-  // Resolve DATABASE_URL: use .env.local if set, otherwise build from config.
-  // This works regardless of where the DB runs (Docker, local, remote).
+  // Which URL, and why per mode: see the `resolveDatabaseUrl` docblock.
   const dbUrl = resolveDatabaseUrl();
   // The app's own migrator, the one the server runs at boot: same advisory
   // lock, and it prints the database's error, where the drizzle-kit binary
