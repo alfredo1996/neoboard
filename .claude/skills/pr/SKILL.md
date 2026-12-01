@@ -72,10 +72,11 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 
 When `ci.yml` didn't run on the PR (a prose-only change), steps 3 and 5 don't apply: there is no E2E run and no SonarCloud comment. Say so in the PR.
 
-Merge, pinned to the head of the CI run you scanned in step 3. Take the SHA from that run, never type it: a reconstructed 40-character SHA was refused on #2591.
+Merge, pinned to the head the checks ran on: the head of the CI run you scanned in step 3, or, when `ci.yml` didn't run, the PR head read in step 1 beside its checks. Take the SHA from a command, never type it: a reconstructed 40-character SHA was refused on #2591.
 
 ```bash
-HEAD_SHA=$(gh run view "$RUN" --repo alfredo1996/neoboard --json headSha --jq .headSha)
+HEAD_SHA=$(gh run view "$RUN" --repo alfredo1996/neoboard --json headSha --jq .headSha)          # ci.yml ran
+HEAD_SHA=$(gh pr view <N> --repo alfredo1996/neoboard --json headRefOid --jq .headRefOid)        # prose-only, in step 1
 gh pr merge <N> --repo alfredo1996/neoboard --squash --delete-branch --match-head-commit "$HEAD_SHA"
 ```
 
