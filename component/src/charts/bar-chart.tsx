@@ -187,7 +187,7 @@ function BarChart({
         trigger: "axis" as const,
         axisPointer: { type: "shadow" as const },
         formatter: isPercent
-          ? buildPercentTooltipFormatter(seriesKeys, data)
+          ? buildPercentTooltipFormatter(seriesKeys, data, locale)
           : buildTooltipFormatter(
               { decimalPlaces: dp, locale },
               { total: isStacked },

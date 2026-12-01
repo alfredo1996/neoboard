@@ -36,10 +36,19 @@ const WIDGETS = [
     query: MONTHS,
     settings: { title: "Tickets by month" },
   },
+  {
+    id: "w-gantt",
+    chartType: "gantt",
+    connectionId: PG,
+    query:
+      "SELECT 'Design' AS task, '2016-01-05'::date AS start, '2016-04-20'::date AS \"end\" UNION ALL SELECT 'Build', '2016-04-01', '2016-08-30'",
+    settings: { title: "Roadmap" },
+  },
 ];
 const GRID = [
   { i: "w-box", x: 0, y: 0, w: 4, h: 3 },
   { i: "w-line", x: 4, y: 0, w: 8, h: 5 },
+  { i: "w-gantt", x: 0, y: 5, w: 12, h: 6 },
 ];
 
 /** What the browser's own Intl writes for a number, so the page and the test agree on ICU. */
@@ -91,11 +100,9 @@ async function pickLocale(page: Page, label: string) {
   await expect(sheet).toBeHidden();
 }
 
-/** The line chart's SVG export: its axis text is drawn on a canvas, so the file is the way to read it. */
-async function exportLineSvg(page: Page): Promise<string> {
-  const card = page
-    .getByTestId("widget-card")
-    .filter({ hasText: "Tickets by month" });
+/** A chart's SVG export: its axis text is drawn on a canvas, so the file is the way to read it. */
+async function exportSvg(page: Page, title: string): Promise<string> {
+  const card = page.getByTestId("widget-card").filter({ hasText: title });
   await expect(card.getByTestId("base-chart")).toBeVisible({ timeout: 15_000 });
   await card.hover();
   await card
@@ -149,7 +156,13 @@ test.describe("Dashboard locale (#2483)", () => {
         await expect(german.getByText(it.box, { exact: true })).toBeVisible({
           timeout: 15_000,
         });
-        expect(await exportLineSvg(german)).toContain(it.axis);
+        expect(await exportSvg(german, "Tickets by month")).toContain(it.axis);
+        // The gantt's tick labels are ECharts' own `{MMM} {d}` template, not
+        // Intl: they only read Italian if the locale reached the SVG init.
+        const gantt = await exportSvg(german, "Roadmap");
+        expect(gantt).toMatch(/>Gen \d+</);
+        expect(gantt).toMatch(/>Mag \d+</);
+        expect(gantt).not.toMatch(/>Jan \d+</);
       } finally {
         await context.close();
       }

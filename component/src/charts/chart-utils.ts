@@ -7,7 +7,9 @@ import {
   formatNumericCell,
   isNumericCell,
 } from "../lib/numeric-cell";
-import { resolveLocale } from "../lib/format-locale";
+import { formatOneDecimal, resolveLocale } from "../lib/format-locale";
+
+export { formatOneDecimal };
 import {
   CHART_FONT_FAMILY,
   formatAxisCompact,
@@ -180,14 +182,6 @@ function formatRounded(
     }).format(asDouble);
   }
   return String(asDouble);
-}
-
-/** A share already scaled to 0-100, to one decimal: `72.5` / `72,5` (#2483). */
-export function formatOneDecimal(value: number, locale?: string): string {
-  return value.toLocaleString(resolveLocale(locale) ?? "en-US", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
 }
 
 export function formatNumber(
@@ -527,10 +521,12 @@ export function buildTooltipFormatter(
  *
  * @param seriesKeys - ordered series key names
  * @param data       - the original data rows (used to look up absolute values)
+ * @param locale     - the dashboard's locale (#2483); unset keeps the English figures
  */
 export function buildPercentTooltipFormatter(
   seriesKeys: string[],
   data: Record<string, unknown>[],
+  locale?: string,
 ): (params: unknown) => string {
   return (params: unknown) => {
     const items = Array.isArray(params)
@@ -538,13 +534,20 @@ export function buildPercentTooltipFormatter(
       : [params as TooltipParam];
     const header = escapeHtml(String(items[0]?.name ?? ""));
     const lines = items.map((p) => {
-      const pct = typeof p.value === "number" ? p.value.toFixed(1) : p.value;
+      const pct =
+        typeof p.value === "number"
+          ? formatOneDecimal(p.value, locale)
+          : p.value;
       const rowIdx = p.dataIndex ?? 0;
       const seriesKey =
         seriesKeys.find((k) => k === p.seriesName) ?? seriesKeys[0];
       const absValue = seriesKey ? data[rowIdx]?.[seriesKey] : "";
       const safeName = escapeHtml(String(p.seriesName ?? ""));
-      const safeAbs = escapeHtml(String(absValue ?? ""));
+      const safeAbs = escapeHtml(
+        locale && typeof absValue === "number"
+          ? formatNumber(absValue, { context: "tooltip", locale })
+          : String(absValue ?? ""),
+      );
       // marker is ECharts-generated HTML (colored dot) — safe to pass through
       return `${p.marker ?? ""} ${safeName}: ${pct}% (${safeAbs})`;
     });

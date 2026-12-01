@@ -1132,6 +1132,40 @@ describe("DashboardWorkspace", () => {
     );
   });
 
+  // #2483: the view toolbar saves the whole settings object, so an interval
+  // pick must carry the dashboard's locale instead of erasing it.
+  it("keeps the dashboard locale when an interval is saved in view mode", async () => {
+    const withLocale = makeDashboard();
+    (withLocale.layoutJson as unknown as { settings: unknown }).settings = {
+      locale: "it-IT",
+    };
+    dashboard = withLocale;
+    render(<DashboardWorkspace id="d1" editMode={false} />);
+
+    await userEvent.click(screen.getByTestId("pick-60"));
+    expect(mockMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layoutJson: expect.objectContaining({
+          settings: {
+            locale: "it-IT",
+            autoRefresh: true,
+            refreshIntervalSeconds: 60,
+          },
+        }),
+      }),
+    );
+
+    mockMutateAsync.mockClear();
+    await userEvent.click(screen.getByTestId("pick-off"));
+    expect(mockMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layoutJson: expect.objectContaining({
+          settings: { locale: "it-IT", autoRefresh: false },
+        }),
+      }),
+    );
+  });
+
   // ── Pages ───────────────────────────────────────────────────────────
   it("selecting a page tab changes the active page", async () => {
     render(<DashboardWorkspace id="d1" editMode={false} />);

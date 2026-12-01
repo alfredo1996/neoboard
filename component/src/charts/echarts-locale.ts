@@ -1,14 +1,9 @@
 import * as echarts from "echarts/core";
 import type { EChartsOption } from "echarts";
-// @ts-expect-error -- ECharts ships its locale packs without types
 import langDE from "echarts/i18n/langDE-obj";
-// @ts-expect-error -- ECharts ships its locale packs without types
 import langEN from "echarts/i18n/langEN-obj";
-// @ts-expect-error -- ECharts ships its locale packs without types
 import langES from "echarts/i18n/langES-obj";
-// @ts-expect-error -- ECharts ships its locale packs without types
 import langFR from "echarts/i18n/langFR-obj";
-// @ts-expect-error -- ECharts ships its locale packs without types
 import langIT from "echarts/i18n/langIT-obj";
 import { formatNumber } from "./chart-utils";
 

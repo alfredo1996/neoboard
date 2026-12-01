@@ -139,9 +139,9 @@ function expand(d: Decimal): { int: string; frac: string } | null {
   return { int: d.digits.slice(0, d.exp), frac: d.digits.slice(d.exp) };
 }
 
-function scientific(d: Decimal): string {
+function scientific(d: Decimal, mark: string): string {
   const [first, ...rest] = d.digits;
-  const mantissa = rest.length ? `${first}.${rest.join("")}` : first;
+  const mantissa = rest.length ? `${first}${mark}${rest.join("")}` : first;
   return `${d.negative ? "-" : ""}${mantissa}e${d.exp - 1}`;
 }
 
@@ -239,11 +239,11 @@ export function formatNumericCell(
   const { decimalPlaces, prefix = "", suffix = "" } = config;
   const d = normalize(value);
 
+  const marks = marksFor(config.locale);
   let p = expand(d);
-  if (p === null) return `${prefix}${scientific(d)}${suffix}`;
+  if (p === null) return `${prefix}${scientific(d, marks.decimal)}${suffix}`;
   if (decimalPlaces !== undefined) p = round(p, decimalPlaces);
 
-  const marks = marksFor(config.locale);
   const int = config.numberFormat === "comma" ? group(p.int, marks) : p.int;
   const zero = p.int === "0" && trimTrailingZeros(p.frac) === "";
   const sign = d.negative && !zero ? "-" : "";

@@ -25,6 +25,7 @@
     "./row-shapes": "./src/lib/row-shapes.ts",
     "./numeric-cell": "./src/lib/numeric-cell.ts",
     "./format-locale": "./src/lib/format-locale.tsx",
+    "./locale-tag": "./src/lib/locale-tag.ts",
     "./cell-text": "./src/lib/cell-text.ts",
     "./humanize-param-name": "./src/lib/humanize-param-name.ts",
     "./card-background": "./src/lib/card-background.ts",

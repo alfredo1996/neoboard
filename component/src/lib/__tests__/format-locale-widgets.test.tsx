@@ -94,6 +94,22 @@ describe("graph inspector property panel", () => {
     ).toBeInTheDocument();
   });
 
+  it("writes a small number's decimal mark, and never groups a year", () => {
+    render(
+      withLocale(
+        <PropertyPanel
+          items={[
+            { key: "a", value: 20.05 },
+            { key: "b", value: 1964 },
+          ]}
+        />,
+        IT,
+      ),
+    );
+    expect(screen.getByText("20,05")).toBeInTheDocument();
+    expect(screen.getByText("1964")).toBeInTheDocument();
+  });
+
   it("keeps en-US with no locale", () => {
     render(
       withLocale(<PropertyPanel items={[{ key: "n", value: 63000000.5 }]} />),

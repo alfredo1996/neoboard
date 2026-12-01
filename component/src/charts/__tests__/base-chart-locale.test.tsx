@@ -138,6 +138,36 @@ describe("BaseChart with a dashboard locale (#2483)", () => {
   });
 });
 
+describe("a locale change re-binds the replacement instance (#2483)", () => {
+  it("gives the second instance the handlers and the loading overlay", () => {
+    vi.clearAllMocks();
+    const onClick = vi.fn();
+    const onDataZoom = vi.fn();
+    const chart = (locale: string) => (
+      <FormatLocaleProvider locale={locale}>
+        <BaseChart
+          options={valueOption}
+          loading
+          onClick={onClick}
+          onDataZoom={onDataZoom}
+        />
+      </FormatLocaleProvider>
+    );
+    const { rerender } = render(chart(IT));
+    rerender(chart("de-DE"));
+    const second = vi.mocked(echartsCore.init).mock.results[1].value as {
+      on: ReturnType<typeof vi.fn>;
+      showLoading: ReturnType<typeof vi.fn>;
+    };
+    expect(second.on.mock.calls.map((c) => c[0]).sort()).toEqual([
+      "click",
+      "dataZoom",
+      "legendselectchanged",
+    ]);
+    expect(second.showLoading).toHaveBeenCalled();
+  });
+});
+
 describe("LineChart under a dashboard locale (#2483)", () => {
   it("writes the time axis months in the locale", () => {
     mockSetOption.mockClear();

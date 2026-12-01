@@ -283,7 +283,7 @@ function BaseChart({
     } else {
       instance.hideLoading();
     }
-  }, [loading, dark]);
+  }, [loading, dark, locale]);
 
   // Event handlers
   useEffect(() => {
@@ -318,7 +318,7 @@ function BaseChart({
       instance.off("dataZoom");
       instance.off("legendselectchanged");
     };
-  }, [onClick, onDataZoom, dark]);
+  }, [onClick, onDataZoom, dark, locale]);
 
   if (error) {
     return (

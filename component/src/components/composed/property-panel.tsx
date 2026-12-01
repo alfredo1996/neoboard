@@ -32,9 +32,17 @@ const STRING_CLAMP_CHARS = 200;
  * print bare, so a year never reads 1,964.
  */
 function formatNumber(value: number, locale?: string): string {
-  return Math.abs(value) >= 10000
-    ? value.toLocaleString(locale ?? "en-US", { maximumFractionDigits: 20 })
-    : String(value);
+  const grouped = Math.abs(value) >= 10000;
+  if (!locale) {
+    return grouped
+      ? value.toLocaleString("en-US", { maximumFractionDigits: 20 })
+      : String(value);
+  }
+  // Below five digits the locale still writes its decimal mark (#2483).
+  return value.toLocaleString(locale, {
+    maximumFractionDigits: 20,
+    useGrouping: grouped,
+  });
 }
 
 /** A text toggle whose accessible name is its visible text (WCAG 2.5.3). */

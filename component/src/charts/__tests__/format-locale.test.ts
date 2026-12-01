@@ -4,9 +4,12 @@ import {
   formatDate,
   buildTimeAxisLabelFormatter,
   buildTooltipFormatter,
+  buildPercentTooltipFormatter,
+  formatOneDecimal,
 } from "../chart-utils";
 import { formatAxisCompact } from "../theme";
 import { resolveLocale } from "../../lib/format-locale";
+import { canonicalLocale } from "../../lib/locale-tag";
 
 /**
  * A dashboard's locale (#2483). No locale is today's behaviour, byte for byte:
@@ -76,6 +79,30 @@ describe("no locale renders as before", () => {
   });
 });
 
+describe("percent figures", () => {
+  const rows = [{ sales: 12345.6 }];
+  const item = { name: "Q1", seriesName: "sales", value: 12.5, dataIndex: 0 };
+  const tooltip = (locale?: string) =>
+    buildPercentTooltipFormatter(["sales"], rows, locale)(item);
+
+  it("with no locale read as toFixed did, and never print -0.0 for zero", () => {
+    expect(formatOneDecimal(72.54)).toBe("72.5");
+    expect(formatOneDecimal(100)).toBe("100.0");
+    expect(formatOneDecimal(-0)).toBe("0.0");
+    expect(tooltip()).toContain("12.5% (12345.6)");
+  });
+
+  it("the stacked-percent tooltip writes both figures in the locale", () => {
+    expect(tooltip("it-IT")).toContain(
+      `${formatOneDecimal(12.5, "it-IT")}% (${formatNumber(12345.6, {
+        context: "tooltip",
+        locale: "it-IT",
+      })})`,
+    );
+    expect(tooltip("it-IT")).toContain("12,5% (12.345,6)");
+  });
+});
+
 describe("resolveLocale", () => {
   it("keeps a valid tag, canonicalised", () => {
     expect(resolveLocale("it-it")).toBe("it-IT");
@@ -84,6 +111,22 @@ describe("resolveLocale", () => {
     expect(resolveLocale("not a tag")).toBeUndefined();
     expect(resolveLocale(undefined)).toBeUndefined();
     expect(resolveLocale("en-US")).toBeUndefined();
+  });
+  it("falls back for a well-formed tag Intl has no data for, never to the host", () => {
+    expect(resolveLocale("zz")).toBeUndefined();
+    expect(resolveLocale("zz-ZZ")).toBeUndefined();
+  });
+});
+
+describe("canonicalLocale", () => {
+  it("returns the canonical form of a supported tag, even en-US", () => {
+    expect(canonicalLocale("it-it")).toBe("it-IT");
+    expect(canonicalLocale("en-us")).toBe("en-US");
+  });
+  it("returns undefined for junk, unsupported or empty tags", () => {
+    for (const tag of ["xx yy", "zz", "zz-ZZ", "", "it-IT,de-DE"]) {
+      expect(canonicalLocale(tag)).toBeUndefined();
+    }
   });
 });
 
@@ -104,6 +147,12 @@ describe("formatNumber with a locale", () => {
         locale: IT,
       }),
     ).toBe("12.345.678.901.234.567.890,5");
+  });
+
+  it("the scientific fallback past the digit cap uses the locale's mark", () => {
+    const huge = "1.5e5000";
+    expect(formatNumber(huge, { locale: IT })).toBe("1,5e5000");
+    expect(formatNumber(huge)).toBe("1.5e5000");
   });
 
   it("plain keeps the locale's decimal mark and no grouping", () => {

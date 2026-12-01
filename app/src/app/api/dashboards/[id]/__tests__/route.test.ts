@@ -590,8 +590,11 @@ describe("PUT /api/dashboards/[id]", () => {
     ["it-IT", 200],
     ["pt-BR", 200],
     ["de", 200],
+    ["it-it", 200],
     ["not a tag", 400],
     ["", 400],
+    ["zz", 400],
+    ["zz-ZZ", 400],
   ])("a dashboard locale of %j gets %i (#2483)", async (locale, status) => {
     mockRequireSession.mockResolvedValue(SESSION);
     mockDb.select.mockReturnValue(makeSelectChain([OWNER_DASHBOARD]));
@@ -607,12 +610,12 @@ describe("PUT /api/dashboards/[id]", () => {
       makeParams("d1"),
     );
     expect(res.status).toBe(status);
-    // Stored as sent: zod strips a key the schema does not name.
+    // Stored canonical (it-it -> it-IT); zod strips a key it does not name.
     if (status === 200) {
       expect(
         (chain.calls.set[0][0] as { layoutJson: { settings: unknown } })
           .layoutJson.settings,
-      ).toEqual({ locale });
+      ).toEqual({ locale: locale === "it-it" ? "it-IT" : locale });
     }
   });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dashboardSettingsSchema } from "./dashboard-settings";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
@@ -116,7 +117,7 @@ export const dashboardLayoutSchema = z
   .object({
     version: z.literal(2),
     pages: z.array(pageSchema),
-    settings: z.record(z.string(), z.unknown()).optional(),
+    settings: dashboardSettingsSchema.optional(),
   })
   .passthrough();
 

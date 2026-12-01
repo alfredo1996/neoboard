@@ -31,6 +31,7 @@ import {
   collectLayoutQueries,
   layoutQueryKey,
 } from "@/lib/query/dashboard-query-binding";
+import { dashboardSettingsSchema } from "@/lib/dashboard/dashboard-settings";
 import { migrateLayout } from "@/lib/dashboard/migrate-layout";
 
 const gridLayoutItemSchema = z.object({
@@ -56,26 +57,6 @@ const pageSchema = z.object({
   title: z.string().min(1),
   widgets: z.array(widgetSchema),
   gridLayout: z.array(gridLayoutItemSchema),
-});
-
-const dashboardSettingsSchema = z.object({
-  autoRefresh: z.boolean().optional(),
-  refreshIntervalSeconds: z.number().min(5).optional(),
-  // Any tag Intl accepts (#2483). The reader falls back to English (US) for
-  // one it cannot format with, so this only keeps junk out of the layout.
-  locale: z
-    .string()
-    .refine(
-      (tag) => {
-        try {
-          return Intl.getCanonicalLocales(tag).length === 1;
-        } catch {
-          return false;
-        }
-      },
-      { message: "Not a valid locale tag" },
-    )
-    .optional(),
 });
 
 const updateDashboardSchema = z
