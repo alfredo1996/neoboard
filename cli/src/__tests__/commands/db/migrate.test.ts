@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /** The project config every test gets unless it installs its own. */
 const { DEFAULT_PROJECT_CONFIG } = vi.hoisted(() => ({
@@ -36,6 +36,7 @@ vi.mock("../../../lib/config.js", () => ({
     envFile: "/project/app/.env.local",
   },
   readProjectConfig: vi.fn(() => DEFAULT_PROJECT_CONFIG),
+  getMode: vi.fn(() => "local"),
 }));
 
 const { spinnerInstance } = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ vi.mock("node:fs", () => ({
 import { run } from "../../../lib/exec.js";
 import { info, warn, error as logError } from "../../../lib/output.js";
 import { existsSync, readFileSync } from "node:fs";
+import { getMode } from "../../../lib/config.js";
 import {
   showMigrationStatus,
   showDryRun,
@@ -93,6 +95,7 @@ beforeEach(async () => {
   spinnerInstance.start.mockClear();
   spinnerInstance.succeed.mockClear();
   spinnerInstance.fail.mockClear();
+  vi.mocked(getMode).mockReturnValue("local");
   process.exitCode = 0;
   // Default: .env.local exists with a DATABASE_URL
   mockExistsSync.mockReturnValue(true);
@@ -156,6 +159,52 @@ describe("runDbMigrate", () => {
       env: expect.objectContaining({
         DATABASE_URL: "postgresql://neoboard:neoboard@localhost:5432/neoboard",
       }),
+    });
+  });
+
+  describe("in Docker mode (#2598)", () => {
+    const migratedUrl = () => mockRun.mock.calls[0][1]?.env?.DATABASE_URL;
+
+    beforeEach(() => {
+      vi.mocked(getMode).mockReturnValue("docker");
+      vi.stubEnv("DATABASE_URL", "");
+      delete process.env.DATABASE_URL;
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("ignores the stale port in .env.local and uses the configured one", async () => {
+      const { readProjectConfig } = await import("../../../lib/config.js");
+      vi.mocked(readProjectConfig).mockReturnValue({
+        ...DEFAULT_PROJECT_CONFIG,
+        ports: { postgres: 5433 },
+      } as ReturnType<typeof readProjectConfig>);
+      await runDbMigrate({});
+      expect(migratedUrl()).toBe(
+        "postgresql://neoboard:neoboard@localhost:5433/neoboard",
+      );
+    });
+
+    it("prefers a DATABASE_URL in the process environment", async () => {
+      vi.stubEnv("DATABASE_URL", "postgresql://u:p@db.internal:6000/x");
+      await runDbMigrate({});
+      expect(migratedUrl()).toBe("postgresql://u:p@db.internal:6000/x");
+    });
+
+    it("encodes the credentials of the configured URL", async () => {
+      mockExistsSync.mockReturnValue(false);
+      const { readProjectConfig } = await import("../../../lib/config.js");
+      vi.mocked(readProjectConfig).mockReturnValue({
+        ports: { postgres: 5433 },
+        postgres: {
+          user: "neo@board",
+          password: "p@ss:word",
+          database: "neoboard",
+        },
+      } as ReturnType<typeof readProjectConfig>);
+      await runDbMigrate({});
+      expect(migratedUrl()).toBe(
+        "postgresql://neo%40board:p%40ss%3Aword@localhost:5433/neoboard",
+      );
     });
   });
 
