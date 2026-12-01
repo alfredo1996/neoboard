@@ -57,7 +57,7 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
 3. **No E2E test failed its first attempt.** CI runs Playwright with `retries: 1`, so a test that fails and then passes on retry still leaves the job green. That hid a red test for four days (#2184). Scan every shard:
 
    ```bash
-   RUN=$(gh run list --repo alfredo1996/neoboard --commit "$HEAD_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+   RUN=$(gh run list --repo alfredo1996/neoboard --branch <branch> --commit "$HEAD_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
    for j in $(gh run view "$RUN" --repo alfredo1996/neoboard --json jobs --jq '.jobs[] | select(.name|test("E2E \\(shard")) | .databaseId'); do
      gh api "repos/alfredo1996/neoboard/actions/jobs/$j/logs" | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^\s+✘'
    done
