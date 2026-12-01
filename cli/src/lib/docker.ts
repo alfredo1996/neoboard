@@ -140,10 +140,12 @@ function prepareThenRemove(
  * the data volumes of an install made before the rename are labelled `docker`.
  */
 function removeOldVolumes(): void {
-  const labelled = (
-    runOrNull(`docker volume ls -q --filter ${OLD_PROJECT}`) ?? ""
-  ).split("\n");
-  const stale = OLD_VOLUMES.filter((v) => labelled.includes(v));
+  const labelled = new Set(
+    (runOrNull(`docker volume ls -q --filter ${OLD_PROJECT}`) ?? "").split(
+      "\n",
+    ),
+  );
+  const stale = OLD_VOLUMES.filter((v) => labelled.has(v));
   if (stale.length) run(`docker volume rm ${stale.join(" ")}`);
 }
 
