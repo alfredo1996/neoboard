@@ -38,14 +38,17 @@ export function checkDockerRunning(): CheckResult {
 export function checkDockerCompose(): CheckResult {
   const out = runOrNull("docker compose version");
   // Compose went from v2.40 straight to v5 (#2092): accept major version 2 and up.
+  // From 2.3: the compose files carry a top-level `name:` (#2599), which 2.0-2.2 reject.
   // Anchored, with disjoint classes, so it runs in linear time (Sonar S8786).
-  const ok = Number(/^\D*(\d+)\./.exec(out ?? "")?.[1]) >= 2;
+  const m = /^\D*(\d+)\.(\d+)/.exec(out ?? "");
+  const ok =
+    Number(m?.[1]) > 2 || (Number(m?.[1]) === 2 && Number(m?.[2]) >= 3);
   return {
     name: "Docker Compose",
     status: ok ? "ok" : "fail",
     message: ok
       ? "Docker Compose available"
-      : "Docker Compose 2 or later not found",
+      : "Docker Compose 2.3 or later not found",
   };
 }
 

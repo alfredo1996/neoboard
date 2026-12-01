@@ -94,28 +94,57 @@ function exposeHostFlag(exposeHost: boolean | undefined): string {
     : "";
 }
 
-const OLD_CONTAINERS = ["neoboard-postgres", "neoboard-neo4j", "neoboard-app"];
+const OLD_PROJECT = "label=com.docker.compose.project=docker";
+const OLD_DB_CONTAINERS = ["neoboard-postgres", "neoboard-neo4j"];
+const OLD_CONTAINERS = [...OLD_DB_CONTAINERS, "neoboard-app"];
+const OLD_VOLUMES = ["docker_neoboard_pgdata", "docker_neoboard_neo4jdata"];
 
 /**
  * One-time cleanup (#2599). The stack was once Compose project `docker`, the
- * name of its folder; it is now `neoboard`. Remove its old containers, matched
- * by name AND project, so `up` does not hit "name already in use" and `down`
- * stops them too. Another stack in a folder named `docker` is left alone.
- * Idempotent, and volumes are never touched.
+ * name of its folder; it is now `neoboard`. These are its old containers among
+ * `names`, matched by name AND project (the label filter), so `up` does not hit
+ * "name already in use" and `down` stops them too. Another stack in a folder
+ * named `docker` is left alone. Best-effort: a failed listing finds nothing,
+ * and the compose command that follows then reports a real conflict.
  */
-function removeOldProjectContainers(): void {
-  const rows = runOrNull(
-    'docker ps -a --filter label=com.docker.compose.project=docker --format "{{.Names}}\t{{.Label \\"com.docker.compose.project\\"}}"',
-  );
+function oldContainers(names: string[]): string[] {
   const found = new Set(
-    (rows ?? "")
-      .split("\n")
-      .map((l) => l.split("\t"))
-      .filter(([, project]) => project === "docker")
-      .map(([name]) => name),
+    (
+      runOrNull(`docker ps -a --filter ${OLD_PROJECT} --format "{{.Names}}"`) ??
+      ""
+    ).split("\n"),
   );
-  const stale = OLD_CONTAINERS.filter((n) => found.has(n));
-  if (stale.length) runOrNull(`docker rm -f ${stale.join(" ")}`);
+  return names.filter((n) => found.has(n));
+}
+
+// Loud: a container left behind would make `down` report a stack it did not stop.
+function removeContainers(names: string[]): void {
+  if (names.length) run(`docker rm -f ${names.join(" ")}`);
+}
+
+// Build (checkout) or pull (standalone) first: a failure there must leave the
+// running stack up, and only then are its old containers removed. Skipped when
+// there is nothing to remove, so a normal `up` costs nothing extra.
+function prepareThenRemove(
+  base: string,
+  stale: string[],
+  env: NodeJS.ProcessEnv,
+): void {
+  if (!stale.length) return;
+  run(`${base} ${isStandalone() ? "pull" : "build"}`, { cwd: paths.root, env });
+  removeContainers(stale);
+}
+
+/**
+ * Compose 5.7+ keeps a volume labelled for another project in `down -v`, and
+ * the data volumes of an install made before the rename are labelled `docker`.
+ */
+function removeOldVolumes(): void {
+  const labelled = (
+    runOrNull(`docker volume ls -q --filter ${OLD_PROJECT}`) ?? ""
+  ).split("\n");
+  const stale = OLD_VOLUMES.filter((v) => labelled.includes(v));
+  if (stale.length) run(`docker volume rm ${stale.join(" ")}`);
 }
 
 export function composeUp(opts?: {
@@ -125,7 +154,9 @@ export function composeUp(opts?: {
   const file = composeFile(opts?.full);
   const overlay = exposeHostFlag(opts?.exposeHost);
   const env = composeEnv();
-  removeOldProjectContainers();
+  // Without --full only the databases are recreated: a running app from `demo`
+  // stays until the next `down` removes it.
+  const stale = oldContainers(opts?.full ? OLD_CONTAINERS : OLD_DB_CONTAINERS);
   // No source tree to build from: a pinned image that cannot be pulled must
   // fail, not fall back to building from the install directory (#1314).
   const buildFlag = isStandalone() ? " --no-build" : " --build";
@@ -133,6 +164,11 @@ export function composeUp(opts?: {
     // The full stack needs per-install secrets (#970); generated once,
     // reused forever. OS env still overrides --env-file values (CI).
     const envFile = ensureDockerEnvFile();
+    prepareThenRemove(
+      `docker compose -f "${file}" --env-file "${envFile}"`,
+      stale,
+      env,
+    );
     // A standalone install has no source tree: it starts the pinned image
     // (NEOBOARD_IMAGE in docker/.env) from the compose files it carries
     // (#1314), and compose pulls what is missing instead of building.
@@ -142,6 +178,7 @@ export function composeUp(opts?: {
     );
     return;
   }
+  prepareThenRemove(`docker compose -f "${file}"`, stale, env);
   run(`docker compose -f "${file}"${overlay} up -d${buildFlag}`, {
     cwd: paths.root,
     env,
@@ -151,7 +188,7 @@ export function composeUp(opts?: {
 export function composeDown(opts?: { volumes?: boolean }): void {
   const file = composeFile();
   const flags = opts?.volumes ? " -v" : "";
-  removeOldProjectContainers();
+  removeContainers(oldContainers(OLD_CONTAINERS));
   // --remove-orphans sweeps containers that belong to the project but
   // aren't in this compose file — e.g. the app container started by the
   // full stack (`demo`/`setup --full`), which the DB-only file otherwise
@@ -159,6 +196,7 @@ export function composeDown(opts?: { volumes?: boolean }): void {
   run(`docker compose -f "${file}" down --remove-orphans${flags}`, {
     cwd: paths.root,
   });
+  if (opts?.volumes) removeOldVolumes();
 }
 
 export interface ContainerInfo {
