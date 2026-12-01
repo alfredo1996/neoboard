@@ -92,6 +92,16 @@ describe("percent figures", () => {
     expect(tooltip()).toContain("12.5% (12345.6)");
   });
 
+  it("writes an object cell as its text, never [object Object], and a missing one as nothing", () => {
+    const tip = (cell: unknown) =>
+      buildPercentTooltipFormatter(["sales"], [{ sales: cell }])(item);
+    expect(tip({ region: "EU" })).toContain(
+      "12.5% ({&quot;region&quot;:&quot;EU&quot;})",
+    );
+    expect(tip(null)).toContain("12.5% ()");
+    expect(tip(undefined)).toContain("12.5% ()");
+  });
+
   it("the stacked-percent tooltip writes both figures in the locale", () => {
     expect(tooltip("it-IT")).toContain(
       `${formatOneDecimal(12.5, "it-IT")}% (${formatNumber(12345.6, {

@@ -8,6 +8,7 @@ import {
   isNumericCell,
 } from "../lib/numeric-cell";
 import { formatOneDecimal, resolveLocale } from "../lib/format-locale";
+import { formatCell } from "../lib/cell-text";
 
 export { formatOneDecimal };
 import {
@@ -543,11 +544,13 @@ export function buildPercentTooltipFormatter(
         seriesKeys.find((k) => k === p.seriesName) ?? seriesKeys[0];
       const absValue = seriesKey ? data[rowIdx]?.[seriesKey] : "";
       const safeName = escapeHtml(String(p.seriesName ?? ""));
-      const safeAbs = escapeHtml(
-        locale && typeof absValue === "number"
-          ? formatNumber(absValue, { context: "tooltip", locale })
-          : String(absValue ?? ""),
-      );
+      let absText = "";
+      if (locale && typeof absValue === "number") {
+        absText = formatNumber(absValue, { context: "tooltip", locale });
+      } else if (absValue != null) {
+        absText = formatCell(absValue);
+      }
+      const safeAbs = escapeHtml(absText);
       // marker is ECharts-generated HTML (colored dot) — safe to pass through
       return `${p.marker ?? ""} ${safeName}: ${pct}% (${safeAbs})`;
     });
