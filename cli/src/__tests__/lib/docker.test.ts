@@ -503,3 +503,60 @@ describe("isAppReady", () => {
     );
   });
 });
+
+// The CLI's stack used to be project `docker` (the folder's name), so any
+// other stack in a folder of that name shared it. Its containers are removed
+// once, by name AND project, before `up` and `down` (#2599).
+describe("old project-docker cleanup (#2599)", () => {
+  const ps = (rows: [string, string][]) =>
+    mockRunOrNull.mockImplementation((cmd) =>
+      cmd.startsWith("docker ps")
+        ? rows.map(([n, p]) => `${n}\t${p}`).join("\n")
+        : "",
+    );
+  const removed = () =>
+    mockRunOrNull.mock.calls
+      .map(([c]) => c)
+      .filter((c) => c.startsWith("docker rm"));
+
+  it("removes NeoBoard's own names under project docker, and nothing else", () => {
+    ps([
+      ["neoboard-postgres", "docker"],
+      ["neoboard-neo4j", "docker"],
+      ["neoboard-app", "docker"],
+      ["neoboard-postgres", "other"],
+      ["other-postgres", "docker"],
+      ["hastings-neo4j", "docker"],
+    ]);
+    composeDown();
+    expect(removed()).toEqual([
+      "docker rm -f neoboard-postgres neoboard-neo4j neoboard-app",
+    ]);
+  });
+
+  it("removes nothing when only other stacks are there", () => {
+    ps([
+      ["neoboard-postgres", "neoboard"],
+      ["other-postgres", "docker"],
+    ]);
+    composeUp();
+    expect(removed()).toEqual([]);
+  });
+
+  it.each([
+    ["composeUp", () => composeUp(), "up -d"],
+    ["composeDown", () => composeDown(), "down"],
+  ])("%s cleans up before its compose command", (_n, call, verb) => {
+    const order: string[] = [];
+    mockRunOrNull.mockImplementation((c) => {
+      order.push(c.startsWith("docker rm") ? "rm" : "ps");
+      return c.startsWith("docker ps") ? "neoboard-app\tdocker" : "";
+    });
+    mockRun.mockImplementation((c) => {
+      if (c.includes(verb)) order.push("compose");
+      return "";
+    });
+    call();
+    expect(order).toEqual(["ps", "rm", "compose"]);
+  });
+});

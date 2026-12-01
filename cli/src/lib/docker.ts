@@ -94,6 +94,30 @@ function exposeHostFlag(exposeHost: boolean | undefined): string {
     : "";
 }
 
+const OLD_CONTAINERS = ["neoboard-postgres", "neoboard-neo4j", "neoboard-app"];
+
+/**
+ * One-time cleanup (#2599). The stack was once Compose project `docker`, the
+ * name of its folder; it is now `neoboard`. Remove its old containers, matched
+ * by name AND project, so `up` does not hit "name already in use" and `down`
+ * stops them too. Another stack in a folder named `docker` is left alone.
+ * Idempotent, and volumes are never touched.
+ */
+function removeOldProjectContainers(): void {
+  const rows = runOrNull(
+    'docker ps -a --filter label=com.docker.compose.project=docker --format "{{.Names}}\t{{.Label \\"com.docker.compose.project\\"}}"',
+  );
+  const found = new Set(
+    (rows ?? "")
+      .split("\n")
+      .map((l) => l.split("\t"))
+      .filter(([, project]) => project === "docker")
+      .map(([name]) => name),
+  );
+  const stale = OLD_CONTAINERS.filter((n) => found.has(n));
+  if (stale.length) runOrNull(`docker rm -f ${stale.join(" ")}`);
+}
+
 export function composeUp(opts?: {
   full?: boolean;
   exposeHost?: boolean;
@@ -101,6 +125,7 @@ export function composeUp(opts?: {
   const file = composeFile(opts?.full);
   const overlay = exposeHostFlag(opts?.exposeHost);
   const env = composeEnv();
+  removeOldProjectContainers();
   // No source tree to build from: a pinned image that cannot be pulled must
   // fail, not fall back to building from the install directory (#1314).
   const buildFlag = isStandalone() ? " --no-build" : " --build";
@@ -126,6 +151,7 @@ export function composeUp(opts?: {
 export function composeDown(opts?: { volumes?: boolean }): void {
   const file = composeFile();
   const flags = opts?.volumes ? " -v" : "";
+  removeOldProjectContainers();
   // --remove-orphans sweeps containers that belong to the project but
   // aren't in this compose file — e.g. the app container started by the
   // full stack (`demo`/`setup --full`), which the DB-only file otherwise
