@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import type { EChartsOption } from "echarts";
 import { BaseChart, useDarkMode } from "./base-chart";
 import type { BaseChartProps, PieChartDataPoint } from "./types";
@@ -9,6 +10,7 @@ import {
   resolveItemColor,
   groupTopN,
   formatNumber,
+  formatOneDecimal,
   normalizeDecimalPlaces,
   escapeHtml,
   highlight,
@@ -90,6 +92,7 @@ function PieChart({
   // text / emphasis shadow don't freeze at their mount-time (often invisible)
   // dark color. (#chart-review)
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   const hlKey = JSON.stringify(highlighted ?? []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- hlKey is the value
   const selected = useMemo(() => highlighted, [hlKey]);
@@ -137,10 +140,10 @@ function PieChart({
     // full (#2226); a chosen decimalPlaces wins in both.
     const fmtValue = (v: unknown, context: "label" | "tooltip" = "tooltip") =>
       typeof v === "number"
-        ? formatNumber(v, { context, decimalPlaces: dp })
+        ? formatNumber(v, { context, decimalPlaces: dp, locale })
         : "";
     const fmtPercent = (p: unknown) =>
-      `${(typeof p === "number" ? p : 0).toFixed(1)}%`;
+      `${formatOneDecimal(typeof p === "number" ? p : 0, locale)}%`;
 
     const labelFormatter = (p: PieLabelParams) =>
       showPercentage
@@ -271,6 +274,7 @@ function PieChart({
     compact,
     hideLegend,
     dark,
+    locale,
   ]);
 
   return (

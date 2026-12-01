@@ -139,9 +139,9 @@ function expand(d: Decimal): { int: string; frac: string } | null {
   return { int: d.digits.slice(0, d.exp), frac: d.digits.slice(d.exp) };
 }
 
-function scientific(d: Decimal): string {
+function scientific(d: Decimal, mark: string): string {
   const [first, ...rest] = d.digits;
-  const mantissa = rest.length ? `${first}.${rest.join("")}` : first;
+  const mantissa = rest.length ? `${first}${mark}${rest.join("")}` : first;
   return `${d.negative ? "-" : ""}${mantissa}e${d.exp - 1}`;
 }
 
@@ -173,13 +173,48 @@ function round(
   return { int: carried.slice(0, cut) || "0", frac: carried.slice(cut) };
 }
 
-function group(int: string): string {
+/** The marks a locale writes numbers with; `en-US` is the default. */
+interface Marks {
+  group: string;
+  decimal: string;
+  /** Spanish writes `1234,5` but `12.345,6`: no group below five digits. */
+  minGroupDigits: number;
+}
+
+const DEFAULT_MARKS: Marks = { group: ",", decimal: ".", minGroupDigits: 1 };
+const marksCache = new Map<string, Marks>();
+
+/** Read the marks off `Intl`, so they are the locale's own (#2483). */
+function marksFor(locale: string | undefined): Marks {
+  if (!locale) return DEFAULT_MARKS;
+  let marks = marksCache.get(locale);
+  if (!marks) {
+    const nf = new Intl.NumberFormat(locale);
+    const find = (n: number, type: string) =>
+      nf.formatToParts(n).find((p) => p.type === type)?.value;
+    marks = {
+      group: find(1234567, "group") ?? "",
+      decimal: find(1.5, "decimal") ?? ".",
+      minGroupDigits: find(1000, "group") ? 1 : 2,
+    };
+    marksCache.set(locale, marks);
+  }
+  return marks;
+}
+
+function group(int: string, marks: Marks): string {
+  if (int.length < 3 + marks.minGroupDigits) return int;
   let out = "";
   for (let i = int.length; i > 0; i -= 3) {
     const chunk = int.slice(Math.max(0, i - 3), i);
-    out = out ? `${chunk},${out}` : chunk;
+    out = out ? `${chunk}${marks.group}${out}` : chunk;
   }
   return out;
+}
+
+/** The decimal mark a locale writes, for callers that edit a formatted string. */
+export function decimalMarkFor(locale: string | undefined): string {
+  return marksFor(locale).decimal;
 }
 
 export interface NumericCellFormat {
@@ -187,6 +222,8 @@ export interface NumericCellFormat {
   decimalPlaces?: number;
   prefix?: string;
   suffix?: string;
+  /** A resolved tag (see `resolveLocale`); unset keeps the en-US marks. */
+  locale?: string;
 }
 
 /**
@@ -202,13 +239,14 @@ export function formatNumericCell(
   const { decimalPlaces, prefix = "", suffix = "" } = config;
   const d = normalize(value);
 
+  const marks = marksFor(config.locale);
   let p = expand(d);
-  if (p === null) return `${prefix}${scientific(d)}${suffix}`;
+  if (p === null) return `${prefix}${scientific(d, marks.decimal)}${suffix}`;
   if (decimalPlaces !== undefined) p = round(p, decimalPlaces);
 
-  const int = config.numberFormat === "comma" ? group(p.int) : p.int;
+  const int = config.numberFormat === "comma" ? group(p.int, marks) : p.int;
   const zero = p.int === "0" && trimTrailingZeros(p.frac) === "";
   const sign = d.negative && !zero ? "-" : "";
-  const body = p.frac ? `${int}.${p.frac}` : int;
+  const body = p.frac ? `${int}${marks.decimal}${p.frac}` : int;
   return `${prefix}${sign}${body}${suffix}`;
 }

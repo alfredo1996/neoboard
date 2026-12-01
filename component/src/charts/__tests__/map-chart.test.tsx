@@ -71,6 +71,7 @@ import {
   clusterIconSize,
 } from "../map-chart";
 import { MAP_CLUSTER } from "../theme";
+import { FormatLocaleProvider } from "../../lib/format-locale";
 import { getDefaultChartSettings } from "@/components/composed/chart-options";
 
 /**
@@ -571,6 +572,42 @@ describe("MapChart", () => {
     );
     expect(mockBindTooltip).toHaveBeenCalledWith(
       expect.stringContaining("<b>country:</b> USA"),
+    );
+  });
+
+  it("writes numeric properties in the dashboard locale (#2483)", () => {
+    const markers = [
+      {
+        id: "1",
+        lat: 40.7,
+        lng: -74.0,
+        label: "NYC",
+        properties: { population: 8336817, year: "2020" },
+      },
+    ];
+    render(
+      <FormatLocaleProvider locale="it-IT">
+        <MapChart markers={markers} />
+      </FormatLocaleProvider>,
+    );
+    const html = mockBindTooltip.mock.calls[0][0] as string;
+    expect(html).toContain("<b>population:</b> 8.336.817");
+    expect(html).toContain("<b>year:</b> 2020");
+  });
+
+  it("keeps numeric properties as String() prints them with no locale", () => {
+    const markers = [
+      {
+        id: "1",
+        lat: 40.7,
+        lng: -74.0,
+        label: "NYC",
+        properties: { population: 8336817.5 },
+      },
+    ];
+    render(<MapChart markers={markers} />);
+    expect(mockBindTooltip.mock.calls[0][0]).toContain(
+      "<b>population:</b> 8336817.5",
     );
   });
 

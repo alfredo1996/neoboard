@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { SunburstChart as ESunburstChart } from "echarts/charts";
 import {
@@ -142,6 +143,7 @@ function SunburstChart({
   // The empty-state colour comes from the theme, so this memo has to
   // rebuild on a toggle — a DOM read inside it froze at mount (#1286).
   const dark = useDarkMode();
+  const locale = useFormatLocale();
 
   const [drill, setDrill] = useState<string[]>([]);
 
@@ -214,7 +216,7 @@ function SunburstChart({
 
     const total = formatNumber(
       sumValue(viewOf(painted, effective, undefined)),
-      { context: "label" },
+      { context: "label", locale },
     );
     const parent = effective.length > 1 ? effective.at(-2) : "back";
     // The author's centre text, when set, labels the total from below.
@@ -242,7 +244,7 @@ function SunburstChart({
           const label = (path.length ? path : [p.name])
             .map((x) => echarts.format.encodeHTML(x))
             .join(" › ");
-          return `${label}<br/><b>${formatNumber(p.value as number, { context: "tooltip" })}</b>`;
+          return `${label}<br/><b>${formatNumber(p.value as number, { context: "tooltip", locale })}</b>`;
         },
       },
       graphic: [
@@ -318,6 +320,7 @@ function SunburstChart({
     compact,
     sunburstCenterText,
     width,
+    locale,
     height,
     dark,
   ]);

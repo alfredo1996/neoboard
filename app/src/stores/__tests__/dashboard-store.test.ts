@@ -838,6 +838,7 @@ describe("useDashboardStore", () => {
       ["updateWidget", () => st().updateWidget("w1", { chartType: "line" })],
       ["updateGridLayout", () => st().updateGridLayout([g("w1", 8)])],
       ["duplicateWidget", () => st().duplicateWidget("w1")],
+      ["setLocale", () => st().setLocale("it-IT")],
     ];
 
     it.each(actions)(
@@ -999,6 +1000,38 @@ describe("useDashboardStore", () => {
       expect(st().hasUnsavedChanges()).toBe(true);
       st().undo();
       expect(st().hasUnsavedChanges()).toBe(false);
+    });
+
+    describe("setLocale (#2483)", () => {
+      it("sets the locale in settings, keeping the other settings, and marks the layout unsaved", () => {
+        st().setLayout({
+          ...base(),
+          settings: { autoRefresh: true, refreshIntervalSeconds: 30 },
+        });
+        st().setLocale("it-IT");
+        expect(st().layout.settings).toEqual({
+          autoRefresh: true,
+          refreshIntervalSeconds: 30,
+          locale: "it-IT",
+        });
+        expect(st().hasUnsavedChanges()).toBe(true);
+      });
+
+      it("undo takes the locale back and the layout is saved again", () => {
+        load();
+        st().setLocale("de-DE");
+        st().undo();
+        expect(st().layout.settings?.locale).toBeUndefined();
+        expect(st().hasUnsavedChanges()).toBe(false);
+      });
+
+      it("picking the locale already set is not a step", () => {
+        load();
+        st().setLocale("it-IT");
+        st().clearHistory();
+        st().setLocale("it-IT");
+        expect(st().canUndo()).toBe(false);
+      });
     });
 
     it("setActivePage is not a step", () => {

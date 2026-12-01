@@ -4,6 +4,7 @@ import React from "react";
 import { FilePlus, Plus, Redo2, Save, Undo2 } from "lucide-react";
 import { ShortcutHint } from "@/components/shortcut-hint";
 import { DashboardMeta } from "@/components/dashboard-meta";
+import { DashboardSettingsSheet } from "@/components/dashboard-settings-sheet";
 import { DashboardShareSheet } from "@/components/dashboard-share-sheet";
 import { crumbClick } from "@/lib/crumb-click";
 import { PageHeader } from "@neoboard/components/kit";
@@ -17,7 +18,7 @@ interface DashboardEditToolbarProps {
   widgetCount: number;
   /** The page tabs, under the title: only when there are 2+ pages. */
   tabs?: React.ReactNode;
-  /** The Filters button; first in the actions, absent on a dashboard with no filters (#2297). */
+  /** The Filters button; beside Sharing, absent on a dashboard with no filters (#2297). */
   filters?: React.ReactNode;
   /** Given while the dashboard has one page and so no tabs row. */
   onAddPage?: () => void;
@@ -39,6 +40,9 @@ interface DashboardEditToolbarProps {
   onDashboards: () => void;
   /** The dashboard's own crumb: back to view mode. */
   onLeave: () => void;
+  /** The dashboard's locale for numbers and dates, and its change (#2483). */
+  locale: string | undefined;
+  onLocaleChange: (locale: string) => void;
 }
 
 /**
@@ -68,6 +72,8 @@ export function DashboardEditToolbar({
   onCancel,
   onDashboards,
   onLeave,
+  locale,
+  onLocaleChange,
 }: Readonly<DashboardEditToolbarProps>) {
   return (
     <PageHeader
@@ -96,16 +102,6 @@ export function DashboardEditToolbar({
       tabs={tabs}
       actions={
         <>
-          {filters}
-          {isAdmin && (
-            <DashboardShareSheet
-              dashboardId={dashboardId}
-              isPublic={isPublic}
-              onTogglePublic={onTogglePublic}
-              label="Sharing"
-              compact
-            />
-          )}
           <Button
             variant="secondary"
             size="icon-sm"
@@ -151,6 +147,20 @@ export function DashboardEditToolbar({
               <ShortcutHint combo="Cmd+Shift+N" />
             </span>
           </Button>
+          {filters}
+          {isAdmin && (
+            <DashboardShareSheet
+              dashboardId={dashboardId}
+              isPublic={isPublic}
+              onTogglePublic={onTogglePublic}
+              label="Sharing"
+              compact
+            />
+          )}
+          <DashboardSettingsSheet
+            locale={locale}
+            onLocaleChange={onLocaleChange}
+          />
           <Button
             variant="secondary"
             size="sm"

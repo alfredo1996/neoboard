@@ -342,6 +342,11 @@ export interface DashboardPage {
 export interface DashboardSettings {
   autoRefresh?: boolean;
   refreshIntervalSeconds?: number;
+  /**
+   * BCP 47 tag the dashboard's numbers and dates are written in (#2483), for
+   * every reader. Unset reads as English (US).
+   */
+  locale?: string;
 }
 
 export interface DashboardLayoutV2 {

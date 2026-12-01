@@ -1,4 +1,5 @@
 import { useMemo, useEffect, useRef, useState } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { MapChart as EMapChart } from "echarts/charts";
 import {
@@ -96,6 +97,7 @@ function ChoroplethChart({
   // Reactive theme so the memo rebuilds on toggle — otherwise the no-data
   // region fill and label styles freeze at their mount-time value. (#chart-review)
   const dark = useDarkMode();
+  const locale = useFormatLocale();
 
   // Rows are matched to Natural Earth countries by ISO code, then name/alias.
   // A row that matches nothing is surfaced below the chart, not dropped.
@@ -200,7 +202,7 @@ function ChoroplethChart({
             "<strong>" +
             name +
             "</strong><br/>" +
-            formatNumber(Number(val), { context: "tooltip" })
+            formatNumber(Number(val), { context: "tooltip", locale })
           );
         },
       },
@@ -229,8 +231,8 @@ function ChoroplethChart({
         },
         // The two end values, high first, as in the approved chart mock.
         text: [
-          formatNumber(maxVal, { context: "tooltip" }),
-          formatNumber(minVal, { context: "tooltip" }),
+          formatNumber(maxVal, { context: "tooltip", locale }),
+          formatNumber(minVal, { context: "tooltip", locale }),
         ],
         textStyle: { fontSize: 11 },
         itemWidth: 8,
@@ -296,6 +298,7 @@ function ChoroplethChart({
     showVisualMap,
     minColor,
     maxColor,
+    locale,
     showLabels,
     dark,
   ]);

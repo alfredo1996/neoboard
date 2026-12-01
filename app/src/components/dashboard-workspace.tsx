@@ -42,7 +42,11 @@ import {
   expandParamDefaults,
 } from "@/lib/parameter/apply-param-defaults";
 import { migrateLayout } from "@/lib/dashboard/migrate-layout";
-import { getRefetchInterval } from "@/lib/dashboard/dashboard-settings";
+import {
+  getRefetchInterval,
+  withRefreshInterval,
+} from "@/lib/dashboard/dashboard-settings";
+import { FormatLocaleProvider } from "@neoboard/components/format-locale";
 import { classifySaveError } from "@/lib/dashboard/save-error";
 import { DashboardContainer } from "@/components/dashboard-container";
 import { DashboardErrorBoundary } from "@/components/dashboard-error-boundary";
@@ -172,6 +176,7 @@ export function DashboardWorkspace({
   const updateGridLayout = useDashboardStore((s) => s.updateGridLayout);
   const duplicateWidget = useDashboardStore((s) => s.duplicateWidget);
   const markSaved = useDashboardStore((s) => s.markSaved);
+  const setLocale = useDashboardStore((s) => s.setLocale);
   const undo = useDashboardStore((s) => s.undo);
   const redo = useDashboardStore((s) => s.redo);
   const clearHistory = useDashboardStore((s) => s.clearHistory);
@@ -424,8 +429,17 @@ export function DashboardWorkspace({
   } | null>(null);
   const activeLocalSettings =
     localSettings?.dashboardId === id ? localSettings.settings : null;
-  const autoRefreshSettings =
-    activeLocalSettings ?? serverLayout?.settings ?? {};
+  // The local choice overrides only the refresh fields: the rest, the locale
+  // included, is the server's, so a save from edit mode shows at once (#2483).
+  const serverSettings = serverLayout?.settings;
+  const autoRefreshSettings = useMemo((): DashboardSettings => {
+    if (!activeLocalSettings) return serverSettings ?? {};
+    return {
+      ...serverSettings,
+      autoRefresh: activeLocalSettings.autoRefresh,
+      refreshIntervalSeconds: activeLocalSettings.refreshIntervalSeconds,
+    };
+  }, [activeLocalSettings, serverSettings]);
   const viewRefetchInterval = getRefetchInterval(autoRefreshSettings);
 
   // Promise queue to serialize persist writes and prevent out-of-order saves
@@ -435,10 +449,7 @@ export function DashboardWorkspace({
 
   const applyInterval = useCallback(
     (seconds: number | "off") => {
-      const newSettings: DashboardSettings =
-        seconds === "off"
-          ? { autoRefresh: false }
-          : { autoRefresh: true, refreshIntervalSeconds: seconds };
+      const newSettings = withRefreshInterval(autoRefreshSettings, seconds);
       setLocalSettings({ dashboardId: id, settings: newSettings });
       if (serverLayout) {
         const payload = {
@@ -468,7 +479,7 @@ export function DashboardWorkspace({
           });
       }
     },
-    [id, serverLayout, updateDashboard, toast, dismiss],
+    [id, serverLayout, autoRefreshSettings, updateDashboard, toast, dismiss],
   );
 
   // ── Another user saved while we're viewing ──────────────────────────
@@ -828,231 +839,244 @@ export function DashboardWorkspace({
     );
   }
 
+  // The edit layout's locale while editing, so the cards (and the widget
+  // editor's preview) change as the author picks; the server's otherwise.
+  const locale = editMode
+    ? layout.settings?.locale
+    : autoRefreshSettings.locale;
+
   return (
-    <div className="flex flex-col h-full">
-      {editMode ? (
-        <DashboardEditToolbar
-          dashboardId={id}
-          name={dashboard.name}
-          updatedAt={dashboard.updatedAt}
-          updatedByName={dashboard.updatedByName}
-          widgetCount={widgetCount}
-          tabs={pageTabs}
-          filters={filtersButton}
-          onAddPage={activeLayout.pages.length < 2 ? addPage : undefined}
-          isAdmin={isAdmin}
-          isPublic={dashboard.isPublic ?? false}
-          onTogglePublic={(value) =>
-            updateDashboard.mutate(
-              { id, isPublic: value },
-              { onSuccess: adoptSavedVersion },
-            )
-          }
-          isSaving={updateDashboard.isPending}
-          onAddWidget={openAddWidget}
-          onSave={handleSave}
-          onUndo={undo}
-          onRedo={redo}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          onCancel={leaveEditMode}
-          onDashboards={() => {
-            if (requestNavigation("/")) router.push("/");
-          }}
-          onLeave={leaveEditMode}
-        />
-      ) : (
-        <DashboardViewToolbar
-          name={dashboard.name}
-          updatedAt={dashboard.updatedAt}
-          updatedByName={dashboard.updatedByName}
-          widgetCount={widgetCount}
-          isPublic={dashboard.isPublic ?? false}
-          tabs={pageTabs}
-          filters={filtersButton}
-          dashboardId={id}
-          isAdmin={isAdmin}
-          onTogglePublic={(value) =>
-            updateDashboard.mutate({ id, isPublic: value })
-          }
-          canEdit={canEdit}
-          isFetching={isFetching}
-          refetchInterval={viewRefetchInterval}
-          onApplyInterval={applyInterval}
-          isEnteringEdit={isPending}
-          onDashboards={() => router.push("/")}
-          onEdit={() => startTransition(enterEditMode)}
-        />
-      )}
-
-      {!editMode && versionBumpMsg && (
-        <div className="bg-blue-50 dark:bg-blue-950 border-b border-blue-200 dark:border-blue-800 px-4 py-2 text-sm text-blue-700 dark:text-blue-300 flex items-center justify-between">
-          <span>{versionBumpMsg}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-blue-700 dark:text-blue-300"
-            onClick={() => {
-              setVersionBumpMsg(null);
-              if (dashboardVersion !== undefined) {
-                sessionStorage.setItem(
-                  `__nb_dash_ver_${id}`,
-                  String(dashboardVersion),
-                );
-              }
-              router.refresh();
-            }}
-          >
-            Refresh
-          </Button>
-        </div>
-      )}
-
-      {editMode && saveError && (
-        <div className="px-4 pt-2 md:px-7">
-          <Alert variant="destructive">
-            <AlertDescription>{saveError}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-
-      {editMode && (
-        <>
-          <WidgetEditorModal
-            open={editorOpen}
-            onOpenChange={(open) => {
-              setEditorOpen(open);
-              if (!open && pendingTemplateId) {
-                setPendingTemplateId(undefined);
-                // Clean up the templateId search param from the URL
-                router.replace(`/${id}/edit`, { scroll: false });
-              }
-            }}
-            mode={editorMode}
-            widget={editingWidget}
-            connections={connections ?? []}
-            onSave={handleEditorSave}
-            layout={layout}
-            initialTemplate={
-              pendingTemplateId ? templateMap[pendingTemplateId] : undefined
+    <FormatLocaleProvider locale={locale}>
+      <div className="flex flex-col h-full">
+        {editMode ? (
+          <DashboardEditToolbar
+            locale={layout.settings?.locale}
+            onLocaleChange={setLocale}
+            dashboardId={id}
+            name={dashboard.name}
+            updatedAt={dashboard.updatedAt}
+            updatedByName={dashboard.updatedByName}
+            widgetCount={widgetCount}
+            tabs={pageTabs}
+            filters={filtersButton}
+            onAddPage={activeLayout.pages.length < 2 ? addPage : undefined}
+            isAdmin={isAdmin}
+            isPublic={dashboard.isPublic ?? false}
+            onTogglePublic={(value) =>
+              updateDashboard.mutate(
+                { id, isPublic: value },
+                { onSuccess: adoptSavedVersion },
+              )
             }
-            initialPreviewData={
-              editorMode === "edit" ? cachedPreviewData : undefined
-            }
-            canWrite={hasWrite}
-            // #913: opens SaveTemplateDialog from the modal footer.
-            onSaveAsTemplate={(w) => setTemplateWidget(w)}
-            onCloseAutoFocus={focusEditorOpener}
+            isSaving={updateDashboard.isPending}
+            onAddWidget={openAddWidget}
+            onSave={handleSave}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onCancel={leaveEditMode}
+            onDashboards={() => {
+              if (requestNavigation("/")) router.push("/");
+            }}
+            onLeave={leaveEditMode}
           />
+        ) : (
+          <DashboardViewToolbar
+            name={dashboard.name}
+            updatedAt={dashboard.updatedAt}
+            updatedByName={dashboard.updatedByName}
+            widgetCount={widgetCount}
+            isPublic={dashboard.isPublic ?? false}
+            tabs={pageTabs}
+            filters={filtersButton}
+            dashboardId={id}
+            isAdmin={isAdmin}
+            onTogglePublic={(value) =>
+              updateDashboard.mutate({ id, isPublic: value })
+            }
+            canEdit={canEdit}
+            isFetching={isFetching}
+            refetchInterval={viewRefetchInterval}
+            onApplyInterval={applyInterval}
+            isEnteringEdit={isPending}
+            onDashboards={() => router.push("/")}
+            onEdit={() => startTransition(enterEditMode)}
+          />
+        )}
 
-          {templateWidget &&
-            (() => {
-              const conn = (connections ?? []).find(
-                (c) => c.id === templateWidget.connectionId,
-              );
-              // Content-only widgets (markdown, iframe) have no connection,
-              // so the template has no connector type (#1900). It used to be
-              // given a hardcoded one purely so this dialog would open, which
-              // then offered the template back on that one connector only.
-              const connectorType = conn?.type;
-              return (
-                <SaveTemplateDialog
-                  open={true}
-                  onOpenChange={(open) => {
-                    if (!open) setTemplateWidget(undefined);
-                  }}
-                  widget={templateWidget}
-                  connectorType={connectorType}
-                  // Its own opener left with the editor.
-                  onCloseAutoFocus={focusEditorOpener}
-                />
-              );
-            })()}
-        </>
-      )}
+        {!editMode && versionBumpMsg && (
+          <div className="bg-blue-50 dark:bg-blue-950 border-b border-blue-200 dark:border-blue-800 px-4 py-2 text-sm text-blue-700 dark:text-blue-300 flex items-center justify-between">
+            <span>{versionBumpMsg}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-blue-700 dark:text-blue-300"
+              onClick={() => {
+                setVersionBumpMsg(null);
+                if (dashboardVersion !== undefined) {
+                  sessionStorage.setItem(
+                    `__nb_dash_ver_${id}`,
+                    String(dashboardVersion),
+                  );
+                }
+                router.refresh();
+              }}
+            >
+              Refresh
+            </Button>
+          </div>
+        )}
 
-      <DashboardErrorBoundary>
-        {/* The ground behind the panels, full-bleed under the tabs (#2219). */}
-        <div className="flex-1 bg-page-ground" data-testid="dashboard-ground">
-          <div className="relative w-full px-4 py-6 md:px-7">
-            {activeLayout.pages.map((page, index) => {
-              const isActive = index === safeIndex;
-              if (page.widgets.length === 0 && isActive) {
+        {editMode && saveError && (
+          <div className="px-4 pt-2 md:px-7">
+            <Alert variant="destructive">
+              <AlertDescription>{saveError}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+
+        {editMode && (
+          <>
+            <WidgetEditorModal
+              open={editorOpen}
+              onOpenChange={(open) => {
+                setEditorOpen(open);
+                if (!open && pendingTemplateId) {
+                  setPendingTemplateId(undefined);
+                  // Clean up the templateId search param from the URL
+                  router.replace(`/${id}/edit`, { scroll: false });
+                }
+              }}
+              mode={editorMode}
+              widget={editingWidget}
+              connections={connections ?? []}
+              onSave={handleEditorSave}
+              layout={layout}
+              initialTemplate={
+                pendingTemplateId ? templateMap[pendingTemplateId] : undefined
+              }
+              initialPreviewData={
+                editorMode === "edit" ? cachedPreviewData : undefined
+              }
+              canWrite={hasWrite}
+              // #913: opens SaveTemplateDialog from the modal footer.
+              onSaveAsTemplate={(w) => setTemplateWidget(w)}
+              onCloseAutoFocus={focusEditorOpener}
+            />
+
+            {templateWidget &&
+              (() => {
+                const conn = (connections ?? []).find(
+                  (c) => c.id === templateWidget.connectionId,
+                );
+                // Content-only widgets (markdown, iframe) have no connection,
+                // so the template has no connector type (#1900). It used to be
+                // given a hardcoded one purely so this dialog would open, which
+                // then offered the template back on that one connector only.
+                const connectorType = conn?.type;
                 return (
-                  <EmptyState
-                    key={page.id}
-                    title="No widgets yet"
-                    description={
-                      editMode
-                        ? 'Click "Add Widget" to get started.'
-                        : "This page has no widgets."
-                    }
-                    action={emptyPageAction(
-                      editMode,
-                      canEdit,
-                      openAddWidget,
-                      enterEditMode,
-                    )}
+                  <SaveTemplateDialog
+                    open={true}
+                    onOpenChange={(open) => {
+                      if (!open) setTemplateWidget(undefined);
+                    }}
+                    widget={templateWidget}
+                    connectorType={connectorType}
+                    // Its own opener left with the editor.
+                    onCloseAutoFocus={focusEditorOpener}
                   />
                 );
-              }
-              if (page.widgets.length === 0) return null;
-              if (!isActive && !visitedPages.includes(page.id)) return null;
-              return (
-                <div
-                  key={page.id}
-                  className={isActive ? undefined : "hidden"}
-                  aria-hidden={!isActive}
-                >
-                  <DashboardContainer
-                    page={page}
-                    editable={editMode}
-                    // Only the visible page polls. Visited pages stay mounted so
-                    // tab switches are instant and don't re-query — but keeping
-                    // them *polling* made query load scale with browsing history
-                    // instead of with what is on screen: 4.81x the /api/query
-                    // volume for the same 18 visible widgets after touring six
-                    // pages, all of it refresh-tier work against the customer's
-                    // database for nobody's benefit (#1419).
-                    refetchInterval={
-                      editMode || !isActive ? false : viewRefetchInterval
-                    }
-                    actions={
-                      editMode
-                        ? {
-                            onRemoveWidget: removeWidget,
-                            onEditWidget: openEditWidget,
-                            onDuplicateWidget: duplicateWidget,
-                            onLayoutChange: isActive
-                              ? updateGridLayout
-                              : undefined,
-                            onWidgetSettingsChange: (widgetId, settings) => {
-                              const target = page.widgets.find(
-                                (w) => w.id === widgetId,
-                              );
-                              if (target)
-                                updateWidget(widgetId, { ...target, settings });
-                            },
-                            onNavigateToPage: handleNavigateToPage,
-                            onSyncWidget: handleSyncWidget,
-                            onDetachWidget: handleDetachWidget,
-                          }
-                        : { onNavigateToPage: handleNavigateToPage }
-                    }
-                    templateMap={editMode ? templateMap : undefined}
-                    parameterSourceMap={parameterSourceMap}
-                    connectorCapabilities={dashboard?.connectorCapabilities}
-                    connectionNames={dashboard?.connectionNames}
-                    canExpandGraph={canExpandGraph}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </DashboardErrorBoundary>
+              })()}
+          </>
+        )}
 
-      {children}
-    </div>
+        <DashboardErrorBoundary>
+          {/* The ground behind the panels, full-bleed under the tabs (#2219). */}
+          <div className="flex-1 bg-page-ground" data-testid="dashboard-ground">
+            <div className="relative w-full px-4 py-6 md:px-7">
+              {activeLayout.pages.map((page, index) => {
+                const isActive = index === safeIndex;
+                if (page.widgets.length === 0 && isActive) {
+                  return (
+                    <EmptyState
+                      key={page.id}
+                      title="No widgets yet"
+                      description={
+                        editMode
+                          ? 'Click "Add Widget" to get started.'
+                          : "This page has no widgets."
+                      }
+                      action={emptyPageAction(
+                        editMode,
+                        canEdit,
+                        openAddWidget,
+                        enterEditMode,
+                      )}
+                    />
+                  );
+                }
+                if (page.widgets.length === 0) return null;
+                if (!isActive && !visitedPages.includes(page.id)) return null;
+                return (
+                  <div
+                    key={page.id}
+                    className={isActive ? undefined : "hidden"}
+                    aria-hidden={!isActive}
+                  >
+                    <DashboardContainer
+                      page={page}
+                      editable={editMode}
+                      // Only the visible page polls. Visited pages stay mounted so
+                      // tab switches are instant and don't re-query — but keeping
+                      // them *polling* made query load scale with browsing history
+                      // instead of with what is on screen: 4.81x the /api/query
+                      // volume for the same 18 visible widgets after touring six
+                      // pages, all of it refresh-tier work against the customer's
+                      // database for nobody's benefit (#1419).
+                      refetchInterval={
+                        editMode || !isActive ? false : viewRefetchInterval
+                      }
+                      actions={
+                        editMode
+                          ? {
+                              onRemoveWidget: removeWidget,
+                              onEditWidget: openEditWidget,
+                              onDuplicateWidget: duplicateWidget,
+                              onLayoutChange: isActive
+                                ? updateGridLayout
+                                : undefined,
+                              onWidgetSettingsChange: (widgetId, settings) => {
+                                const target = page.widgets.find(
+                                  (w) => w.id === widgetId,
+                                );
+                                if (target)
+                                  updateWidget(widgetId, {
+                                    ...target,
+                                    settings,
+                                  });
+                              },
+                              onNavigateToPage: handleNavigateToPage,
+                              onSyncWidget: handleSyncWidget,
+                              onDetachWidget: handleDetachWidget,
+                            }
+                          : { onNavigateToPage: handleNavigateToPage }
+                      }
+                      templateMap={editMode ? templateMap : undefined}
+                      parameterSourceMap={parameterSourceMap}
+                      connectorCapabilities={dashboard?.connectorCapabilities}
+                      connectionNames={dashboard?.connectionNames}
+                      canExpandGraph={canExpandGraph}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </DashboardErrorBoundary>
+
+        {children}
+      </div>
+    </FormatLocaleProvider>
   );
 }

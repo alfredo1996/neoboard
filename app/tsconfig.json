@@ -29,5 +29,8 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
+  // `exclude` drops ../component, and `files` is not subject to it: ECharts'
+  // locale packs, imported by echarts-locale.ts, ship without types (#2483).
+  "files": ["../component/src/charts/echarts-i18n.d.ts"],
   "exclude": ["node_modules", "../component"]
 }

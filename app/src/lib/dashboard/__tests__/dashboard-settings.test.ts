@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getRefetchInterval } from "../dashboard-settings";
+import { getRefetchInterval, withRefreshInterval } from "../dashboard-settings";
 
 describe("getRefetchInterval", () => {
   it("returns false when settings is undefined", () => {
@@ -67,5 +67,24 @@ describe("getRefetchInterval", () => {
         refreshIntervalSeconds: Number.NEGATIVE_INFINITY,
       }),
     ).toBe(60_000);
+  });
+});
+
+describe("withRefreshInterval (#2483)", () => {
+  it("turns refresh on without dropping the other settings", () => {
+    expect(withRefreshInterval({ locale: "it-IT" }, 30)).toEqual({
+      locale: "it-IT",
+      autoRefresh: true,
+      refreshIntervalSeconds: 30,
+    });
+  });
+
+  it("turns refresh off, keeping the locale and forgetting the interval", () => {
+    expect(
+      withRefreshInterval(
+        { locale: "it-IT", autoRefresh: true, refreshIntervalSeconds: 30 },
+        "off",
+      ),
+    ).toEqual({ locale: "it-IT", autoRefresh: false });
   });
 });
