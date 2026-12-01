@@ -44,6 +44,9 @@ interface DashboardState {
   renamePage: (index: number, title: string) => void;
   reorderPages: (fromIndex: number, toIndex: number) => void;
 
+  // Dashboard settings (#2483)
+  setLocale: (locale: string | undefined) => void;
+
   // Widget management (operate on active page)
   addWidget: (widget: DashboardWidget, gridItem: GridLayoutItem) => void;
   removeWidget: (widgetId: string) => void;
@@ -293,6 +296,21 @@ export const useDashboardStore = create<DashboardState>((set, get) => {
         return {
           layout: { ...state.layout, pages },
           activePageIndex: newActive,
+        };
+      }),
+
+    // ── Dashboard settings ───────────────────────────────────────────
+
+    // Part of the layout, so Save keeps it, Cancel drops it and undo steps
+    // over it (#2483).
+    setLocale: (locale) =>
+      commit((state) => {
+        if (state.layout.settings?.locale === locale) return null;
+        return {
+          layout: {
+            ...state.layout,
+            settings: { ...state.layout.settings, locale },
+          },
         };
       }),
 

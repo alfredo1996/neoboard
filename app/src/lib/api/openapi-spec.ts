@@ -2412,6 +2412,12 @@ const SPEC = {
                 properties: {
                   autoRefresh: { type: "boolean" },
                   refreshIntervalSeconds: { type: "number", minimum: 5 },
+                  locale: {
+                    type: "string",
+                    description:
+                      "BCP 47 tag (for example it-IT) that every reader sees numbers and dates in. Unset reads as en-US.",
+                    example: "it-IT",
+                  },
                 },
               },
             },
@@ -2496,6 +2502,7 @@ const SPEC = {
             properties: {
               autoRefresh: { type: "boolean" },
               refreshIntervalSeconds: { type: "number" },
+              locale: { type: "string" },
             },
           },
         },

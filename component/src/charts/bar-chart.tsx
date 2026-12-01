@@ -3,6 +3,7 @@ import type { EChartsOption } from "echarts";
 import { BaseChart, useDarkMode } from "./base-chart";
 import type { BaseChartProps, BarChartDataPoint } from "./types";
 import { useContainerSize } from "@/hooks/useContainerSize";
+import { useFormatLocale } from "../lib/format-locale";
 import {
   buildAutoAriaDescription,
   collectSeriesKeys,
@@ -14,6 +15,7 @@ import {
   buildTooltipFormatter,
   buildPercentTooltipFormatter,
   formatNumber,
+  formatOneDecimal,
   normalizeDecimalPlaces,
   buildCategoryAxisLabel,
   parseReferenceLines,
@@ -95,6 +97,7 @@ function BarChart({
   const isPercent = stackMode === "percent";
   const isStacked = stackMode === "stacked" || isPercent;
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   // Same marks, same identity: the app builds a fresh array per render.
   const selectedKey = JSON.stringify(highlighted ?? []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- selectedKey is the value
@@ -171,8 +174,12 @@ function BarChart({
     const labelFormatter = (p: { value?: unknown }) => {
       if (typeof p.value !== "number") return String(p.value ?? "");
       return isPercent
-        ? p.value.toFixed(1)
-        : formatNumber(p.value, { context: "label", decimalPlaces: dp });
+        ? formatOneDecimal(p.value, locale)
+        : formatNumber(p.value, {
+            context: "label",
+            decimalPlaces: dp,
+            locale,
+          });
     };
 
     return {
@@ -181,7 +188,10 @@ function BarChart({
         axisPointer: { type: "shadow" as const },
         formatter: isPercent
           ? buildPercentTooltipFormatter(seriesKeys, data)
-          : buildTooltipFormatter({ decimalPlaces: dp }, { total: isStacked }),
+          : buildTooltipFormatter(
+              { decimalPlaces: dp, locale },
+              { total: isStacked },
+            ),
       },
       legend: buildLegend(effectiveShowLegend),
       grid: isHorizontal
@@ -270,6 +280,7 @@ function BarChart({
     paramValues,
     selectedNames,
     dark,
+    locale,
     enableDataZoom,
     compact,
     hideLegend,

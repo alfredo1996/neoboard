@@ -61,6 +61,21 @@ const pageSchema = z.object({
 const dashboardSettingsSchema = z.object({
   autoRefresh: z.boolean().optional(),
   refreshIntervalSeconds: z.number().min(5).optional(),
+  // Any tag Intl accepts (#2483). The reader falls back to English (US) for
+  // one it cannot format with, so this only keeps junk out of the layout.
+  locale: z
+    .string()
+    .refine(
+      (tag) => {
+        try {
+          return Intl.getCanonicalLocales(tag).length === 1;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Not a valid locale tag" },
+    )
+    .optional(),
 });
 
 const updateDashboardSchema = z

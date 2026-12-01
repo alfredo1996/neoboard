@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useFormatLocale } from "../../lib/format-locale";
 import { cn } from "@/lib/utils";
 
 /** A property value by its JS shape: what the row renders, never a JSON string. */
@@ -30,9 +31,9 @@ const STRING_CLAMP_CHARS = 200;
  * Five digits or more get thousands separators (63,000,000); shorter numbers
  * print bare, so a year never reads 1,964.
  */
-function formatNumber(value: number): string {
+function formatNumber(value: number, locale?: string): string {
   return Math.abs(value) >= 10000
-    ? value.toLocaleString("en-US", { maximumFractionDigits: 20 })
+    ? value.toLocaleString(locale ?? "en-US", { maximumFractionDigits: 20 })
     : String(value);
 }
 
@@ -104,13 +105,14 @@ function LongString({ value }: Readonly<{ value: string }>) {
 }
 
 function ValueView({ value }: Readonly<{ value: PropertyValue }>) {
+  const locale = useFormatLocale();
   if (value === undefined) return <>-</>;
   if (value === null)
     return <span className="text-muted-foreground">null</span>;
   if (value === "")
     return <span className="text-muted-foreground">(empty)</span>;
   if (typeof value === "string") return <LongString value={value} />;
-  if (typeof value === "number") return <>{formatNumber(value)}</>;
+  if (typeof value === "number") return <>{formatNumber(value, locale)}</>;
   if (typeof value !== "object") return <>{String(value)}</>;
   if (Array.isArray(value)) {
     if (value.length === 0)
@@ -163,12 +165,12 @@ export function propertyRawText(value: PropertyValue): string {
 }
 
 /** What a value shows on one line, so its width can be measured. */
-function scalarText(value: PropertyValue): string {
+function scalarText(value: PropertyValue, locale?: string): string {
   if (value === undefined) return "-";
   if (value === null) return "null";
   if (value === "") return "(empty)";
   if (typeof value === "string") return value;
-  if (typeof value === "number") return formatNumber(value);
+  if (typeof value === "number") return formatNumber(value, locale);
   if (typeof value === "boolean") return String(value);
   if (Array.isArray(value) && value.length === 0) return "(empty list)";
   if (Object.keys(value).length === 0) return "(empty map)";
@@ -195,7 +197,8 @@ function PropertyRow({
 }: Readonly<{ item: PropertyItem; action?: React.ReactNode }>) {
   const rowRef = React.useRef<HTMLDivElement>(null);
   const sizerRef = React.useRef<HTMLSpanElement>(null);
-  const text = scalarText(item.value);
+  const locale = useFormatLocale();
+  const text = scalarText(item.value, locale);
   const [fits, setFits] = React.useState(true);
 
   React.useLayoutEffect(() => {

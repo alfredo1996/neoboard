@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { GaugeChart as EGaugeChart } from "echarts/charts";
 import { TitleComponent, TooltipComponent } from "echarts/components";
@@ -30,8 +31,19 @@ const LABEL_ROOM = 50;
 const TICK_HALF = 0.004;
 
 /** The value as the face prints it: one decimal, with the author's prefix and suffix. */
-const faceText = (v: number, prefix?: string, suffix?: string) =>
-  formatNumber(v, { numberFormat: "comma", decimalPlaces: 1, prefix, suffix });
+const faceText = (
+  v: number,
+  prefix?: string,
+  suffix?: string,
+  locale?: string,
+) =>
+  formatNumber(v, {
+    numberFormat: "comma",
+    decimalPlaces: 1,
+    prefix,
+    suffix,
+    locale,
+  });
 
 /** A transparent arc with one thin coloured tick at the end of each zone. */
 function zoneTicks(zones: [number, string][]): [number, string][] {
@@ -128,6 +140,7 @@ function GaugeChart({
   const compact = measured && (width < 200 || height < 200);
   // Reactive theme so the accent shade rebuilds on toggle. (#chart-review)
   const dark = useDarkMode();
+  const locale = useFormatLocale();
 
   const options = useMemo((): EChartsOption | undefined => {
     // Defer rendering until the container has been measured to prevent
@@ -218,7 +231,8 @@ function GaugeChart({
         distance: -40,
         color: TODAY_LINE_COLOR[mode],
         fontSize: 11,
-        formatter: (v: number) => formatNumber(v, { numberFormat: "comma" }),
+        formatter: (v: number) =>
+          formatNumber(v, { numberFormat: "comma", locale }),
       },
       anchor: {
         show: false,
@@ -230,7 +244,7 @@ function GaugeChart({
         fontWeight: 600,
         fontFamily:
           '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        formatter: (v: number) => faceText(v, prefix, suffix),
+        formatter: (v: number) => faceText(v, prefix, suffix, locale),
         offsetCenter: [0, "-22%"],
       },
       title: {
@@ -277,7 +291,7 @@ function GaugeChart({
         formatter: (params) => {
           const p = params as { name?: string; value?: unknown };
           return escapeHtml(
-            `${p.name ?? ""}: ${faceText(Number(p.value), prefix, suffix)}`,
+            `${p.name ?? ""}: ${faceText(Number(p.value), prefix, suffix, locale)}`,
           );
         },
       },
@@ -299,6 +313,7 @@ function GaugeChart({
     suffix,
     compact,
     stylingRules,
+    locale,
     paramValues,
     dark,
   ]);
@@ -309,7 +324,7 @@ function GaugeChart({
         options={options}
         ariaDescription={
           ariaDescription ??
-          `Gauge showing ${faceText(data[0]?.value ?? 0, prefix, suffix)} of ${min} to ${max}`
+          `Gauge showing ${faceText(data[0]?.value ?? 0, prefix, suffix, locale)} of ${min} to ${max}`
         }
         {...rest}
       />

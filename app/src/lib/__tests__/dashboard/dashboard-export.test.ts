@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { buildExportPayload } from "@/lib/dashboard/dashboard-export";
+import {
+  applyConnectionMapping,
+  neoboardExportSchema,
+} from "@/lib/dashboard/dashboard-import";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
 const LAYOUT: DashboardLayoutV2 = {
@@ -180,5 +184,22 @@ describe("buildExportPayload", () => {
     const result = buildExportPayload(d, []);
     expect(Object.keys(result.connections)).toHaveLength(0);
     expect(result.layout.pages[0].widgets).toHaveLength(0);
+  });
+
+  // #2483: a copy imported from the file reads as the original does.
+  it("carries the dashboard locale through export, import validation and mapping", () => {
+    const d = {
+      ...DASHBOARD,
+      layoutJson: { ...LAYOUT, settings: { locale: "it-IT" } },
+    };
+    const exported = buildExportPayload(d, CONNECTION_ROWS);
+    const parsed = neoboardExportSchema.parse(
+      JSON.parse(JSON.stringify(exported)),
+    );
+    const imported = applyConnectionMapping(
+      parsed.layout as DashboardLayoutV2,
+      {},
+    );
+    expect(imported.settings?.locale).toBe("it-IT");
   });
 });

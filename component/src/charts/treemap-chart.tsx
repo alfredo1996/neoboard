@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { TreemapChart as ETreemapChart } from "echarts/charts";
 import { TitleComponent, TooltipComponent } from "echarts/components";
@@ -69,6 +70,7 @@ function TreemapChart({
   // The empty-state colour comes from the theme, so this memo has to
   // rebuild on a toggle — a DOM read inside it froze at mount (#1286).
   const dark = useDarkMode();
+  const locale = useFormatLocale();
 
   const options = useMemo((): EChartsOption => {
     if (!data.length) return buildEmptyDataOption(dark);
@@ -126,7 +128,7 @@ function TreemapChart({
       ? (p: { name?: string; value?: unknown }) => {
           const v =
             typeof p.value === "number"
-              ? formatNumber(p.value, { context: "label" })
+              ? formatNumber(p.value, { context: "label", locale })
               : String(p.value ?? "");
           return `${p.name ?? ""}: ${v}`;
         }
@@ -150,7 +152,7 @@ function TreemapChart({
             : echarts.format.encodeHTML(p.name);
           const value =
             typeof p.value === "number"
-              ? formatNumber(p.value, { context: "tooltip" })
+              ? formatNumber(p.value, { context: "tooltip", locale })
               : String(p.value ?? "");
           return `<b>${echarts.format.encodeHTML(value)}</b><br/>${path}`;
         },
@@ -226,6 +228,7 @@ function TreemapChart({
     dark,
     // Read above to decide nodeClick: without it the chart keeps whichever
     // drill setting it had at mount (the #1546/#1562 latch).
+    locale,
     onClick,
   ]);
 

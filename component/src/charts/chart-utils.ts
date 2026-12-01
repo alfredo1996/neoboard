@@ -2,7 +2,12 @@ import type { EChartsOption } from "echarts";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
 import type { PieChartDataPoint } from "./types";
-import { formatNumericCell, isNumericCell } from "../lib/numeric-cell";
+import {
+  decimalMarkFor,
+  formatNumericCell,
+  isNumericCell,
+} from "../lib/numeric-cell";
+import { resolveLocale } from "../lib/format-locale";
 import {
   CHART_FONT_FAMILY,
   formatAxisCompact,
@@ -30,6 +35,8 @@ export interface NumberFormatConfig {
   decimalPlaces?: number;
   prefix?: string;
   suffix?: string;
+  /** The dashboard's locale tag (#2483); unset or English (US) reads as before. */
+  locale?: string;
 }
 
 /**
@@ -60,15 +67,22 @@ export function normalizeDecimalPlaces(
  * shared across a team should read the same for everyone looking at it,
  * rather than following whichever locale each browser carries.
  */
-const DATE_FMT = new Intl.DateTimeFormat("en-US", {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
+const DATE_FMTS = new Map<string, Intl.DateTimeFormat>();
 
-export function formatDate(ms: number): string {
+/** `locale` is the dashboard's (#2483); unset keeps en-US. */
+export function formatDate(ms: number, locale?: string): string {
   if (!Number.isFinite(ms)) return "—";
-  return DATE_FMT.format(ms);
+  const tag = resolveLocale(locale) ?? "en-US";
+  let fmt = DATE_FMTS.get(tag);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(tag, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    DATE_FMTS.set(tag, fmt);
+  }
+  return fmt.format(ms);
 }
 
 /**
@@ -83,13 +97,20 @@ export function formatDateTime(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "1,500.00" -> "1,500", "1,500.10" -> "1,500.1". Plain grouped decimals only. */
-function dropTrailingZeros(formatted: string): string {
-  if (!/^-?[\d,]+\.\d+$/.test(formatted)) return formatted;
+/**
+ * "1,500.00" -> "1,500", "1,500.10" -> "1,500.1" (in `it-IT`, "1.500,10" ->
+ * "1.500,1"). Plain grouped decimals only.
+ */
+function dropTrailingZeros(formatted: string, locale?: string): string {
+  const mark = decimalMarkFor(locale);
+  const at = formatted.lastIndexOf(mark);
+  if (at <= 0 || !/^\d+$/.test(formatted.slice(at + mark.length))) {
+    return formatted;
+  }
   // A scan, not /\.?0+$/: that regex backtracks super-linearly (Sonar S8786).
   let end = formatted.length;
   while (formatted[end - 1] === "0") end--;
-  if (formatted[end - 1] === ".") end--;
+  if (end === at + mark.length) end = at;
   return formatted.slice(0, end);
 }
 
@@ -97,18 +118,29 @@ function dropTrailingZeros(formatted: string): string {
 function formatContextDefault(
   value: number | string,
   context: NumberContext,
+  locale: string | undefined,
 ): string {
   switch (context) {
     case "axis":
-      return formatAxisCompact(Number(value));
+      return locale
+        ? Intl.NumberFormat(locale, {
+            notation: "compact",
+            maximumFractionDigits: 1,
+          }).format(Number(value))
+        : formatAxisCompact(Number(value));
     case "label":
-      return Intl.NumberFormat("en", {
+      return Intl.NumberFormat(locale ?? "en", {
         notation: "compact",
         maximumSignificantDigits: 3,
       }).format(Number(value));
     default:
       return dropTrailingZeros(
-        formatNumericCell(value, { numberFormat: "comma", decimalPlaces: 2 }),
+        formatNumericCell(value, {
+          numberFormat: "comma",
+          decimalPlaces: 2,
+          locale,
+        }),
+        locale,
       );
   }
 }
@@ -119,6 +151,7 @@ function formatRounded(
   numberFormat: NumberFormat,
   decimalPlaces: number | undefined,
   maxPercentDecimals: number,
+  locale: string | undefined,
 ): string {
   const fixed =
     decimalPlaces === undefined
@@ -128,7 +161,7 @@ function formatRounded(
           maximumFractionDigits: decimalPlaces,
         };
   if (numberFormat === "compact") {
-    return Intl.NumberFormat("en", {
+    return Intl.NumberFormat(locale ?? "en", {
       notation: "compact",
       ...fixed,
     }).format(asDouble);
@@ -141,12 +174,20 @@ function formatRounded(
     // With no explicit decimalPlaces, cap the precision rather than take
     // Intl's default of 0 — rounding 20.05% to "20%" is the same class of
     // silent precision loss this fix exists to remove.
-    return Intl.NumberFormat("en-US", {
+    return Intl.NumberFormat(locale ?? "en-US", {
       style: "percent",
       ...(fixed ?? { maximumFractionDigits: maxPercentDecimals }),
     }).format(asDouble);
   }
   return String(asDouble);
+}
+
+/** A share already scaled to 0-100, to one decimal: `72.5` / `72,5` (#2483). */
+export function formatOneDecimal(value: number, locale?: string): string {
+  return value.toLocaleString(resolveLocale(locale) ?? "en-US", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 export function formatNumber(
@@ -156,12 +197,13 @@ export function formatNumber(
   if (value === null || value === undefined) return "—";
   if (!isNumericCell(value)) return String(value);
 
+  const locale = resolveLocale(config.locale);
   const bothUnset =
     config.numberFormat === undefined && config.decimalPlaces === undefined;
 
   if (config.context && bothUnset) {
     const { prefix = "", suffix = "" } = config;
-    return `${prefix}${formatContextDefault(value, config.context)}${suffix}`;
+    return `${prefix}${formatContextDefault(value, config.context, locale)}${suffix}`;
   }
 
   const {
@@ -182,6 +224,7 @@ export function formatNumber(
       decimalPlaces,
       prefix,
       suffix,
+      locale,
     });
   }
 
@@ -192,6 +235,7 @@ export function formatNumber(
     // No explicit precision: percent reads to one decimal in a context (#2226),
     // two otherwise.
     config.context ? 1 : 2,
+    locale,
   );
 
   return `${prefix}${formatted}${suffix}`;
@@ -1125,7 +1169,13 @@ export function groupTopN(
  * draws, a tick at the data's first and last date; those are day-level, so
  * only month-level ticks touch the remembered year. Index 0 starts a pass.
  */
-export function buildTimeAxisLabelFormatter() {
+export function buildTimeAxisLabelFormatter(locale?: string) {
+  const tag = resolveLocale(locale) ?? "en-US";
+  // Times stay on the 24-hour clock in every locale (#2483).
+  const dayFmt = new Intl.DateTimeFormat(tag, {
+    month: "short",
+    day: "numeric",
+  });
   let lastYear: number | undefined;
   return (
     value: number | string,
@@ -1148,8 +1198,8 @@ export function buildTimeAxisLabelFormatter() {
         minute: "2-digit",
       });
     }
-    const month = d.toLocaleString("en-US", { month: "short" });
-    if (unit === "day") return `${month} ${d.getDate()}`;
+    if (unit === "day") return dayFmt.format(d);
+    const month = d.toLocaleString(tag, { month: "short" });
     const year = d.getFullYear();
     const label = year === lastYear ? month : `${month} ${year}`;
     lastYear = year;

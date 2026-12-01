@@ -18,3 +18,19 @@ export function getRefetchInterval(
     : DEFAULT_INTERVAL_SECONDS;
   return Math.max(seconds, MIN_INTERVAL_SECONDS) * 1000;
 }
+
+/**
+ * The settings after the auto-refresh choice, merged into the existing ones:
+ * the view toolbar saves the whole `settings` object, so replacing it would
+ * erase the locale (#2483).
+ */
+export function withRefreshInterval(
+  settings: DashboardSettings,
+  seconds: number | "off",
+): DashboardSettings {
+  if (seconds === "off") {
+    const { refreshIntervalSeconds: _forgotten, ...rest } = settings;
+    return { ...rest, autoRefresh: false };
+  }
+  return { ...settings, autoRefresh: true, refreshIntervalSeconds: seconds };
+}

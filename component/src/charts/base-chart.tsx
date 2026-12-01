@@ -33,6 +33,12 @@ import {
   CHART_FONT_FAMILY,
 } from "./theme";
 import { getPaletteColors } from "./palettes";
+import { useFormatLocale } from "../lib/format-locale";
+import {
+  echartsLocaleFor,
+  instanceLocale,
+  withLocaleAxisFormatter,
+} from "./echarts-locale";
 import {
   defaultCursorUnlessClickable,
   legendIsolateAction,
@@ -167,6 +173,7 @@ function BaseChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   const fontReady = useChartFontReady();
   // Surfaced when setOption() throws on malformed data (see the update effect).
   const [renderError, setRenderError] = useState<Error | null>(null);
@@ -177,9 +184,12 @@ function BaseChart({
     if (!el) return;
 
     const themeName = dark ? THEME_DARK : THEME_LIGHT;
+    const ecLocale = echartsLocaleFor(locale);
     const instance = echarts.init(el, themeName, {
       renderer: "canvas",
+      ...(ecLocale ? { locale: ecLocale } : {}),
     });
+    instanceLocale.set(instance, locale);
     chartRef.current = instance;
     onChartReady?.(instance);
 
@@ -195,7 +205,7 @@ function BaseChart({
       chartRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark]);
+  }, [dark, locale]);
 
   // Update options
   useEffect(() => {
@@ -210,7 +220,7 @@ function BaseChart({
     const userDecal = (userAria.decal ?? {}) as Record<string, unknown>;
     const merged: EChartsOption = {
       color: resolvedColors,
-      ...options,
+      ...withLocaleAxisFormatter(options, locale),
       // The 200ms fade on first render is CSS on the wrapper below (#2226);
       // ECharts' own grow-in and update tweens are off, so a refresh never
       // animates.
@@ -255,6 +265,7 @@ function BaseChart({
     colorblindMode,
     colorPalette,
     dark,
+    locale,
     ariaDescription,
     fontReady,
   ]);
@@ -381,10 +392,12 @@ function exportChartToSvg(container: HTMLElement): string | null {
   let svgInstance: ReturnType<typeof echarts.init> | null = null;
   try {
     const themeName = isDarkMode() ? THEME_DARK : THEME_LIGHT;
+    const ecLocale = echartsLocaleFor(instanceLocale.get(instance));
     svgInstance = echarts.init(offscreen, themeName, {
       renderer: "svg",
       width,
       height,
+      ...(ecLocale ? { locale: ecLocale } : {}),
     });
     svgInstance.setOption(options);
 

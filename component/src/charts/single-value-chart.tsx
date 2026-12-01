@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import { useFormatLocale } from "../lib/format-locale";
 import { cn } from "@/lib/utils";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
@@ -71,6 +72,7 @@ function SingleValueChart({
   loading = false,
   error = null,
 }: SingleValueChartProps) {
+  const locale = useFormatLocale();
   if (error) {
     return (
       <div
@@ -98,6 +100,7 @@ function SingleValueChart({
       displayValue = formatNumber(value, {
         numberFormat,
         decimalPlaces: normalizeDecimalPlaces(decimalPlaces),
+        locale,
       });
     }
   } else {
@@ -110,7 +113,7 @@ function SingleValueChart({
     !format &&
     numberFormat === "compact" &&
     Math.abs(value) >= 1000
-      ? `${prefix ?? ""}${formatNumber(value, { numberFormat: "comma", decimalPlaces: 0 })}${suffix ?? ""}`
+      ? `${prefix ?? ""}${formatNumber(value, { numberFormat: "comma", decimalPlaces: 0, locale })}${suffix ?? ""}`
       : undefined;
 
   // Legacy colorThresholds removed — styling is now handled exclusively
