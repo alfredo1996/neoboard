@@ -17,6 +17,9 @@
 # in a public repo, and Docker-published ports bypass a Linux host firewall.
 #
 # After first start, open http://localhost:3000 to complete setup.
+# Project name: not the folder name, which another stack may share (#2599).
+name: neoboard
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -109,5 +112,10 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Pinned to the names the folder-named project `docker` gave them, so existing
+  # installs keep their data (#2599). Fixed literals: COMPOSE_PROJECT_NAME no
+  # longer separates the data.
   neoboard_pgdata:
+    name: docker_neoboard_pgdata
   neoboard_neo4jdata:
+    name: docker_neoboard_neo4jdata

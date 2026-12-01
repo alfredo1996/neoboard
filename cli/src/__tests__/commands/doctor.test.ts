@@ -99,6 +99,9 @@ describe("checkDockerCompose", () => {
     ["Docker Compose version v2.24.0", "ok"],
     ["Docker Compose version 2.29.1", "ok"],
     ["Docker Compose version v1.29.2", "fail"],
+    // The compose files carry a top-level `name:` (#2599), read since 2.3.
+    ["Docker Compose version v2.2.3", "fail"],
+    ["Docker Compose version v2.3.0", "ok"],
     ["Docker Compose version dev", "fail"],
     [null, "fail"],
   ])("%s -> %s", (out, status) => {
