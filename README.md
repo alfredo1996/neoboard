@@ -51,7 +51,7 @@ bash install.sh   # installs deps, starts Docker, runs migrations
 # → http://localhost:3000
 ```
 
-Create the first admin at <http://localhost:3000/signup> with the bootstrap token from the ready banner. `neoboard demo` loads seven sample dashboards, and creates the demo admin `admin@neoboard.local` / `admin123` only when no user exists yet; the [tour](docs/src/content/docs/start-here/tour.mdx) walks through them.
+Create the first admin at <http://localhost:3000/signup> with the bootstrap token from the ready banner. From a clone, `neoboard demo` loads seven sample dashboards, and creates the demo admin `admin@neoboard.local` / `admin123` only when no user exists yet; the [tour](docs/src/content/docs/start-here/tour.mdx) walks through them.
 
 If setup fails, see [Troubleshooting](docs/src/content/docs/start-here/troubleshooting.mdx).
 

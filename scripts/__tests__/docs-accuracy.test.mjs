@@ -2302,6 +2302,14 @@ describe("the install wording promises what the installer does (#2609)", () => {
     );
   });
 
+  it("README says `neoboard demo` needs a clone (#2616)", () => {
+    // demo runs `db seed`, which assertCheckout() refuses on a standalone install.
+    const sentence = read("README.md")
+      .split(/(?<=\.)\s/)
+      .find((s) => s.includes("`neoboard demo`"));
+    expect(sentence).toMatch(/\b(?:from|needs|in) an? (?:clone|checkout)\b/i);
+  });
+
   it("install.mdx does not promise the databases are unreachable", () => {
     // A 127.0.0.1 bind is not a firewall.
     const text = read(pages[1]);
