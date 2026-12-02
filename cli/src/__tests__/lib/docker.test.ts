@@ -13,6 +13,7 @@ vi.mock("../../lib/exec.js", () => ({
   run: vi.fn(),
   runOrNull: vi.fn(),
   dockerExec: vi.fn(),
+  runFile: vi.fn(),
 }));
 
 vi.mock("../../lib/config.js", () => ({
@@ -34,6 +35,9 @@ vi.mock("../../lib/config.js", () => ({
   isStandalone: vi.fn(() => false),
 }));
 
+const { warnMock } = vi.hoisted(() => ({ warnMock: vi.fn() }));
+vi.mock("../../lib/output.js", () => ({ warn: warnMock, info: vi.fn() }));
+
 vi.mock("../../lib/assets.js", () => ({
   stageStandaloneCompose: vi.fn(),
 }));
@@ -42,6 +46,7 @@ import {
   run,
   runOrNull,
   dockerExec as execInContainer,
+  runFile,
 } from "../../lib/exec.js";
 import { getMode, readProjectConfig, isStandalone } from "../../lib/config.js";
 import { stageStandaloneCompose } from "../../lib/assets.js";
@@ -59,6 +64,7 @@ import {
 const mockRun = vi.mocked(run);
 const mockRunOrNull = vi.mocked(runOrNull);
 const mockDockerExec = vi.mocked(execInContainer);
+const mockRunFile = vi.mocked(runFile);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -67,6 +73,7 @@ beforeEach(() => {
   mockRun.mockReset();
   mockRunOrNull.mockReset();
   mockDockerExec.mockReset();
+  mockRunFile.mockReset();
 });
 
 describe("isDockerRunning", () => {
@@ -560,6 +567,124 @@ describe("old project-docker cleanup (#2599)", () => {
     ]);
     composeUp();
     expect(rm()).toEqual(["docker rm -f neoboard-postgres"]);
+  });
+
+  // A plain `start` recreates the databases on the new project's network; the
+  // app from before the upgrade stays on `docker_default` and loses them (#2613).
+  describe("reconnecting the old app (#2613)", () => {
+    // The connect goes through argv, never a shell string: the network name is
+    // read from `docker inspect`, so it is a value from outside.
+    const connects = () => mockRunFile.mock.calls;
+    const OLD_APP: [string, string] = ["neoboard-app", "docker"];
+    // `docker inspect <name>` answers with that container's networks as JSON.
+    const withNetworks = (
+      rows: [string, string][],
+      nets: Record<string, string[]>,
+    ) => {
+      ps(rows);
+      const answerPs = mockRunOrNull.getMockImplementation()!;
+      mockRunOrNull.mockImplementation((cmd, opts) => {
+        if (!cmd.startsWith("docker inspect ")) return answerPs(cmd, opts);
+        const found = nets[cmd.split(" ")[2]];
+        return found
+          ? JSON.stringify(Object.fromEntries(found.map((n) => [n, {}])))
+          : null;
+      });
+    };
+
+    it("connects the old app to the network of the new database, after up", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["custom_default"],
+        "neoboard-app": ["docker_default"],
+      });
+      const order: string[] = [];
+      mockRun.mockImplementation((c) => {
+        if (c.includes("up -d")) order.push("up");
+        return "";
+      });
+      mockRunFile.mockImplementation((f, a) => {
+        order.push([f, ...a].join(" "));
+        return "";
+      });
+      composeUp();
+      expect(order).toEqual([
+        "up",
+        "docker network connect custom_default neoboard-app",
+      ]);
+    });
+
+    it("passes a network name with shell metacharacters as one argument", () => {
+      const evil = "x; touch /tmp/pwned #";
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": [evil],
+        "neoboard-app": ["docker_default"],
+      });
+      composeUp();
+      expect(mockRunFile).toHaveBeenCalledWith("docker", [
+        "network",
+        "connect",
+        evil,
+        "neoboard-app",
+      ]);
+      expect(mockRun.mock.calls.some(([c]) => c.includes(evil))).toBe(false);
+    });
+
+    it.each([
+      ["--full replaces the app", [OLD_APP], () => composeUp({ full: true })],
+      ["there is no old app", [], () => composeUp()],
+      [
+        "the app belongs to another stack",
+        [["neoboard-app", "other"] as [string, string]],
+        () => composeUp(),
+      ],
+    ])("does not connect when %s", (_n, rows, call) => {
+      withNetworks(rows, { "neoboard-postgres": ["neoboard_default"] });
+      call();
+      expect(connects()).toEqual([]);
+    });
+
+    it("does not connect an app already on that network", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["neoboard_default"],
+        "neoboard-app": ["docker_default", "neoboard_default"],
+      });
+      composeUp();
+      expect(connects()).toEqual([]);
+    });
+
+    it("does not fail start when the connect fails, and says what to do", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["neoboard_default"],
+        "neoboard-app": ["docker_default"],
+      });
+      mockRunFile.mockImplementation(() => {
+        throw new Error("denied");
+      });
+      expect(() => composeUp()).not.toThrow();
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.stringContaining("neoboard start --full"),
+      );
+    });
+
+    it.each([
+      ["is not known", null],
+      ["is not JSON", "not json"],
+    ])("warns when the database's network %s", (_n, answer) => {
+      withNetworks([OLD_APP], {});
+      if (answer) {
+        const answerInspect = mockRunOrNull.getMockImplementation()!;
+        mockRunOrNull.mockImplementation((cmd, opts) =>
+          cmd.startsWith("docker inspect neoboard-postgres")
+            ? answer
+            : answerInspect(cmd, opts),
+        );
+      }
+      composeUp();
+      expect(connects()).toEqual([]);
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.stringContaining("neoboard start --full"),
+      );
+    });
   });
 
   it("fails loudly when the old containers cannot be removed", () => {
