@@ -24,7 +24,6 @@ const FONT_SIZE_CLASS: Record<SingleValueFontSize, string> = {
 export interface SingleValueChartProps {
   /** The main value to display; null is "no data" and renders a dash */
   value: string | number | null;
-  /** Title above the value */
   /** Prefix before value (e.g. "$") */
   prefix?: string;
   /** Suffix after value (e.g. "%") */

@@ -331,6 +331,7 @@ describe("singleValueSettingsSchema", () => {
   });
 
   it("tolerates a stale title (#2287)", () => {
+    expect(singleValueSettingsSchema.shape).not.toHaveProperty("title");
     const result = singleValueSettingsSchema.safeParse({ title: "Total" });
     expect(result.success).toBe(true);
   });

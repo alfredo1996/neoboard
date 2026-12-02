@@ -53,26 +53,45 @@ export const Dashboard: Story = {
   args: { value: 45231, prefix: "$" },
   render: () => (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <SingleValueChart
-        value={45231}
-        prefix="$"
-        format={(v) => v.toLocaleString("en-US")}
-        trend={{ direction: "up", label: "+12.5%" }}
-      />
-      <SingleValueChart
-        value={12847}
-        format={(v) => v.toLocaleString("en-US")}
-        trend={{ direction: "up", label: "+4.2%" }}
-      />
-      <SingleValueChart
-        value={24.5}
-        suffix="%"
-        trend={{ direction: "down", label: "-3.2%" }}
-      />
-      <SingleValueChart
-        value="3m 42s"
-        trend={{ direction: "neutral", label: "No change" }}
-      />
+      {[
+        {
+          label: "Revenue",
+          props: {
+            value: 45231,
+            prefix: "$",
+            format: (v: number) => v.toLocaleString("en-US"),
+            trend: { direction: "up" as const, label: "+12.5%" },
+          },
+        },
+        {
+          label: "Users",
+          props: {
+            value: 12847,
+            format: (v: number) => v.toLocaleString("en-US"),
+            trend: { direction: "up" as const, label: "+4.2%" },
+          },
+        },
+        {
+          label: "Conversion",
+          props: {
+            value: 24.5,
+            suffix: "%",
+            trend: { direction: "down" as const, label: "-3.2%" },
+          },
+        },
+        {
+          label: "Session length",
+          props: {
+            value: "3m 42s",
+            trend: { direction: "neutral" as const, label: "No change" },
+          },
+        },
+      ].map(({ label, props }) => (
+        <div key={label}>
+          <p className="text-sm font-medium text-muted-foreground">{label}</p>
+          <SingleValueChart {...props} />
+        </div>
+      ))}
     </div>
   ),
 };
