@@ -10,6 +10,34 @@ NeoBoard versioning resets at **1.0.0**.
 > 1.0.0 to 1.6.0 were never tagged or published: each was a release branch consolidated into `dev`, and the date
 > beside it, where there is one, is the date of that consolidation.
 
+## [1.9.2] — 2026-12-02 — One-line install, undo and dashboard locale
+
+A small release on 1.9.1: NeoBoard installs with one line and no clone, edit mode has undo and redo, and a dashboard sets how its numbers and dates read.
+
+### Added
+
+- **One-line install.** `curl -fsSL https://github.com/alfredo1996/neoboard/releases/latest/download/install.sh | sh` installs the `neoboard` command and starts NeoBoard at `http://localhost:3000`. It needs only Docker with Compose v2, on Linux or macOS (on Windows, inside WSL2): no clone and no Node.js. The script checks every download against the release's `SHA256SUMS`, never uses sudo, and never rewrites the secrets in an existing `.env`. Set `NEOBOARD_VERSION` to pick a release (#1314).
+- **Undo and redo in edit mode.** Every layout change can be stepped back and forward, with the toolbar's Undo and Redo buttons or `Cmd/Ctrl + Z` and `Cmd/Ctrl + Shift + Z`, up to 50 steps. Undo still works after Save (#2353).
+- **A dashboard sets its own locale.** In edit mode, **Dashboard settings** has a **Numbers and dates** choice: English (US), English (UK), Italiano, Deutsch, Français or Español. Every reader sees numbers, percents, compact figures and dates in that format, whatever their browser's language. A dashboard with no setting reads as English (US), as before (#2483).
+
+### Changed
+
+- **The full stack publishes PostgreSQL and Neo4j on `127.0.0.1` only.** `docker-compose.full.yml` no longer opens the two databases on every interface of the host (#1314).
+- **`neoboard doctor` asks for Docker Compose 2.3 or later**, the first version that reads a compose file's project name (#2599).
+
+### Removed
+
+- **The single value's in-card Title option.** The widget header is its one title. A title saved in that option is no longer shown: put the text in the widget's title (#2287).
+
+### Fixed
+
+- **`neoboard demo`, `setup --full` and `stop` leave other Docker stacks alone.** The CLI's stack is now its own Compose project, `neoboard`. Before, it took its folder's name, `docker`, so it could recreate or remove the containers of any other stack kept in a folder of that name (#2599).
+- **Migrations in Docker mode go to the stack the CLI started.** `neoboard demo`, `start`, `db migrate` and `db reset` use the configured PostgreSQL port, not the one `app/.env.local` recorded at setup (#2598).
+
+### Upgrading
+
+- The first `neoboard start`, `demo` or `stop` after upgrading removes the CLI's own `neoboard-*` containers from the old `docker` project and recreates them under `neoboard`. The data volumes keep their names, so the data is kept. Until that first run, `neoboard status` and `neoboard logs` do not show the old containers (#2599).
+
 ## [1.9.1] — 2026-11-26 — API keys and chart pictures
 
 A patch on 1.9.0: a new API key shows in the list as soon as it is created, and every chart page in the docs shows its chart.
