@@ -3,6 +3,7 @@ import { run, runOrNull, dockerExec as execInContainer } from "./exec.js";
 import { paths, readProjectConfig, getMode, isStandalone } from "./config.js";
 import { stageStandaloneCompose } from "./assets.js";
 import { ensureDockerEnvFile } from "./docker-env.js";
+import { warn } from "./output.js";
 import { join } from "node:path";
 
 export function isDockerRunning(): boolean {
@@ -135,6 +136,38 @@ function prepareThenRemove(
   removeContainers(stale);
 }
 
+const LOST_APP =
+  "The neoboard-app container from before the upgrade cannot reach the databases: run neoboard start --full to replace it.";
+
+function containerNetworks(name: string): string[] | null {
+  const out = runOrNull(
+    `docker inspect ${name} --format "{{json .NetworkSettings.Networks}}"`,
+  );
+  try {
+    return out ? Object.keys(JSON.parse(out)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The compose files name no network, so it follows the project: the old app
+ * kept on `docker_default` while the recreated databases joined the new one,
+ * and its `postgres`/`neo4j` names stopped resolving (#2613). Best-effort:
+ * a failure warns and never fails `start`.
+ */
+function reconnectOldApp(): void {
+  if (!oldContainers(["neoboard-app"]).length) return;
+  const network = containerNetworks("neoboard-postgres")?.[0];
+  if (!network) return warn(LOST_APP);
+  if (containerNetworks("neoboard-app")?.includes(network)) return;
+  try {
+    run(`docker network connect ${network} neoboard-app`);
+  } catch {
+    warn(LOST_APP);
+  }
+}
+
 /**
  * Compose 5.7+ keeps a volume labelled for another project in `down -v`, and
  * the data volumes of an install made before the rename are labelled `docker`.
@@ -157,7 +190,8 @@ export function composeUp(opts?: {
   const overlay = exposeHostFlag(opts?.exposeHost);
   const env = composeEnv();
   // Without --full only the databases are recreated: a running app from `demo`
-  // stays until the next `down` removes it.
+  // stays until the next `down` removes it, and is reconnected to the new
+  // network after the `up` (#2613).
   const stale = oldContainers(opts?.full ? OLD_CONTAINERS : OLD_DB_CONTAINERS);
   // No source tree to build from: a pinned image that cannot be pulled must
   // fail, not fall back to building from the install directory (#1314).
@@ -185,6 +219,7 @@ export function composeUp(opts?: {
     cwd: paths.root,
     env,
   });
+  reconnectOldApp();
 }
 
 export function composeDown(opts?: { volumes?: boolean }): void {
