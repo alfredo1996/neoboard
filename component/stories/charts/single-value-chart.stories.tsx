@@ -13,7 +13,6 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   args: {
-    title: "Total Users",
     value: 12847,
     format: (v: number) => v.toLocaleString("en-US"),
   },
@@ -21,7 +20,6 @@ export const Default: Story = {
 
 export const WithTrend: Story = {
   args: {
-    title: "Revenue",
     value: 45231,
     prefix: "$",
     format: (v: number) => v.toLocaleString("en-US"),
@@ -31,7 +29,6 @@ export const WithTrend: Story = {
 
 export const DownwardTrend: Story = {
   args: {
-    title: "Bounce Rate",
     value: 24.5,
     suffix: "%",
     trend: { direction: "down", label: "-3.2% from last week" },
@@ -40,7 +37,6 @@ export const DownwardTrend: Story = {
 
 export const Loading: Story = {
   args: {
-    title: "Loading Metric",
     value: 0,
     loading: true,
   },
@@ -48,40 +44,54 @@ export const Loading: Story = {
 
 export const ErrorState: Story = {
   args: {
-    title: "Failed Metric",
     value: 0,
     error: new Error("Failed to fetch data"),
   },
 };
 
 export const Dashboard: Story = {
-  args: { title: "Revenue", value: 45231, prefix: "$" },
+  args: { value: 45231, prefix: "$" },
   render: () => (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <SingleValueChart
-        title="Revenue"
-        value={45231}
-        prefix="$"
-        format={(v) => v.toLocaleString("en-US")}
-        trend={{ direction: "up", label: "+12.5%" }}
-      />
-      <SingleValueChart
-        title="Users"
-        value={12847}
-        format={(v) => v.toLocaleString("en-US")}
-        trend={{ direction: "up", label: "+4.2%" }}
-      />
-      <SingleValueChart
-        title="Bounce Rate"
-        value={24.5}
-        suffix="%"
-        trend={{ direction: "down", label: "-3.2%" }}
-      />
-      <SingleValueChart
-        title="Avg. Session"
-        value="3m 42s"
-        trend={{ direction: "neutral", label: "No change" }}
-      />
+      {[
+        {
+          label: "Revenue",
+          props: {
+            value: 45231,
+            prefix: "$",
+            format: (v: number) => v.toLocaleString("en-US"),
+            trend: { direction: "up" as const, label: "+12.5%" },
+          },
+        },
+        {
+          label: "Users",
+          props: {
+            value: 12847,
+            format: (v: number) => v.toLocaleString("en-US"),
+            trend: { direction: "up" as const, label: "+4.2%" },
+          },
+        },
+        {
+          label: "Bounce Rate",
+          props: {
+            value: 24.5,
+            suffix: "%",
+            trend: { direction: "down" as const, label: "-3.2%" },
+          },
+        },
+        {
+          label: "Avg. Session",
+          props: {
+            value: "3m 42s",
+            trend: { direction: "neutral" as const, label: "No change" },
+          },
+        },
+      ].map(({ label, props }) => (
+        <div key={label}>
+          <p className="text-sm font-medium text-muted-foreground">{label}</p>
+          <SingleValueChart {...props} />
+        </div>
+      ))}
     </div>
   ),
 };

@@ -2,7 +2,7 @@
  * Single-value chart plugin.
  *
  * Displays a single scalar value (number or string) with optional prefix,
- * suffix, title, and number formatting. Supports rule-based styling
+ * suffix, and number formatting. Supports rule-based styling
  * (color / backgroundColor) but no click action.
  */
 
@@ -108,7 +108,6 @@ function SingleValuePluginComponent({
           ? val
           : String(val)
       }
-      title={settings.title}
       prefix={settings.prefix}
       suffix={settings.suffix}
       fontSize={settings.fontSize}

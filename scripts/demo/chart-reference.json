@@ -1371,7 +1371,7 @@
             "settings": {
               "title": "",
               "chartOptions": {
-                "content": "## Single-value / KPI — every option exhaustively demonstrated\n\nEach tile shows the same dataset with **one setting changed**. The tile title tells you what is different from default.\n\nDemonstrates: title, prefix, suffix, decimalPlaces, fontSize (sm/md/lg/xl), numberFormat (plain/comma/compact/percent), trendEnabled.\n\n*Refresh the page to reset all parameters.*"
+                "content": "## Single-value / KPI — every option exhaustively demonstrated\n\nEach tile shows the same dataset with **one setting changed**. The tile title tells you what is different from default.\n\nDemonstrates: prefix, suffix, decimalPlaces, fontSize (sm/md/lg/xl), numberFormat (plain/comma/compact/percent), trendEnabled.\n\n*Refresh the page to reset all parameters.*"
               }
             }
           },
@@ -1504,9 +1504,8 @@
             "connectionId": "conn_postgres_read",
             "query": "SELECT SUM(total)::float AS value FROM neoboard_demo_public.orders",
             "settings": {
-              "title": "title set + prefix + compact",
+              "title": "prefix + compact + decimalPlaces = 1",
               "chartOptions": {
-                "title": "Lifetime revenue",
                 "prefix": "$",
                 "numberFormat": "compact",
                 "decimalPlaces": 1

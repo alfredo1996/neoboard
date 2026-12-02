@@ -31,6 +31,7 @@ vi.mock("next/dynamic", () => ({
         data-trend-label={
           (props.trend as { label?: string } | undefined)?.label ?? ""
         }
+        data-title={props.title === undefined ? undefined : String(props.title)}
         data-value={String(props.value ?? "")}
         data-value-type={props.value === null ? "null" : typeof props.value}
         data-decimal-places={String(props.decimalPlaces ?? "")}
@@ -87,6 +88,18 @@ describe("gauge thresholdZones forwarding (#1397)", () => {
     expect(
       screen.getByTestId("chart").getAttribute("data-threshold-zones"),
     ).toBe("");
+  });
+});
+
+describe("single-value title (#2287)", () => {
+  it("does not hand a stale chartOptions title to the chart", () => {
+    render(
+      <SingleValueComponent
+        data={transformToValueData([{ value: 7 }])}
+        settings={{ title: "Lifetime revenue" }}
+      />,
+    );
+    expect(screen.getByTestId("chart").getAttribute("data-title")).toBeNull();
   });
 });
 
