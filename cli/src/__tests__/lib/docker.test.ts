@@ -13,6 +13,7 @@ vi.mock("../../lib/exec.js", () => ({
   run: vi.fn(),
   runOrNull: vi.fn(),
   dockerExec: vi.fn(),
+  runFile: vi.fn(),
 }));
 
 vi.mock("../../lib/config.js", () => ({
@@ -45,6 +46,7 @@ import {
   run,
   runOrNull,
   dockerExec as execInContainer,
+  runFile,
 } from "../../lib/exec.js";
 import { getMode, readProjectConfig, isStandalone } from "../../lib/config.js";
 import { stageStandaloneCompose } from "../../lib/assets.js";
@@ -62,6 +64,7 @@ import {
 const mockRun = vi.mocked(run);
 const mockRunOrNull = vi.mocked(runOrNull);
 const mockDockerExec = vi.mocked(execInContainer);
+const mockRunFile = vi.mocked(runFile);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -70,6 +73,7 @@ beforeEach(() => {
   mockRun.mockReset();
   mockRunOrNull.mockReset();
   mockDockerExec.mockReset();
+  mockRunFile.mockReset();
 });
 
 describe("isDockerRunning", () => {
@@ -568,10 +572,9 @@ describe("old project-docker cleanup (#2599)", () => {
   // A plain `start` recreates the databases on the new project's network; the
   // app from before the upgrade stays on `docker_default` and loses them (#2613).
   describe("reconnecting the old app (#2613)", () => {
-    const connects = () =>
-      mockRun.mock.calls
-        .map(([c]) => c)
-        .filter((c) => c.startsWith("docker network connect"));
+    // The connect goes through argv, never a shell string: the network name is
+    // read from `docker inspect`, so it is a value from outside.
+    const connects = () => mockRunFile.mock.calls;
     const OLD_APP: [string, string] = ["neoboard-app", "docker"];
     // `docker inspect <name>` answers with that container's networks as JSON.
     const withNetworks = (
@@ -597,7 +600,10 @@ describe("old project-docker cleanup (#2599)", () => {
       const order: string[] = [];
       mockRun.mockImplementation((c) => {
         if (c.includes("up -d")) order.push("up");
-        else if (c.startsWith("docker network connect")) order.push(c);
+        return "";
+      });
+      mockRunFile.mockImplementation((f, a) => {
+        order.push([f, ...a].join(" "));
         return "";
       });
       composeUp();
@@ -605,6 +611,22 @@ describe("old project-docker cleanup (#2599)", () => {
         "up",
         "docker network connect custom_default neoboard-app",
       ]);
+    });
+
+    it("passes a network name with shell metacharacters as one argument", () => {
+      const evil = "x; touch /tmp/pwned #";
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": [evil],
+        "neoboard-app": ["docker_default"],
+      });
+      composeUp();
+      expect(mockRunFile).toHaveBeenCalledWith("docker", [
+        "network",
+        "connect",
+        evil,
+        "neoboard-app",
+      ]);
+      expect(mockRun.mock.calls.some(([c]) => c.includes(evil))).toBe(false);
     });
 
     it.each([
@@ -635,9 +657,8 @@ describe("old project-docker cleanup (#2599)", () => {
         "neoboard-postgres": ["neoboard_default"],
         "neoboard-app": ["docker_default"],
       });
-      mockRun.mockImplementation((c) => {
-        if (c.startsWith("docker network connect")) throw new Error("denied");
-        return "";
+      mockRunFile.mockImplementation(() => {
+        throw new Error("denied");
       });
       expect(() => composeUp()).not.toThrow();
       expect(warnMock).toHaveBeenCalledWith(
@@ -645,8 +666,19 @@ describe("old project-docker cleanup (#2599)", () => {
       );
     });
 
-    it("warns when the database's network cannot be read", () => {
+    it.each([
+      ["is not known", null],
+      ["is not JSON", "not json"],
+    ])("warns when the database's network %s", (_n, answer) => {
       withNetworks([OLD_APP], {});
+      if (answer) {
+        const answerInspect = mockRunOrNull.getMockImplementation()!;
+        mockRunOrNull.mockImplementation((cmd, opts) =>
+          cmd.startsWith("docker inspect neoboard-postgres")
+            ? answer
+            : answerInspect(cmd, opts),
+        );
+      }
       composeUp();
       expect(connects()).toEqual([]);
       expect(warnMock).toHaveBeenCalledWith(

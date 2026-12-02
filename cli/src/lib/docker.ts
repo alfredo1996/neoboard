@@ -1,5 +1,10 @@
 import { createConnection } from "node:net";
-import { run, runOrNull, dockerExec as execInContainer } from "./exec.js";
+import {
+  run,
+  runOrNull,
+  runFile,
+  dockerExec as execInContainer,
+} from "./exec.js";
 import { paths, readProjectConfig, getMode, isStandalone } from "./config.js";
 import { stageStandaloneCompose } from "./assets.js";
 import { ensureDockerEnvFile } from "./docker-env.js";
@@ -162,7 +167,8 @@ function reconnectOldApp(): void {
   if (!network) return warn(LOST_APP);
   if (containerNetworks("neoboard-app")?.includes(network)) return;
   try {
-    run(`docker network connect ${network} neoboard-app`);
+    // argv, not a shell string: the name comes from `docker inspect`.
+    runFile("docker", ["network", "connect", network, "neoboard-app"]);
   } catch {
     warn(LOST_APP);
   }
