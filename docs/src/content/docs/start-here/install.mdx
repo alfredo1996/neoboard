@@ -42,7 +42,7 @@ What it guarantees:
 
 Setup records where the install is in `~/.config/neoboard/install-dir` (or under `XDG_CONFIG_HOME`), so `neoboard stop`, `logs` and `status` work from any directory, and the ready banner prints the path. If that directory is later deleted, the command stops and says so; set `NEOBOARD_DIR`, or delete the file, to start over.
 
-On a machine with no prebuilt binary (another CPU architecture) and Node.js 20+, the script falls back to installing the CLI from npm. That works only once the package has been published; until then it stops with a message.
+On a machine with no prebuilt binary (another CPU architecture, or a musl Linux such as Alpine) and Node.js 20+, the script falls back to installing the CLI from npm. That works only once the package has been published; until then it stops with a message.
 
 ## Option 2: Bundled setup script
 
