@@ -2304,10 +2304,13 @@ describe("the install wording promises what the installer does (#2609)", () => {
 
   it("README says `neoboard demo` needs a clone (#2616)", () => {
     // demo runs `db seed`, which assertCheckout() refuses on a standalone install.
-    const sentence = read("README.md")
+    const sentences = read("README.md")
       .split(/(?<=\.)\s/)
-      .find((s) => s.includes("`neoboard demo`"));
-    expect(sentence).toMatch(/\b(?:from|needs|in) an? (?:clone|checkout)\b/i);
+      .filter((s) => s.includes("`neoboard demo`"));
+    expect(sentences.length).toBeGreaterThan(0);
+    for (const s of sentences) {
+      expect(s).toMatch(/\b(?:from|needs|in) an? (?:clone|checkout)\b/i);
+    }
   });
 
   it("install.mdx does not promise the databases are unreachable", () => {
