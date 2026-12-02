@@ -2305,7 +2305,7 @@ describe("the install wording promises what the installer does (#2609)", () => {
   it("README says `neoboard demo` needs a clone (#2616)", () => {
     // demo runs `db seed`, which assertCheckout() refuses on a standalone install.
     const sentences = read("README.md")
-      .split(/(?<=\.)\s/)
+      .split(/(?<=[.!?])\s/)
       .filter((s) => s.includes("`neoboard demo`"));
     expect(sentences.length).toBeGreaterThan(0);
     for (const s of sentences) {
