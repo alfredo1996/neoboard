@@ -141,19 +141,24 @@ describe("runDbMigrate", () => {
     expect(mockRun).not.toHaveBeenCalled();
   });
 
-  it("runs migrations locally with DATABASE_URL from .env.local", async () => {
-    // A URL the config cannot produce, so only reading .env.local passes.
-    mockReadFileSync.mockReturnValue(
-      "DATABASE_URL=postgresql://x:y@db.example:6543/z\n",
-    );
-    await runDbMigrate({});
-    expect(mockRun).toHaveBeenCalledWith("node scripts/db-migrate.mjs", {
-      cwd: "/project",
-      env: expect.objectContaining({
-        DATABASE_URL: "postgresql://x:y@db.example:6543/z",
-      }),
-    });
-  });
+  // A URL the config cannot produce, so only reading .env.local passes.
+  it.each([
+    ["bare", "DATABASE_URL=postgresql://x:y@db.example:6543/z\n"],
+    ["double-quoted", 'DATABASE_URL="postgresql://x:y@db.example:6543/z"\n'],
+    ["single-quoted", "DATABASE_URL='postgresql://x:y@db.example:6543/z'\n"],
+  ])(
+    "runs migrations locally with the %s DATABASE_URL from .env.local",
+    async (_form, envLocal) => {
+      mockReadFileSync.mockReturnValue(envLocal);
+      await runDbMigrate({});
+      expect(mockRun).toHaveBeenCalledWith("node scripts/db-migrate.mjs", {
+        cwd: "/project",
+        env: expect.objectContaining({
+          DATABASE_URL: "postgresql://x:y@db.example:6543/z",
+        }),
+      });
+    },
+  );
 
   it("falls back to config-derived DATABASE_URL when .env.local missing", async () => {
     mockExistsSync.mockReturnValue(false);
@@ -230,32 +235,6 @@ describe("runDbMigrate", () => {
     expect(info).toHaveBeenCalledWith(
       expect.stringContaining("neoboard db dump"),
     );
-  });
-
-  it("strips double quotes from DATABASE_URL in .env.local", async () => {
-    mockReadFileSync.mockReturnValue(
-      'DATABASE_URL="postgresql://neoboard:neoboard@localhost:5432/neoboard"\n',
-    );
-    await runDbMigrate({});
-    expect(mockRun).toHaveBeenCalledWith("node scripts/db-migrate.mjs", {
-      cwd: "/project",
-      env: expect.objectContaining({
-        DATABASE_URL: "postgresql://neoboard:neoboard@localhost:5432/neoboard",
-      }),
-    });
-  });
-
-  it("strips single quotes from DATABASE_URL in .env.local", async () => {
-    mockReadFileSync.mockReturnValue(
-      "DATABASE_URL='postgresql://neoboard:neoboard@localhost:5432/neoboard'\n",
-    );
-    await runDbMigrate({});
-    expect(mockRun).toHaveBeenCalledWith("node scripts/db-migrate.mjs", {
-      cwd: "/project",
-      env: expect.objectContaining({
-        DATABASE_URL: "postgresql://neoboard:neoboard@localhost:5432/neoboard",
-      }),
-    });
   });
 
   it("URI-encodes special characters in config fallback credentials", async () => {
