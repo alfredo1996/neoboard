@@ -16,13 +16,13 @@ A small release on 1.9.1: NeoBoard installs with one line and no clone, edit mod
 
 ### Added
 
-- **One-line install.** `curl -fsSL https://github.com/alfredo1996/neoboard/releases/latest/download/install.sh | sh` installs the `neoboard` command and starts NeoBoard at `http://localhost:3000`. It needs only Docker with Compose v2, on Linux or macOS (on Windows, inside WSL2): no clone and no Node.js. The script checks every download against the release's `SHA256SUMS`, never uses sudo, and never rewrites the secrets in an existing `.env`. Set `NEOBOARD_VERSION` to pick a release (#1314).
+- **One-line install.** `curl -fsSL https://github.com/alfredo1996/neoboard/releases/latest/download/install.sh | sh` installs the `neoboard` command and starts NeoBoard at `http://localhost:3000`. It needs only Docker with Compose 2.3 or later, on x64 or arm64 Linux (glibc) or macOS (on Windows, inside WSL2): no clone and no Node.js. The script checks the downloaded binary against the release's `SHA256SUMS`, never uses sudo, and never rewrites the secrets in an existing `.env`. Set `NEOBOARD_VERSION` on the `sh` side of the pipe to pick a release, 1.9.2 or later (#1314).
 - **Undo and redo in edit mode.** Every layout change can be stepped back and forward, with the toolbar's Undo and Redo buttons or `Cmd/Ctrl + Z` and `Cmd/Ctrl + Shift + Z`, up to 50 steps. Undo still works after Save (#2353).
-- **A dashboard sets its own locale.** In edit mode, **Dashboard settings** has a **Numbers and dates** choice: English (US), English (UK), Italiano, Deutsch, Français or Español. Every reader sees numbers, percents, compact figures and dates in that format, whatever their browser's language. A dashboard with no setting reads as English (US), as before (#2483).
+- **A dashboard sets its own locale.** In edit mode, **Dashboard settings** has a **Numbers and dates** choice: English (US), English (UK), Italiano, Deutsch, Français or Español. Every reader sees numbers, percents, compact figures and the month names on time axes in that format, whatever their browser's language. A dashboard with no setting reads as English (US), as before (#2483).
 
 ### Changed
 
-- **The full stack publishes PostgreSQL and Neo4j on `127.0.0.1` only.** `docker-compose.full.yml` no longer opens the two databases on every interface of the host (#1314).
+- **The CLI's full stack publishes PostgreSQL and Neo4j on `127.0.0.1` only.** `docker-compose.full.yml` no longer binds the two databases to every interface of the host (#1314).
 - **`neoboard doctor` asks for Docker Compose 2.3 or later**, the first version that reads a compose file's project name (#2599).
 
 ### Removed
@@ -36,7 +36,9 @@ A small release on 1.9.1: NeoBoard installs with one line and no clone, edit mod
 
 ### Upgrading
 
-- The first `neoboard start`, `demo` or `stop` after upgrading removes the CLI's own `neoboard-*` containers from the old `docker` project and recreates them under `neoboard`. The data volumes keep their names, so the data is kept. Until that first run, `neoboard status` and `neoboard logs` do not show the old containers (#2599).
+- The first `neoboard start`, `setup` or `demo` after upgrading removes the CLI's database containers from the old `docker` project and recreates them under `neoboard`; `neoboard stop` only removes them. A running `neoboard-app` is replaced by `start --full`, `setup --full` or `demo`, or removed by `stop`. The data volumes keep their names, so the data is kept. Until that first run, `neoboard status` and `neoboard logs` do not show the old containers (#2599).
+- `COMPOSE_PROJECT_NAME` or `-p` no longer gives a second copy its own data: the volumes are named `docker_neoboard_pgdata` and `docker_neoboard_neo4jdata` in every project (#2599).
+- In Docker mode, a hand-edited `DATABASE_URL` in `app/.env.local` is no longer used for migrations. To point them elsewhere, `export DATABASE_URL` before the command (#2598).
 
 ## [1.9.1] — 2026-11-26 — API keys and chart pictures
 
