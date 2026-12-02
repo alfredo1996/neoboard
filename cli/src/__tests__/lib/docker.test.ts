@@ -62,6 +62,11 @@ const mockDockerExec = vi.mocked(execInContainer);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks keeps an implementation a test installed; with shuffled
+  // tests that answer would reach the next test (#2607).
+  mockRun.mockReset();
+  mockRunOrNull.mockReset();
+  mockDockerExec.mockReset();
 });
 
 describe("isDockerRunning", () => {
@@ -508,10 +513,6 @@ describe("isAppReady", () => {
 // other stack in a folder of that name shared it. Its containers are removed
 // once, by name AND project, before `up` and `down` (#2599).
 describe("old project-docker cleanup (#2599)", () => {
-  beforeEach(() => {
-    mockRun.mockReset();
-    mockRunOrNull.mockReset();
-  });
   const OLD_FILTER = "label=com.docker.compose.project=docker";
   // The mock applies the label filter itself, so a name-only implementation
   // (no filter in the command) sees other stacks' rows and removes them.
