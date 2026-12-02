@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("node:fs", () => ({
   readFileSync: vi.fn(
@@ -16,6 +16,7 @@ vi.mock("../../../lib/config.js", () => ({
   assertCheckout: vi.fn(),
   paths: { envFile: "/project/app/.env.local" },
   readProjectConfig: vi.fn(() => ({
+    ports: { postgres: 5433 },
     postgres: { user: "neoboard", password: "neoboard", database: "neoboard" },
   })),
   getMode: vi.fn(() => "docker"),
@@ -70,11 +71,16 @@ beforeEach(() => {
   mockReadFileSync.mockReturnValue(
     "DATABASE_URL=postgresql://neoboard:neoboard@localhost:5432/neoboard\n",
   );
+  vi.stubEnv("DATABASE_URL", "");
+  delete process.env.DATABASE_URL;
   process.exitCode = undefined;
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("runDbReset", () => {
-  it("refuses on non-localhost DATABASE_URL", async () => {
+  it("in local mode refuses on a non-localhost .env.local DATABASE_URL", async () => {
+    mockGetMode.mockReturnValue("local");
     mockReadFileSync.mockReturnValue(
       "DATABASE_URL=postgresql://neoboard:neoboard@prod-db.example.com:5432/neoboard\n",
     );
@@ -83,6 +89,24 @@ describe("runDbReset", () => {
       expect.stringContaining("prod-db.example.com"),
     );
     expect(mockDockerExec).not.toHaveBeenCalled();
+  });
+
+  it("in Docker mode refuses when the shell DATABASE_URL is remote", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://u:p@prod-db.example.com:5432/x");
+    await runDbReset();
+    expect(logError).toHaveBeenCalledWith(
+      expect.stringContaining("prod-db.example.com"),
+    );
+    expect(mockDockerExec).not.toHaveBeenCalled();
+  });
+
+  it("in Docker mode ignores a remote leftover .env.local", async () => {
+    mockReadFileSync.mockReturnValue(
+      "DATABASE_URL=postgresql://neoboard:neoboard@prod-db.example.com:5432/neoboard\n",
+    );
+    await runDbReset({ force: true });
+    expect(logError).not.toHaveBeenCalled();
+    expect(mockDockerExec).toHaveBeenCalled();
   });
 
   it("prompts for confirmation", async () => {

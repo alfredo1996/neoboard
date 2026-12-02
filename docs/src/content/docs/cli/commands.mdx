@@ -346,7 +346,7 @@ neoboard logs neo4j -n 100
 
 ## db migrate
 
-Run Drizzle database migrations. `--status` and `--dry-run` only read the migration journal shipped with NeoBoard; they do not contact the database.
+Run Drizzle database migrations. In Docker mode they go to the configured Postgres port (`neoboard.config.json`, or `.neoboard.local` if it sets one; or a `DATABASE_URL` in your shell); in local mode, to the `DATABASE_URL` in `app/.env.local`, or to the configured port when that file has none. `--status` and `--dry-run` only read the migration journal shipped with NeoBoard; they do not contact the database.
 
 ```bash
 neoboard db migrate [--status] [--to <version>] [--dry-run]
