@@ -72,7 +72,7 @@ export const Dashboard: Story = {
           },
         },
         {
-          label: "Conversion",
+          label: "Bounce Rate",
           props: {
             value: 24.5,
             suffix: "%",
@@ -80,7 +80,7 @@ export const Dashboard: Story = {
           },
         },
         {
-          label: "Session length",
+          label: "Avg. Session",
           props: {
             value: "3m 42s",
             trend: { direction: "neutral" as const, label: "No change" },
