@@ -25,7 +25,6 @@ export interface SingleValueChartProps {
   /** The main value to display; null is "no data" and renders a dash */
   value: string | number | null;
   /** Title above the value */
-  title?: string;
   /** Prefix before value (e.g. "$") */
   prefix?: string;
   /** Suffix after value (e.g. "%") */
@@ -58,7 +57,6 @@ export interface SingleValueChartProps {
  */
 function SingleValueChart({
   value,
-  title,
   prefix,
   suffix,
   trend,
@@ -172,16 +170,6 @@ function SingleValueChart({
         bgColor ? { backgroundColor: bgColor, color: autoContrast } : undefined
       }
     >
-      {title && (
-        <div
-          className="text-widget-title"
-          style={
-            autoContrast ? { color: autoContrast, opacity: 0.7 } : undefined
-          }
-        >
-          {title}
-        </div>
-      )}
       <div>
         {loading ? (
           <div className="h-9 w-24 animate-pulse rounded bg-muted" />
