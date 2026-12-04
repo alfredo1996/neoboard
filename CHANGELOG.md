@@ -10,7 +10,7 @@ NeoBoard versioning resets at **1.0.0**.
 > 1.0.0 to 1.6.0 were never tagged or published: each was a release branch consolidated into `dev`, and the date
 > beside it, where there is one, is the date of that consolidation.
 
-## [1.9.2] — 2026-12-02 — One-line install, undo and dashboard locale
+## [1.9.2] — 2026-12-04 — One-line install, undo and dashboard locale
 
 A small release on 1.9.1: NeoBoard installs with one line and no clone, edit mode has undo and redo, and a dashboard sets how its numbers and dates read.
 
