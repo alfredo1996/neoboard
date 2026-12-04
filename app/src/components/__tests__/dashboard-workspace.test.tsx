@@ -1849,15 +1849,16 @@ describe("DashboardWorkspace", () => {
       );
     });
 
-    it("the first switch after a refetch that reloads the layout scrolls to the top", () => {
+    it("a refetch that reloads the layout keeps the scroll, and the next switch scrolls to the top", () => {
       const { rerender } = render(
         <DashboardWorkspace id="d1" editMode={true} />,
       );
+      scrollSpy.mockClear();
       const bumped = makeDashboard();
       bumped.version = 2;
       dashboard = bumped;
       rerender(<DashboardWorkspace id="d1" editMode={true} />);
-      scrollSpy.mockClear();
+      expect(scrollSpy).not.toHaveBeenCalled();
       fireEvent.click(screen.getAllByTestId("page-tab")[1]);
       expect(scrollSpy).toHaveBeenCalledTimes(1);
       expect(scrollSpy.mock.contexts[0]).toBe(
