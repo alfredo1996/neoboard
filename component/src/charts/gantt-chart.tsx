@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { CustomChart } from "echarts/charts";
 import {
@@ -125,6 +126,7 @@ function GanttChart({
   // The empty-state colour comes from the theme, so this memo has to
   // rebuild on a toggle — a DOM read inside it froze at mount (#1286).
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   // The name column is measured on a canvas, in the face as it is then: a
   // measure taken before the face loads is of the fallback and stays wrong.
   // A dependency, not a few px of slack: the error scales with the name.
@@ -324,8 +326,8 @@ function GanttChart({
           const name = taskNames[v[0]];
           // en-US, like every number in the library: a shared dashboard
           // should read the same for everyone looking at it (#1616).
-          const start = formatDate(Number(v[1]));
-          const end = formatDate(Number(v[2]));
+          const start = formatDate(Number(v[1]), locale);
+          const end = formatDate(Number(v[2]), locale);
           const duration = formatDuration(v[3]);
           const category = v[4]
             ? `<br/>Category: ${echarts.format.encodeHTML(String(v[4]))}`
@@ -477,6 +479,7 @@ function GanttChart({
     compact,
     width,
     colorPalette,
+    locale,
     fontReady,
   ]);
 

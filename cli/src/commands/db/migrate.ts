@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parse as parseEnv } from "dotenv";
 import { run, ExecError } from "../../lib/exec.js";
-import { paths, readProjectConfig } from "../../lib/config.js";
+import { paths, readProjectConfig, getMode } from "../../lib/config.js";
+import { dockerDatabaseUrl } from "../../lib/docker-env.js";
 import {
   info,
   success,
@@ -12,10 +13,12 @@ import {
 
 /**
  * Resolve the DATABASE_URL for migrations.
- * Priority: 1) .env.local  2) built from neoboard.config.json
- * This works regardless of where the DB runs (Docker, local, remote).
+ * Docker mode: the process env, else the configured port. `.env.local` is not
+ * read: it keeps the port setup wrote, and goes stale when the port moves
+ * (#2598). Local mode: 1) .env.local  2) built from neoboard.config.json.
  */
 function resolveDatabaseUrl(): string {
+  if (getMode() === "docker") return dockerDatabaseUrl(readProjectConfig());
   // Check .env.local first — user may have a custom DB host. dotenv.parse
   // handles quoted values, so no manual quote-stripping is needed.
   if (existsSync(paths.envFile)) {
@@ -108,8 +111,7 @@ export async function runDbMigrate(opts: {
   const spinner = createSpinner("Running migrations...");
   spinner.start();
 
-  // Resolve DATABASE_URL: use .env.local if set, otherwise build from config.
-  // This works regardless of where the DB runs (Docker, local, remote).
+  // Which URL, and why per mode: see the `resolveDatabaseUrl` docblock.
   const dbUrl = resolveDatabaseUrl();
   // The app's own migrator, the one the server runs at boot: same advisory
   // lock, and it prints the database's error, where the drizzle-kit binary

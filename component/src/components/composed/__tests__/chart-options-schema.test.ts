@@ -34,7 +34,7 @@ describe("getChartOptions", () => {
 
   it("returns options for single-value chart", () => {
     const keys = getChartOptions("single-value").map((o) => o.key);
-    expect(keys).toContain("title");
+    expect(keys).not.toContain("title");
     expect(keys).toContain("prefix");
     expect(keys).toContain("suffix");
   });

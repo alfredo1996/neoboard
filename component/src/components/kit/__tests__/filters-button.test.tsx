@@ -43,6 +43,23 @@ describe("FiltersButton", () => {
     expect(screen.getByLabelText("2 set")).toHaveTextContent("2");
   });
 
+  it("compact keeps the word and the count in the button's name (#2353)", () => {
+    render(
+      <FiltersButton
+        items={[item(1, "a"), item(2)]}
+        onClear={() => {}}
+        onClearAll={() => {}}
+        compact
+      />,
+    );
+    // The word is only visually hidden: a compact button that dropped it
+    // would be named "1 set".
+    expect(
+      screen.getByRole("button", { name: /^Filters/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("1 set")).toHaveTextContent("1");
+  });
+
   it("shows no count when none is set", () => {
     render(
       <FiltersButton

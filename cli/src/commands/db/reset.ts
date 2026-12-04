@@ -8,6 +8,7 @@ import {
   createSpinner,
 } from "../../lib/output.js";
 import { confirm } from "../../lib/prompt.js";
+import { dockerDatabaseUrl } from "../../lib/docker-env.js";
 import { runDbMigrate } from "./migrate.js";
 import { runDbSeed } from "./seed.js";
 
@@ -19,6 +20,15 @@ function assertPgIdentifier(value: string, label: string): void {
 }
 
 function getDatabaseHost(): string {
+  // Docker mode: the host of the URL the migrate and seed write to, which is
+  // not app/.env.local (#2598).
+  if (getMode() === "docker") {
+    try {
+      return new URL(dockerDatabaseUrl(readProjectConfig())).hostname;
+    } catch {
+      return "invalid-database-url";
+    }
+  }
   try {
     const content = readFileSync(paths.envFile, "utf-8");
     const match = content.match(/DATABASE_URL=.*@([^:/]+)/);

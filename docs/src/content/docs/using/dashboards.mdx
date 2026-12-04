@@ -25,7 +25,18 @@ Each dashboard contains:
 - **Name** and optional **description**
 - One or more **pages**, each with its own set of widgets
 - A **grid layout** (12-column responsive grid)
-- **Settings** like auto-refresh interval
+- **Settings** like auto-refresh interval and the language of numbers and dates
+
+## Dashboard settings
+
+In edit mode, the **Dashboard settings** button (the gear beside **Sharing**) opens a sheet with one setting, **Numbers and dates**. It sets how every number, percent, compact figure and date on the dashboard is written: `12,345.6` in English (US), `12.345,6` in Italiano. The choices are English (US), English (UK), Italiano, Deutsch, Français and Español. The sheet shows a **Reads as** line so you can see the result, and the cards behind it change as you pick.
+
+- The setting belongs to the dashboard, so **Save** keeps it, **Cancel** puts it back, and **Undo** steps over it like any other change.
+- **The format applies to every reader.** A viewer whose browser is set to German still sees the dashboard in the language you chose; their own locale is never used. Pick the one your readers expect.
+- It covers the charts, the single value, the data grid, tooltips, the graph inspector, and the month names on the line and gantt time axes. Times on a time axis stay on the 24-hour clock in every language.
+- Compact figures follow the language's own rules, so a million is `1.2M` in English and `1,2 Mln` in Italian.
+- A dashboard with no setting reads as English (US), as before. Export and import keep it.
+- Interface text, time zones and currency are not part of it.
 
 ## Multi-Page Support
 

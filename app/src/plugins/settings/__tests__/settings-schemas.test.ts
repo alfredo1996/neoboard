@@ -320,16 +320,20 @@ describe("singleValueSettingsSchema", () => {
 
   it("parses valid settings", () => {
     const result = singleValueSettingsSchema.parse({
-      title: "Total",
       prefix: "$",
       suffix: "USD",
       fontSize: "xl",
       numberFormat: "comma",
       decimalPlaces: 2,
     });
-    expect(result.title).toBe("Total");
     expect(result.fontSize).toBe("xl");
     expect(result.decimalPlaces).toBe(2);
+  });
+
+  it("tolerates a stale title (#2287)", () => {
+    expect(singleValueSettingsSchema.shape).not.toHaveProperty("title");
+    const result = singleValueSettingsSchema.safeParse({ title: "Total" });
+    expect(result.success).toBe(true);
   });
 
   it("rejects invalid fontSize", () => {

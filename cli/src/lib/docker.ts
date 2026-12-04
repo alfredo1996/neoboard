@@ -1,7 +1,14 @@
 import { createConnection } from "node:net";
-import { run, runOrNull, dockerExec as execInContainer } from "./exec.js";
-import { paths, readProjectConfig, getMode } from "./config.js";
+import {
+  run,
+  runOrNull,
+  runFile,
+  dockerExec as execInContainer,
+} from "./exec.js";
+import { paths, readProjectConfig, getMode, isStandalone } from "./config.js";
+import { stageStandaloneCompose } from "./assets.js";
 import { ensureDockerEnvFile } from "./docker-env.js";
+import { warn } from "./output.js";
 import { join } from "node:path";
 
 export function isDockerRunning(): boolean {
@@ -21,7 +28,14 @@ function assertPgIdentifier(value: string, label: string): void {
   }
 }
 
+/**
+ * The compose file a command will read. A standalone install has none on disk
+ * until the binary writes them, so every caller (up, down, ps, logs, and the
+ * expose-host overlay beside it) routes through here and gets them staged
+ * first (#1314). A checkout has the files already.
+ */
 export function composeFile(full = false): string {
+  if (isStandalone()) stageStandaloneCompose(paths.dockerDir);
   const name = full ? "docker-compose.full.yml" : "docker-compose.yml";
   return join(paths.dockerDir, name);
 }
@@ -48,7 +62,7 @@ export function composeFile(full = false): string {
  */
 function composeEnv(): NodeJS.ProcessEnv {
   const { ports } = readProjectConfig();
-  return {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     NEOBOARD_PORT_APP: String(ports.app),
     NEOBOARD_PORT_POSTGRES: String(ports.postgres),
@@ -56,7 +70,16 @@ function composeEnv(): NodeJS.ProcessEnv {
     NEOBOARD_PORT_NEO4J_BOLT: String(ports.neo4j_bolt),
     // Must follow the app port or auth callbacks break on a remapped install.
     NEXTAUTH_URL: `http://localhost:${ports.app}`,
+    // A checkout builds its own image. NEOBOARD_IMAGE is the variable the
+    // production docs tell operators to export; left to the shell it would
+    // tag the dev build as that release (#1314).
+    ...(isStandalone() ? {} : { NEOBOARD_IMAGE: "neoboard:local" }),
   };
+  // Compose lets a shell variable beat --env-file, so in a standalone install
+  // an exported NEOBOARD_IMAGE would override the recorded pin in docker/.env,
+  // which only NEOBOARD_VERSION moves (#1314).
+  if (isStandalone()) delete env.NEOBOARD_IMAGE;
+  return env;
 }
 
 /**
@@ -77,6 +100,94 @@ function exposeHostFlag(exposeHost: boolean | undefined): string {
     : "";
 }
 
+const OLD_PROJECT = "label=com.docker.compose.project=docker";
+const OLD_DB_CONTAINERS = ["neoboard-postgres", "neoboard-neo4j"];
+const OLD_CONTAINERS = [...OLD_DB_CONTAINERS, "neoboard-app"];
+const OLD_VOLUMES = ["docker_neoboard_pgdata", "docker_neoboard_neo4jdata"];
+
+/**
+ * One-time cleanup (#2599). The stack was once Compose project `docker`, the
+ * name of its folder; it is now `neoboard`. These are its old containers among
+ * `names`, matched by name AND project (the label filter), so `up` does not hit
+ * "name already in use" and `down` stops them too. Another stack in a folder
+ * named `docker` is left alone. Best-effort: a failed listing finds nothing,
+ * and the compose command that follows then reports a real conflict.
+ */
+function oldContainers(names: string[]): string[] {
+  const found = new Set(
+    (
+      runOrNull(`docker ps -a --filter ${OLD_PROJECT} --format "{{.Names}}"`) ??
+      ""
+    ).split("\n"),
+  );
+  return names.filter((n) => found.has(n));
+}
+
+// Loud: a container left behind would make `down` report a stack it did not stop.
+function removeContainers(names: string[]): void {
+  if (names.length) run(`docker rm -f ${names.join(" ")}`);
+}
+
+// Build (checkout) or pull (standalone) first: a failure there must leave the
+// running stack up, and only then are its old containers removed. Skipped when
+// there is nothing to remove, so a normal `up` costs nothing extra.
+function prepareThenRemove(
+  base: string,
+  stale: string[],
+  env: NodeJS.ProcessEnv,
+): void {
+  if (!stale.length) return;
+  run(`${base} ${isStandalone() ? "pull" : "build"}`, { cwd: paths.root, env });
+  removeContainers(stale);
+}
+
+const LOST_APP =
+  "The neoboard-app container from before the upgrade cannot reach the databases: run neoboard start --full to replace it.";
+
+function containerNetworks(name: string): string[] | null {
+  const out = runOrNull(
+    `docker inspect ${name} --format "{{json .NetworkSettings.Networks}}"`,
+  );
+  try {
+    return out ? Object.keys(JSON.parse(out)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The compose files name no network, so it follows the project: the old app
+ * kept on `docker_default` while the recreated databases joined the new one,
+ * and its `postgres`/`neo4j` names stopped resolving (#2613). Best-effort:
+ * a failure warns and never fails `start`.
+ */
+function reconnectOldApp(): void {
+  if (!oldContainers(["neoboard-app"]).length) return;
+  const network = containerNetworks("neoboard-postgres")?.[0];
+  if (!network) return warn(LOST_APP);
+  if (containerNetworks("neoboard-app")?.includes(network)) return;
+  try {
+    // argv, not a shell string: the name comes from `docker inspect`.
+    runFile("docker", ["network", "connect", network, "neoboard-app"]);
+  } catch {
+    warn(LOST_APP);
+  }
+}
+
+/**
+ * Compose 5.7+ keeps a volume labelled for another project in `down -v`, and
+ * the data volumes of an install made before the rename are labelled `docker`.
+ */
+function removeOldVolumes(): void {
+  const labelled = new Set(
+    (runOrNull(`docker volume ls -q --filter ${OLD_PROJECT}`) ?? "").split(
+      "\n",
+    ),
+  );
+  const stale = OLD_VOLUMES.filter((v) => labelled.has(v));
+  if (stale.length) run(`docker volume rm ${stale.join(" ")}`);
+}
+
 export function composeUp(opts?: {
   full?: boolean;
   exposeHost?: boolean;
@@ -84,25 +195,43 @@ export function composeUp(opts?: {
   const file = composeFile(opts?.full);
   const overlay = exposeHostFlag(opts?.exposeHost);
   const env = composeEnv();
+  // Without --full only the databases are recreated: a running app from `demo`
+  // stays until the next `down` removes it, and is reconnected to the new
+  // network after the `up` (#2613).
+  const stale = oldContainers(opts?.full ? OLD_CONTAINERS : OLD_DB_CONTAINERS);
+  // No source tree to build from: a pinned image that cannot be pulled must
+  // fail, not fall back to building from the install directory (#1314).
+  const buildFlag = isStandalone() ? " --no-build" : " --build";
   if (opts?.full) {
     // The full stack needs per-install secrets (#970); generated once,
     // reused forever. OS env still overrides --env-file values (CI).
     const envFile = ensureDockerEnvFile();
+    prepareThenRemove(
+      `docker compose -f "${file}" --env-file "${envFile}"`,
+      stale,
+      env,
+    );
+    // A standalone install has no source tree: it starts the pinned image
+    // (NEOBOARD_IMAGE in docker/.env) from the compose files it carries
+    // (#1314), and compose pulls what is missing instead of building.
     run(
-      `docker compose -f "${file}"${overlay} --env-file "${envFile}" up -d --build`,
+      `docker compose -f "${file}"${overlay} --env-file "${envFile}" up -d${buildFlag}`,
       { cwd: paths.root, env },
     );
     return;
   }
-  run(`docker compose -f "${file}"${overlay} up -d --build`, {
+  prepareThenRemove(`docker compose -f "${file}"`, stale, env);
+  run(`docker compose -f "${file}"${overlay} up -d${buildFlag}`, {
     cwd: paths.root,
     env,
   });
+  reconnectOldApp();
 }
 
 export function composeDown(opts?: { volumes?: boolean }): void {
   const file = composeFile();
   const flags = opts?.volumes ? " -v" : "";
+  removeContainers(oldContainers(OLD_CONTAINERS));
   // --remove-orphans sweeps containers that belong to the project but
   // aren't in this compose file — e.g. the app container started by the
   // full stack (`demo`/`setup --full`), which the DB-only file otherwise
@@ -110,6 +239,7 @@ export function composeDown(opts?: { volumes?: boolean }): void {
   run(`docker compose -f "${file}" down --remove-orphans${flags}`, {
     cwd: paths.root,
   });
+  if (opts?.volumes) removeOldVolumes();
 }
 
 export interface ContainerInfo {

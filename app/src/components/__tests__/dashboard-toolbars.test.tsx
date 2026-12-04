@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, screen, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardViewToolbar } from "@/components/dashboard-view-toolbar";
@@ -42,6 +42,12 @@ const editProps = {
   onLeave: vi.fn(),
   onCancel: vi.fn(),
   onDashboards: vi.fn(),
+  onUndo: vi.fn(),
+  onRedo: vi.fn(),
+  canUndo: true,
+  canRedo: true,
+  locale: undefined as string | undefined,
+  onLocaleChange: vi.fn(),
 };
 
 const crumbs = () => screen.getByRole("navigation", { name: "breadcrumb" });
@@ -206,7 +212,134 @@ describe("header filters slot (#2297)", () => {
   });
 });
 
+describe("edit header order and Dashboard settings (#2483)", () => {
+  // jsdom lacks what a Radix Select asks of the pointer and the scroller.
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => undefined;
+    Element.prototype.scrollIntoView ??= () => undefined;
+  });
+
+  it("reads Undo, Redo · Add page, Add Widget · Filters, Sharing, Settings · Cancel, Save", () => {
+    render(
+      <DashboardEditToolbar
+        {...editProps}
+        onAddPage={vi.fn()}
+        filters={<button type="button">Filters</button>}
+      />,
+    );
+    // Cancel and Save carry a shortcut hint after their text.
+    const wanted = [
+      "Undo",
+      "Redo",
+      "Add page",
+      "Add Widget",
+      "Filters",
+      "Sharing",
+      "Dashboard settings",
+      "Cancel",
+      "Save",
+    ];
+    const names = screen
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "")
+      .flatMap((n) => wanted.filter((w) => n.startsWith(w)));
+    expect(names).toEqual([
+      "Undo",
+      "Redo",
+      "Add page",
+      "Add Widget",
+      "Filters",
+      "Sharing",
+      "Dashboard settings",
+      "Cancel",
+      "Save",
+    ]);
+  });
+
+  it("names the icon-only Settings button, with no visible label", () => {
+    render(<DashboardEditToolbar {...editProps} />);
+    const button = screen.getByRole("button", { name: "Dashboard settings" });
+    expect(button).toHaveAttribute("title", "Dashboard settings");
+    expect(button).toHaveTextContent("");
+  });
+
+  it("opens the sheet with the locale, a Reads as line, and reports a pick", async () => {
+    const onLocaleChange = vi.fn();
+    render(
+      <DashboardEditToolbar
+        {...editProps}
+        locale="it-IT"
+        onLocaleChange={onLocaleChange}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Dashboard settings" }),
+    );
+    const sheet = await screen.findByRole("dialog", {
+      name: "Dashboard settings",
+    });
+    const select = within(sheet).getByRole("combobox", {
+      name: "Numbers and dates",
+    });
+    expect(select).toHaveTextContent("Italiano");
+    expect(within(sheet).getByTestId("locale-sample")).toHaveTextContent(
+      new Intl.NumberFormat("it-IT").format(12345.6),
+    );
+
+    await userEvent.click(select);
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Deutsch" }),
+    );
+    expect(onLocaleChange).toHaveBeenCalledWith("de-DE");
+  });
+
+  it("lists a stored tag that is not one of the six, as it is", async () => {
+    render(<DashboardEditToolbar {...editProps} locale="pt-BR" />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Dashboard settings" }),
+    );
+    const sheet = await screen.findByRole("dialog", {
+      name: "Dashboard settings",
+    });
+    expect(
+      within(sheet).getByRole("combobox", { name: "Numbers and dates" }),
+    ).toHaveTextContent("pt-BR");
+  });
+});
+
 describe("DashboardEditToolbar", () => {
+  describe("Undo and Redo (#2353)", () => {
+    it("names both buttons, with the shortcut in the tooltip, and calls the handlers", async () => {
+      const onUndo = vi.fn();
+      const onRedo = vi.fn();
+      render(
+        <DashboardEditToolbar {...editProps} onUndo={onUndo} onRedo={onRedo} />,
+      );
+      const undo = screen.getByRole("button", { name: "Undo" });
+      const redo = screen.getByRole("button", { name: "Redo" });
+      expect(undo).toHaveAttribute("title", "Undo (Cmd+Z)");
+      expect(redo).toHaveAttribute("title", "Redo (Cmd+Shift+Z)");
+      await userEvent.click(undo);
+      expect(onUndo).toHaveBeenCalledOnce();
+      expect(onRedo).not.toHaveBeenCalled();
+      await userEvent.click(redo);
+      expect(onRedo).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["nothing to undo", { canUndo: false }, ["Undo"], ["Redo"]],
+      ["nothing to redo", { canRedo: false }, ["Redo"], ["Undo"]],
+      ["a save in flight", { isSaving: true }, ["Undo", "Redo"], []],
+    ])("disables the right buttons for %s", (_n, props, off, on) => {
+      render(<DashboardEditToolbar {...editProps} {...props} />);
+      const state = (name: string) =>
+        screen.getByRole("button", { name }).hasAttribute("disabled");
+      expect(off.map(state)).toEqual(off.map(() => true));
+      expect(on.map(state)).toEqual(on.map(() => false));
+    });
+  });
+
   it("shows the name as the title, the Editing crumb, meta and the edit actions", async () => {
     const onSave = vi.fn();
     const onAddWidget = vi.fn();

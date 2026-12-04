@@ -2,13 +2,17 @@
  * Single-value chart plugin.
  *
  * Displays a single scalar value (number or string) with optional prefix,
- * suffix, title, and number formatting. Supports rule-based styling
+ * suffix, and number formatting. Supports rule-based styling
  * (color / backgroundColor) but no click action.
  */
 
 import dynamic from "next/dynamic";
 import { Skeleton, getChartOptions } from "@neoboard/components";
 import type { StylingRule } from "@neoboard/components";
+import {
+  formatOneDecimal,
+  useFormatLocale,
+} from "@neoboard/components/format-locale";
 import { normalizeValue } from "@/lib/shared/normalize-value";
 import { defineChartPlugin } from "../registry";
 import {
@@ -43,6 +47,7 @@ function buildTrend(
   enabled: boolean,
   value: string | number | null,
   previous: number | undefined,
+  locale: string | undefined,
 ): { direction: "up" | "down" | "neutral"; label?: string } | undefined {
   if (!enabled || typeof value !== "number" || previous === undefined) {
     return undefined;
@@ -58,7 +63,10 @@ function buildTrend(
   const pct = Math.abs(delta / previous) * 100;
   return {
     direction,
-    label: direction === "neutral" ? "no change" : `${pct.toFixed(1)}%`,
+    label:
+      direction === "neutral"
+        ? "no change"
+        : `${formatOneDecimal(pct, locale)}%`,
   };
 }
 
@@ -68,6 +76,7 @@ function SingleValuePluginComponent({
   stylingRules,
   paramValues,
 }: Readonly<PluginProps>) {
+  const locale = useFormatLocale();
   const settings = safeParseSettings(
     singleValueSettingsSchema,
     raw,
@@ -89,6 +98,7 @@ function SingleValuePluginComponent({
     settings.trendEnabled === true,
     val,
     parsed.previous,
+    locale,
   );
 
   return (
@@ -98,7 +108,6 @@ function SingleValuePluginComponent({
           ? val
           : String(val)
       }
-      title={settings.title}
       prefix={settings.prefix}
       suffix={settings.suffix}
       fontSize={settings.fontSize}

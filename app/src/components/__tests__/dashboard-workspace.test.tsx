@@ -307,6 +307,13 @@ vi.mock("@neoboard/components", () => {
     "AlertDescription",
     "Sheet",
     "SheetContent",
+    "SheetDescription",
+    "Label",
+    "Select",
+    "SelectContent",
+    "SelectItem",
+    "SelectTrigger",
+    "SelectValue",
     "SheetHeader",
     "SheetTitle",
     "SheetTrigger",
@@ -1120,6 +1127,40 @@ describe("DashboardWorkspace", () => {
       expect.objectContaining({
         layoutJson: expect.objectContaining({
           settings: { autoRefresh: false },
+        }),
+      }),
+    );
+  });
+
+  // #2483: the view toolbar saves the whole settings object, so an interval
+  // pick must carry the dashboard's locale instead of erasing it.
+  it("keeps the dashboard locale when an interval is saved in view mode", async () => {
+    const withLocale = makeDashboard();
+    (withLocale.layoutJson as unknown as { settings: unknown }).settings = {
+      locale: "it-IT",
+    };
+    dashboard = withLocale;
+    render(<DashboardWorkspace id="d1" editMode={false} />);
+
+    await userEvent.click(screen.getByTestId("pick-60"));
+    expect(mockMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layoutJson: expect.objectContaining({
+          settings: {
+            locale: "it-IT",
+            autoRefresh: true,
+            refreshIntervalSeconds: 60,
+          },
+        }),
+      }),
+    );
+
+    mockMutateAsync.mockClear();
+    await userEvent.click(screen.getByTestId("pick-off"));
+    expect(mockMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layoutJson: expect.objectContaining({
+          settings: { locale: "it-IT", autoRefresh: false },
         }),
       }),
     );
@@ -2114,7 +2155,10 @@ describe("DashboardWorkspace", () => {
 
     expect(screen.getByTestId("assign-panel")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("toggle-public"));
-    expect(mockUpdateMutate).toHaveBeenCalledWith({ id: "d1", isPublic: true });
+    expect(mockUpdateMutate).toHaveBeenCalledWith(
+      { id: "d1", isPublic: true },
+      expect.anything(),
+    );
   });
 
   it("hides the sharing sheet from non-admins", () => {
@@ -2316,5 +2360,144 @@ describe("DashboardWorkspace — the Dashboards crumb in edit mode", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stay" })).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+// ── #2353: undo and redo in edit mode ─────────────────────────────────
+describe("DashboardWorkspace undo and redo (#2353)", () => {
+  const store = () => useDashboardStore.getState();
+  const undoKey = (target: Element | Document = document) =>
+    fireEvent.keyDown(target, { key: "z", metaKey: true });
+  const renameFirstPage = () =>
+    fireEvent.click(screen.getByTestId("tab-rename"));
+  const refetchAt = (version: number) => {
+    const next = makeDashboard();
+    next.version = version;
+    dashboard = next;
+  };
+
+  it("Cmd+Z undoes a rename and Cmd+Shift+Z redoes it", () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    undoKey();
+    expect(store().layout.pages[0].title).toBe("Page 1");
+    fireEvent.keyDown(document, { key: "z", metaKey: true, shiftKey: true });
+    expect(store().layout.pages[0].title).toBe("Renamed");
+  });
+
+  it("Cmd+Z in a text field changes nothing", () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    const input = document.body.appendChild(document.createElement("input"));
+    input.focus();
+    undoKey(input);
+    input.remove();
+    expect(store().layout.pages[0].title).toBe("Renamed");
+  });
+
+  it("Cmd+Z with focus inside a dialog changes nothing", () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    const button = dialog.appendChild(document.createElement("button"));
+    button.focus();
+    undoKey(button);
+    dialog.remove();
+    expect(store().layout.pages[0].title).toBe("Renamed");
+  });
+
+  it("Cmd+Z with the widget editor open changes nothing", async () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    await userEvent.click(screen.getByText("Add Widget"));
+    undoKey();
+    expect(store().layout.pages[0].title).toBe("Renamed");
+  });
+
+  it("leaving edit mode empties the history", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    expect(store().canUndo()).toBe(true);
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+    expect(store().canUndo()).toBe(false);
+  });
+
+  it("Save keeps the history through the refetch that follows it", async () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    mockMutateAsync.mockResolvedValueOnce({ version: 2 });
+    await userEvent.click(screen.getByText("Save"));
+    refetchAt(2);
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(store().canUndo()).toBe(true);
+    act(() => store().undo());
+    expect(store().hasUnsavedChanges()).toBe(true);
+  });
+
+  it("an edit made while Save is pending stays unsaved", async () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    let resolveSave: (v: unknown) => void = () => {};
+    mockMutateAsync.mockReturnValueOnce(
+      new Promise((r) => {
+        resolveSave = r;
+      }),
+    );
+    await userEvent.click(screen.getByText("Save"));
+    act(() => store().addPage());
+    await act(async () => resolveSave({ version: 2 }));
+    expect(store().hasUnsavedChanges()).toBe(true);
+  });
+
+  it("a Public toggle answer that skips a version is not adopted", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    fireEvent.click(screen.getByTestId("toggle-public"));
+    const options = mockUpdateMutate.mock.calls[0][1] as {
+      onSuccess: (r: unknown) => void;
+    };
+    act(() => options.onSuccess({ version: 3 }));
+    const theirs = makeDashboard();
+    theirs.version = 3;
+    theirs.layoutJson.pages[0].title = "Theirs";
+    dashboard = theirs;
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(store().layout.pages[0].title).toBe("Theirs");
+  });
+
+  it("the Public toggle keeps the history through its refetch", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    fireEvent.click(screen.getByTestId("toggle-public"));
+    const options = mockUpdateMutate.mock.calls[0][1] as {
+      onSuccess: (r: unknown) => void;
+    };
+    act(() => options.onSuccess({ version: 2 }));
+    refetchAt(2);
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(store().canUndo()).toBe(true);
+  });
+
+  it("undoing back to clean applies a version another user saved meanwhile", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    renameFirstPage();
+    const bumped = makeDashboard();
+    bumped.version = 2;
+    bumped.layoutJson.pages[0].title = "Server v2";
+    dashboard = bumped;
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(store().layout.pages[0].title).toBe("Renamed");
+    act(() => store().undo());
+    expect(store().layout.pages[0].title).toBe("Server v2");
   });
 });

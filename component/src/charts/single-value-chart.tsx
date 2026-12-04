@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import { useFormatLocale } from "../lib/format-locale";
 import { cn } from "@/lib/utils";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
@@ -23,8 +24,6 @@ const FONT_SIZE_CLASS: Record<SingleValueFontSize, string> = {
 export interface SingleValueChartProps {
   /** The main value to display; null is "no data" and renders a dash */
   value: string | number | null;
-  /** Title above the value */
-  title?: string;
   /** Prefix before value (e.g. "$") */
   prefix?: string;
   /** Suffix after value (e.g. "%") */
@@ -57,7 +56,6 @@ export interface SingleValueChartProps {
  */
 function SingleValueChart({
   value,
-  title,
   prefix,
   suffix,
   trend,
@@ -71,6 +69,7 @@ function SingleValueChart({
   loading = false,
   error = null,
 }: SingleValueChartProps) {
+  const locale = useFormatLocale();
   if (error) {
     return (
       <div
@@ -98,6 +97,7 @@ function SingleValueChart({
       displayValue = formatNumber(value, {
         numberFormat,
         decimalPlaces: normalizeDecimalPlaces(decimalPlaces),
+        locale,
       });
     }
   } else {
@@ -110,7 +110,7 @@ function SingleValueChart({
     !format &&
     numberFormat === "compact" &&
     Math.abs(value) >= 1000
-      ? `${prefix ?? ""}${formatNumber(value, { numberFormat: "comma", decimalPlaces: 0 })}${suffix ?? ""}`
+      ? `${prefix ?? ""}${formatNumber(value, { numberFormat: "comma", decimalPlaces: 0, locale })}${suffix ?? ""}`
       : undefined;
 
   // Legacy colorThresholds removed — styling is now handled exclusively
@@ -169,16 +169,6 @@ function SingleValueChart({
         bgColor ? { backgroundColor: bgColor, color: autoContrast } : undefined
       }
     >
-      {title && (
-        <div
-          className="text-widget-title"
-          style={
-            autoContrast ? { color: autoContrast, opacity: 0.7 } : undefined
-          }
-        >
-          {title}
-        </div>
-      )}
       <div>
         {loading ? (
           <div className="h-9 w-24 animate-pulse rounded bg-muted" />
