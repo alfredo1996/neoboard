@@ -501,7 +501,12 @@ function makeContentOnlyDashboard() {
 /** A stable dashboard object, as a real query cache would hand back. */
 let dashboard = makeDashboard();
 
+// jsdom has no scrollIntoView (#2623).
+const scrollSpy = vi.fn();
+
 beforeEach(() => {
+  scrollSpy.mockClear();
+  Element.prototype.scrollIntoView = scrollSpy;
   unmountCount = 0;
   nextInstanceId = 0;
   searchParams = new URLSearchParams();
@@ -1790,6 +1795,101 @@ describe("DashboardWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /Region/ }));
     expect(useDashboardStore.getState().activePageIndex).toBe(1);
     expect(scrollToWidgetWhenReady).toHaveBeenCalledWith("sel");
+    // the widget scrolls itself; the page-top reset stays out of its way (#2623)
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  // #2623 — the pages share one scroll container, so a switch kept the old offset.
+  describe("scroll on page switch (#2623)", () => {
+    it("does not scroll on the mount commit", () => {
+      mockUseDashboard.mockReturnValue({
+        data: makeDashboard(2),
+        isLoading: false,
+        isFetching: false,
+      });
+      render(<DashboardWorkspace id="d1" editMode={false} />);
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
+
+    it("scrolls the dashboard root to the top when the active page changes", () => {
+      mockUseDashboard.mockReturnValue({
+        data: makeDashboard(2),
+        isLoading: false,
+        isFetching: false,
+      });
+      render(<DashboardWorkspace id="d1" editMode={false} />);
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ block: "start" });
+      expect(scrollSpy.mock.contexts[0]).toBe(
+        screen.getByTestId("dashboard-root"),
+      );
+    });
+
+    it("the first switch after a cold load scrolls to the top", () => {
+      mockUseDashboard.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+      });
+      const { rerender } = render(
+        <DashboardWorkspace id="d1" editMode={false} />,
+      );
+      mockUseDashboard.mockReturnValue({
+        data: makeDashboard(2),
+        isLoading: false,
+        isFetching: false,
+      });
+      rerender(<DashboardWorkspace id="d1" editMode={false} />);
+      scrollSpy.mockClear();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy.mock.contexts[0]).toBe(
+        screen.getByTestId("dashboard-root"),
+      );
+    });
+
+    it("a refetch that reloads the layout keeps the scroll, and the next switch scrolls to the top", () => {
+      const { rerender } = render(
+        <DashboardWorkspace id="d1" editMode={true} />,
+      );
+      scrollSpy.mockClear();
+      const bumped = makeDashboard();
+      bumped.version = 2;
+      dashboard = bumped;
+      rerender(<DashboardWorkspace id="d1" editMode={true} />);
+      expect(scrollSpy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy.mock.contexts[0]).toBe(
+        screen.getByTestId("dashboard-root"),
+      );
+    });
+
+    it("a widget jump within the current page does not swallow the next tab switch", () => {
+      const d = makeDashboard(2);
+      d.layoutJson.pages[0].widgets.push({
+        id: "sel",
+        chartType: "parameter-select",
+        connectionId: "c1",
+        query: "",
+        settings: {
+          chartOptions: { parameterName: "region", parameterType: "select" },
+        },
+      } as unknown as (typeof d.layoutJson.pages)[0]["widgets"][0]);
+      mockUseDashboard.mockReturnValue({
+        data: d,
+        isLoading: false,
+        isFetching: false,
+      });
+      render(<DashboardWorkspace id="d1" editMode={false} />);
+      fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Region/ }));
+      expect(scrollToWidgetWhenReady).toHaveBeenCalledWith("sel");
+      expect(scrollSpy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ── Parameter defaults (#1421) ──────────────────────────────────────
