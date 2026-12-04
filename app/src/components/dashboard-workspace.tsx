@@ -392,17 +392,38 @@ export function DashboardWorkspace({
     );
   }, [activePageId]);
 
+  // A page switch starts the new page at the top (#2623). The pages share one
+  // scroll container (the shell's <main>), so scrollIntoView on our root (header, tabs and
+  // grid) moves
+  // whichever ancestor scrolls. Not on first render (reload, ?page= keep the
+  // browser's restoration) and not when the switch asks for a widget, which
+  // scrolls there itself.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const prevActivePageId = useRef(activePageId);
+  const widgetTargetRef = useRef(false);
+  useEffect(() => {
+    if (prevActivePageId.current === activePageId) return;
+    prevActivePageId.current = activePageId;
+    if (widgetTargetRef.current) {
+      widgetTargetRef.current = false;
+      return;
+    }
+    rootRef.current?.scrollIntoView({ block: "start" });
+  }, [activePageId]);
+
   const handleNavigateToPage = useCallback(
     (pageId: string, scrollToWidgetId?: string) => {
       const index = activeLayout.pages.findIndex((p) => p.id === pageId);
       if (index >= 0) {
+        // Only a real switch reaches the effect above to consume the flag.
+        widgetTargetRef.current = !!scrollToWidgetId && index !== safeIndex;
         setActivePage(index);
         if (scrollToWidgetId) {
           scrollToWidgetWhenReady(scrollToWidgetId);
         }
       }
     },
-    [activeLayout, setActivePage],
+    [activeLayout, setActivePage, safeIndex],
   );
 
   // The header Filters button (#2297): a row jumps to the selector, across pages.
@@ -847,7 +868,11 @@ export function DashboardWorkspace({
 
   return (
     <FormatLocaleProvider locale={locale}>
-      <div className="flex flex-col h-full">
+      <div
+        ref={rootRef}
+        className="flex flex-col h-full"
+        data-testid="dashboard-root"
+      >
         {editMode ? (
           <DashboardEditToolbar
             locale={layout.settings?.locale}
