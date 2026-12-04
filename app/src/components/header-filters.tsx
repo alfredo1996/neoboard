@@ -11,6 +11,8 @@ interface HeaderFiltersProps {
   parameterSourceMap: ParameterSourceMap;
   /** Jumps to a filter's selector, switching page first when it sits on another. */
   onJump: (pageId: string | undefined, widgetId: string) => void;
+  /** Icon and count only below xl, for the crowded edit header (#2353). */
+  compact?: boolean;
 }
 
 /**
@@ -20,6 +22,7 @@ interface HeaderFiltersProps {
 export function HeaderFilters({
   parameterSourceMap,
   onJump,
+  compact,
 }: Readonly<HeaderFiltersProps>) {
   const parameters = useParameterStore((s) => s.parameters);
   const resetFilter = useParameterStore((s) => s.resetFilter);
@@ -46,6 +49,7 @@ export function HeaderFilters({
       onShowChange={setBarShown}
       onClear={resetFilter}
       onClearAll={clearAll}
+      compact={compact}
     />
   );
 }

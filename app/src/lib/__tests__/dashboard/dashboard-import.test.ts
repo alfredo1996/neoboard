@@ -89,6 +89,26 @@ describe("neoboardExportSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  // #2483: a tag the PUT route would refuse must not get in through a file.
+  it.each([
+    ["it-it", "it-IT"],
+    ["de", "de"],
+  ])("canonicalises the dashboard locale %j", (locale, stored) => {
+    const result = neoboardExportSchema.parse({
+      ...VALID_EXPORT,
+      layout: { ...VALID_EXPORT.layout, settings: { locale } },
+    });
+    expect(result.layout.settings?.locale).toBe(stored);
+  });
+
+  it.each(["xx yy", "zz", ""])("rejects the dashboard locale %j", (locale) => {
+    const result = neoboardExportSchema.safeParse({
+      ...VALID_EXPORT,
+      layout: { ...VALID_EXPORT.layout, settings: { locale } },
+    });
+    expect(result.success).toBe(false);
+  });
+
   it("accepts empty connections map", () => {
     const page = VALID_EXPORT.layout.pages[0];
     const result = neoboardExportSchema.safeParse({

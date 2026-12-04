@@ -76,7 +76,7 @@ function PageHeader({
         </Breadcrumb>
       )}
       <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1 basis-48">
+        <div className="min-w-0 flex-1 basis-40">
           <h1
             ref={titleRef}
             tabIndex={-1}

@@ -2049,7 +2049,7 @@ describe("1.5 ships without the enterprise edition (#1845)", () => {
   // and both prod compose files, and the site carried a full SSO setup guide
   // — so a 1.5 install advertised an edition the release does not ship, and
   // the one feature behind the switch is unfinished. The code stays and is
-  // dormant; the enterprise edition resumes in 1.8.
+  // dormant; the enterprise edition resumes in 1.11.
   const SURFACES = [
     "app/.env.example",
     "docker/docker-compose.prod.yml",
@@ -2270,5 +2270,55 @@ describe("no doc tells anyone to install an unpublished @neoboard package (#2191
     expect(
       files.filter((f) => INSTALL.test(readFileSync(join(ROOT, f), "utf8"))),
     ).toEqual([]);
+  });
+});
+
+describe("the install wording promises what the installer does (#2609)", () => {
+  const pages = ["README.md", "docs/src/content/docs/start-here/install.mdx"];
+  const read = (p) => readFileSync(join(ROOT, p), "utf8");
+
+  it.each(pages)("%s names Compose 2.3 as the requirement", (p) => {
+    // doctor.ts fails below 2.3: the compose files carry a top-level name:.
+    expect(read(p)).toMatch(
+      /Needs (?:only )?Docker with Compose 2\.3 or later/,
+    );
+    expect(read(p)).not.toMatch(/Compose v2(?!\.\d)/i);
+  });
+
+  it.each(pages)("%s says which Linux the installer runs on", (p) => {
+    // web-installer.sh maps only x64 and arm64; a glibc binary does not run on
+    // musl, which falls back to npm.
+    expect(read(p)).toContain("x64 or arm64 Linux (glibc) or macOS");
+  });
+
+  it("install.mdx names musl among the npm-fallback machines", () => {
+    expect(read(pages[1])).toContain("or a musl Linux such as Alpine");
+  });
+
+  it.each(pages)("%s checks the binary, not every download", (p) => {
+    expect(read(p)).not.toMatch(/(?:every|each|all) downloads?/i);
+    expect(read(p)).toMatch(
+      /downloaded binary (?:is checked )?against the release's `SHA256SUMS`/,
+    );
+  });
+
+  it("README says `neoboard demo` needs a clone (#2616)", () => {
+    // demo runs `db seed`, which assertCheckout() refuses on a standalone install.
+    const sentences = read("README.md")
+      .split(/(?<=[.!?])\s/)
+      .filter((s) => s.includes("`neoboard demo`"));
+    expect(sentences.length).toBeGreaterThan(0);
+    for (const s of sentences) {
+      expect(s).toMatch(/\b(?:from|needs|in) an? (?:clone|checkout)\b/i);
+    }
+  });
+
+  it("install.mdx does not promise the databases are unreachable", () => {
+    // A 127.0.0.1 bind is not a firewall.
+    const text = read(pages[1]);
+    expect(text).toContain("published on `127.0.0.1` only");
+    expect(text).not.toMatch(
+      /(?:nothing|no one|only this machine)[^.]{0,40}reach/i,
+    );
   });
 });

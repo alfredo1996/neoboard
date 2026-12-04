@@ -125,7 +125,7 @@ neoboard status
 
 ## doctor
 
-Check that all prerequisites are met: Docker daemon, Docker Compose 2 or later, Node.js version, port availability, `node_modules`, `.env.local`, and whether `ENCRYPTION_KEY` decrypts the stored credentials. Exits with code 1 if any check fails, in either mode. Checks that can fail: Docker daemon, Docker Compose (Docker mode only; in local mode they are downgraded to warnings), Node.js below 20, and an `ENCRYPTION_KEY` that cannot decrypt a stored credential. Busy ports, a missing `node_modules` and a missing `.env.local` are warnings only. The decryption check is skipped when there are no stored credentials yet, or when the key or database is unavailable.
+Check that all prerequisites are met: Docker daemon, Docker Compose 2.3 or later, Node.js version, port availability, `node_modules`, `.env.local`, and whether `ENCRYPTION_KEY` decrypts the stored credentials. Exits with code 1 if any check fails, in either mode. Checks that can fail: Docker daemon, Docker Compose (Docker mode only; in local mode they are downgraded to warnings), Node.js below 20, and an `ENCRYPTION_KEY` that cannot decrypt a stored credential. Busy ports, a missing `node_modules` and a missing `.env.local` are warnings only. The decryption check is skipped when there are no stored credentials yet, or when the key or database is unavailable.
 
 ```bash
 neoboard doctor
@@ -346,7 +346,7 @@ neoboard logs neo4j -n 100
 
 ## db migrate
 
-Run Drizzle database migrations. `--status` and `--dry-run` only read the migration journal shipped with NeoBoard; they do not contact the database.
+Run Drizzle database migrations. In Docker mode they go to the configured Postgres port (`neoboard.config.json`, or `.neoboard.local` if it sets one; or a `DATABASE_URL` in your shell); in local mode, to the `DATABASE_URL` in `app/.env.local`, or to the configured port when that file has none. `--status` and `--dry-run` only read the migration journal shipped with NeoBoard; they do not contact the database.
 
 ```bash
 neoboard db migrate [--status] [--to <version>] [--dry-run]

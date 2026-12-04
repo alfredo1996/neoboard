@@ -13,6 +13,7 @@ vi.mock("../../lib/exec.js", () => ({
   run: vi.fn(),
   runOrNull: vi.fn(),
   dockerExec: vi.fn(),
+  runFile: vi.fn(),
 }));
 
 vi.mock("../../lib/config.js", () => ({
@@ -31,14 +32,24 @@ vi.mock("../../lib/config.js", () => ({
     },
   })),
   getMode: vi.fn(() => "docker"),
+  isStandalone: vi.fn(() => false),
+}));
+
+const { warnMock } = vi.hoisted(() => ({ warnMock: vi.fn() }));
+vi.mock("../../lib/output.js", () => ({ warn: warnMock, info: vi.fn() }));
+
+vi.mock("../../lib/assets.js", () => ({
+  stageStandaloneCompose: vi.fn(),
 }));
 
 import {
   run,
   runOrNull,
   dockerExec as execInContainer,
+  runFile,
 } from "../../lib/exec.js";
-import { getMode, readProjectConfig } from "../../lib/config.js";
+import { getMode, readProjectConfig, isStandalone } from "../../lib/config.js";
+import { stageStandaloneCompose } from "../../lib/assets.js";
 import {
   isDockerRunning,
   composeFile,
@@ -53,9 +64,16 @@ import {
 const mockRun = vi.mocked(run);
 const mockRunOrNull = vi.mocked(runOrNull);
 const mockDockerExec = vi.mocked(execInContainer);
+const mockRunFile = vi.mocked(runFile);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks keeps an implementation a test installed; with shuffled
+  // tests that answer would reach the next test (#2607).
+  mockRun.mockReset();
+  mockRunOrNull.mockReset();
+  mockDockerExec.mockReset();
+  mockRunFile.mockReset();
 });
 
 describe("isDockerRunning", () => {
@@ -95,6 +113,74 @@ describe("composeUp", () => {
       'docker compose -f "/project/docker/docker-compose.full.yml" --env-file "/project/docker/.env" up -d --build',
       expect.objectContaining({ cwd: "/project" }),
     );
+  });
+
+  // The production docs tell operators to export NEOBOARD_IMAGE. In a checkout
+  // that would make `start --full` build from source and tag the dev build as
+  // the release (#1314 review).
+  it("keeps a checkout on its own build whatever NEOBOARD_IMAGE the shell has", () => {
+    process.env.NEOBOARD_IMAGE = "ghcr.io/alfredo1996/neoboard:1.9.2";
+    composeUp({ full: true });
+    delete process.env.NEOBOARD_IMAGE;
+    const opts = mockRun.mock.calls[0][1] as { env: NodeJS.ProcessEnv };
+    expect(opts.env.NEOBOARD_IMAGE).toBe("neoboard:local");
+  });
+
+  describe("standalone install (#1314)", () => {
+    beforeEach(() => vi.mocked(isStandalone).mockReturnValue(true));
+    afterEach(() => vi.mocked(isStandalone).mockReturnValue(false));
+
+    it("stages the packaged compose and starts it without building", () => {
+      composeUp({ full: true });
+      expect(stageStandaloneCompose).toHaveBeenCalledWith("/project/docker");
+      // No source tree to build from: the pinned image is pulled, and a failed
+      // pull must not fall back to building from the install directory.
+      expect(mockRun).toHaveBeenCalledWith(
+        'docker compose -f "/project/docker/docker-compose.full.yml" --env-file "/project/docker/.env" up -d --no-build',
+        expect.objectContaining({ cwd: "/project" }),
+      );
+    });
+
+    // Every command that names a compose file must find it on disk: the
+    // ready banner tells the user to run `neoboard stop` and `neoboard logs`.
+    it.each([
+      ["composeFile", () => composeFile()],
+      ["composeDown", () => composeDown()],
+      ["composePs", () => composePs()],
+      ["composeUp, databases only", () => composeUp({ full: false })],
+      [
+        "composeUp, --expose-host",
+        () => composeUp({ full: true, exposeHost: true }),
+      ],
+    ])("stages the compose files before %s reads them", (_n, call) => {
+      call();
+      expect(stageStandaloneCompose).toHaveBeenCalledWith("/project/docker");
+    });
+
+    it("starts the databases-only stack without building", () => {
+      composeUp({ full: false });
+      expect(mockRun).toHaveBeenCalledWith(
+        'docker compose -f "/project/docker/docker-compose.yml" up -d --no-build',
+        expect.objectContaining({ cwd: "/project" }),
+      );
+    });
+
+    it("does not let a shell NEOBOARD_IMAGE override the pin in docker/.env", () => {
+      // Compose gives shell variables precedence over --env-file, so an
+      // exported one would start a different release than the recorded pin.
+      process.env.NEOBOARD_IMAGE = "from-the-shell";
+      composeUp({ full: true });
+      delete process.env.NEOBOARD_IMAGE;
+      const opts = mockRun.mock.calls[0][1] as { env: NodeJS.ProcessEnv };
+      expect(opts.env).not.toHaveProperty("NEOBOARD_IMAGE");
+    });
+
+    it("stages nothing in a checkout, which has the files already", () => {
+      vi.mocked(isStandalone).mockReturnValue(false);
+      composeUp({ full: true });
+      composeDown();
+      expect(stageStandaloneCompose).not.toHaveBeenCalled();
+    });
   });
 
   // Reaching a database on the HOST is opt-in per run (#1346): most installs
@@ -427,5 +513,277 @@ describe("isAppReady", () => {
     expect(mockRunOrNull).toHaveBeenCalledWith(
       expect.stringContaining(":3000/api/health"),
     );
+  });
+});
+
+// The CLI's stack used to be project `docker` (the folder's name), so any
+// other stack in a folder of that name shared it. Its containers are removed
+// once, by name AND project, before `up` and `down` (#2599).
+describe("old project-docker cleanup (#2599)", () => {
+  const OLD_FILTER = "label=com.docker.compose.project=docker";
+  // The mock applies the label filter itself, so a name-only implementation
+  // (no filter in the command) sees other stacks' rows and removes them.
+  const ps = (rows: [string, string][]) =>
+    mockRunOrNull.mockImplementation((cmd) => {
+      if (!cmd.startsWith("docker ps")) return "";
+      const kept = cmd.includes(OLD_FILTER)
+        ? rows.filter(([, project]) => project === "docker")
+        : rows;
+      return kept.map(([name]) => name).join("\n");
+    });
+  const rm = () =>
+    mockRun.mock.calls.map(([c]) => c).filter((c) => c.startsWith("docker rm"));
+
+  it("removes NeoBoard's own names under project docker, and nothing else", () => {
+    ps([
+      ["neoboard-postgres", "docker"],
+      ["neoboard-neo4j", "docker"],
+      ["neoboard-app", "docker"],
+      ["neoboard-postgres", "other"],
+      ["other-postgres", "docker"],
+      ["hastings-neo4j", "docker"],
+    ]);
+    composeDown();
+    expect(rm()).toEqual([
+      "docker rm -f neoboard-postgres neoboard-neo4j neoboard-app",
+    ]);
+  });
+
+  it("removes nothing when only other stacks are there", () => {
+    ps([
+      ["neoboard-postgres", "neoboard"],
+      ["other-postgres", "docker"],
+    ]);
+    composeUp();
+    expect(rm()).toEqual([]);
+  });
+
+  // `start` after `demo` must not kill the running app: only the databases
+  // are recreated by the databases-only file.
+  it("composeUp without full leaves a running neoboard-app alone", () => {
+    ps([
+      ["neoboard-postgres", "docker"],
+      ["neoboard-app", "docker"],
+    ]);
+    composeUp();
+    expect(rm()).toEqual(["docker rm -f neoboard-postgres"]);
+  });
+
+  // A plain `start` recreates the databases on the new project's network; the
+  // app from before the upgrade stays on `docker_default` and loses them (#2613).
+  describe("reconnecting the old app (#2613)", () => {
+    // The connect goes through argv, never a shell string: the network name is
+    // read from `docker inspect`, so it is a value from outside.
+    const connects = () => mockRunFile.mock.calls;
+    const OLD_APP: [string, string] = ["neoboard-app", "docker"];
+    // `docker inspect <name>` answers with that container's networks as JSON.
+    const withNetworks = (
+      rows: [string, string][],
+      nets: Record<string, string[]>,
+    ) => {
+      ps(rows);
+      const answerPs = mockRunOrNull.getMockImplementation()!;
+      mockRunOrNull.mockImplementation((cmd, opts) => {
+        if (!cmd.startsWith("docker inspect ")) return answerPs(cmd, opts);
+        const found = nets[cmd.split(" ")[2]];
+        return found
+          ? JSON.stringify(Object.fromEntries(found.map((n) => [n, {}])))
+          : null;
+      });
+    };
+
+    it("connects the old app to the network of the new database, after up", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["custom_default"],
+        "neoboard-app": ["docker_default"],
+      });
+      const order: string[] = [];
+      mockRun.mockImplementation((c) => {
+        if (c.includes("up -d")) order.push("up");
+        return "";
+      });
+      mockRunFile.mockImplementation((f, a) => {
+        order.push([f, ...a].join(" "));
+        return "";
+      });
+      composeUp();
+      expect(order).toEqual([
+        "up",
+        "docker network connect custom_default neoboard-app",
+      ]);
+    });
+
+    it("passes a network name with shell metacharacters as one argument", () => {
+      const evil = "x; touch /tmp/pwned #";
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": [evil],
+        "neoboard-app": ["docker_default"],
+      });
+      composeUp();
+      expect(mockRunFile).toHaveBeenCalledWith("docker", [
+        "network",
+        "connect",
+        evil,
+        "neoboard-app",
+      ]);
+      expect(mockRun.mock.calls.some(([c]) => c.includes(evil))).toBe(false);
+    });
+
+    it.each([
+      ["--full replaces the app", [OLD_APP], () => composeUp({ full: true })],
+      ["there is no old app", [], () => composeUp()],
+      [
+        "the app belongs to another stack",
+        [["neoboard-app", "other"] as [string, string]],
+        () => composeUp(),
+      ],
+    ])("does not connect when %s", (_n, rows, call) => {
+      withNetworks(rows, { "neoboard-postgres": ["neoboard_default"] });
+      call();
+      expect(connects()).toEqual([]);
+    });
+
+    it("does not connect an app already on that network", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["neoboard_default"],
+        "neoboard-app": ["docker_default", "neoboard_default"],
+      });
+      composeUp();
+      expect(connects()).toEqual([]);
+    });
+
+    it("does not fail start when the connect fails, and says what to do", () => {
+      withNetworks([OLD_APP], {
+        "neoboard-postgres": ["neoboard_default"],
+        "neoboard-app": ["docker_default"],
+      });
+      mockRunFile.mockImplementation(() => {
+        throw new Error("denied");
+      });
+      expect(() => composeUp()).not.toThrow();
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.stringContaining("neoboard start --full"),
+      );
+    });
+
+    it.each([
+      ["is not known", null],
+      ["is not JSON", "not json"],
+    ])("warns when the database's network %s", (_n, answer) => {
+      withNetworks([OLD_APP], {});
+      if (answer) {
+        const answerInspect = mockRunOrNull.getMockImplementation()!;
+        mockRunOrNull.mockImplementation((cmd, opts) =>
+          cmd.startsWith("docker inspect neoboard-postgres")
+            ? answer
+            : answerInspect(cmd, opts),
+        );
+      }
+      composeUp();
+      expect(connects()).toEqual([]);
+      expect(warnMock).toHaveBeenCalledWith(
+        expect.stringContaining("neoboard start --full"),
+      );
+    });
+  });
+
+  it("fails loudly when the old containers cannot be removed", () => {
+    ps([["neoboard-app", "docker"]]);
+    mockRun.mockImplementation((c) => {
+      if (c.startsWith("docker rm")) throw new Error("rm failed");
+      return "";
+    });
+    expect(() => composeDown()).toThrow("rm failed");
+    expect(mockRun.mock.calls.some(([c]) => c.includes(" down "))).toBe(false);
+  });
+
+  it.each([
+    ["composeUp", () => composeUp(), "up -d"],
+    ["composeDown", () => composeDown(), "down"],
+  ])("%s cleans up before its compose command", (_n, call, verb) => {
+    ps([["neoboard-postgres", "docker"]]);
+    const order: string[] = [];
+    mockRun.mockImplementation((c) => {
+      if (c.startsWith("docker rm")) order.push("rm");
+      else if (c.includes(verb)) order.push("compose");
+      return "";
+    });
+    call();
+    expect(order).toEqual(["rm", "compose"]);
+  });
+
+  // A failed build or pull must not leave the install stopped (#2599 review).
+  it.each([
+    [false, 'docker compose -f "/project/docker/docker-compose.yml" build'],
+    [true, 'docker compose -f "/project/docker/docker-compose.yml" pull'],
+  ])(
+    "composeUp prepares images before removing (standalone=%s)",
+    (standalone, prep) => {
+      vi.mocked(isStandalone).mockReturnValue(standalone);
+      ps([["neoboard-postgres", "docker"]]);
+      const order: string[] = [];
+      mockRun.mockImplementation((c) => {
+        if (c === prep) order.push("prepare");
+        else if (c.startsWith("docker rm")) order.push("rm");
+        else if (c.includes("up -d")) order.push("up");
+        return "";
+      });
+      composeUp();
+      vi.mocked(isStandalone).mockReturnValue(false);
+      expect(order).toEqual(["prepare", "rm", "up"]);
+    },
+  );
+
+  it("composeUp keeps a failed build from removing anything", () => {
+    ps([["neoboard-postgres", "docker"]]);
+    mockRun.mockImplementation((c) => {
+      if (c.endsWith(" build")) throw new Error("build failed");
+      return "";
+    });
+    expect(() => composeUp()).toThrow("build failed");
+    expect(rm()).toEqual([]);
+  });
+
+  describe("down --volumes", () => {
+    const vols = (names: string) =>
+      mockRunOrNull.mockImplementation((c) =>
+        c.startsWith("docker volume ls") ? names : "",
+      );
+    const volRm = () =>
+      mockRun.mock.calls
+        .map(([c]) => c)
+        .filter((c) => c.startsWith("docker volume rm"));
+
+    // Compose 5.7+ skips a volume labelled for another project in `down -v`.
+    it("removes the two data volumes still labelled project docker, after down", () => {
+      vols("docker_neoboard_pgdata\nfoo_data\ndocker_neoboard_neo4jdata");
+      const order: string[] = [];
+      mockRun.mockImplementation((c) => {
+        if (c.includes("down")) order.push("down");
+        if (c.startsWith("docker volume rm")) order.push("rm");
+        return "";
+      });
+      composeDown({ volumes: true });
+      expect(volRm()).toEqual([
+        "docker volume rm docker_neoboard_pgdata docker_neoboard_neo4jdata",
+      ]);
+      expect(order).toEqual(["down", "rm"]);
+    });
+
+    it("lists by the project label, so another stack's volume is never touched", () => {
+      vols("");
+      composeDown({ volumes: true });
+      const ls = mockRunOrNull.mock.calls
+        .map(([c]) => c)
+        .find((c) => c.startsWith("docker volume ls"));
+      expect(ls).toContain("label=com.docker.compose.project=docker");
+      expect(volRm()).toEqual([]);
+    });
+
+    it("leaves volumes alone without --volumes", () => {
+      vols("docker_neoboard_pgdata");
+      composeDown();
+      expect(volRm()).toEqual([]);
+    });
   });
 });

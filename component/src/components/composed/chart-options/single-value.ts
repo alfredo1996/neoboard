@@ -2,15 +2,6 @@ import { type ChartOptionDef } from "./shared";
 
 export const singleValueOptions: ChartOptionDef[] = [
   {
-    key: "title",
-    label: "Title",
-    type: "text",
-    default: "",
-    category: "Value",
-    help: "Leave blank to hide.",
-    description: "Custom heading shown above the value. Leave blank to hide.",
-  },
-  {
     key: "prefix",
     label: "Prefix",
     type: "text",

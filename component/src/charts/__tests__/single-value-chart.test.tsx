@@ -19,9 +19,16 @@ describe("SingleValueChart", () => {
     );
   });
 
-  it("renders title", () => {
-    render(<SingleValueChart value={42} title="Users Online" />);
-    expect(screen.getByText("Users Online")).toBeInTheDocument();
+  // #2287: the card header is the only title; a stale `title` is not drawn.
+  it("renders no in-body title, even when a stale title reaches it", () => {
+    render(
+      <SingleValueChart
+        value={42}
+        {...({ title: "Users Online" } as Record<string, unknown>)}
+      />,
+    );
+    expect(screen.queryByText("Users Online")).not.toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
   });
 
   // #2228: a compact figure prints its full value underneath.

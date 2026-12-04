@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { VisualMapComponent } from "echarts/components";
 import type { EChartsOption } from "echarts";
@@ -200,6 +201,7 @@ function LineChart({
   // Subscribed, not sampled: the memo below decides the area fill and the
   // empty-state colour from the theme, so it has to rebuild on a toggle (#1286).
   const dark = useDarkMode();
+  const locale = useFormatLocale();
 
   const options = useMemo((): EChartsOption => {
     if (!data.length) return buildEmptyDataOption(dark);
@@ -303,6 +305,7 @@ function LineChart({
         trigger: "axis",
         formatter: buildTooltipFormatter({
           decimalPlaces: normalizeDecimalPlaces(decimalPlaces),
+          locale,
         }),
       },
       legend: buildLegend(effectiveShowLegend),
@@ -328,7 +331,7 @@ function LineChart({
             nameGap: 30,
             axisLabel: {
               show: true,
-              formatter: buildTimeAxisLabelFormatter(),
+              formatter: buildTimeAxisLabelFormatter(locale),
             },
           }
         : {
@@ -372,6 +375,7 @@ function LineChart({
     samplingThreshold,
     samplingMethod,
     dark,
+    locale,
     decimalPlaces,
     colorPalette,
     enableDataZoom,

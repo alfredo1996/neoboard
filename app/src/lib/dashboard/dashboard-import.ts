@@ -1,6 +1,7 @@
 import { z } from "zod";
 // Relative, not "@/": the root scripts suite imports this file without the app alias.
 import { dashboardTagsSchema } from "./dashboard-tags";
+import { dashboardSettingsSchema } from "./dashboard-settings";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
@@ -118,7 +119,7 @@ export const dashboardLayoutSchema = z
   .object({
     version: z.literal(2),
     pages: z.array(pageSchema),
-    settings: z.record(z.string(), z.unknown()).optional(),
+    settings: dashboardSettingsSchema.optional(),
   })
   .passthrough();
 

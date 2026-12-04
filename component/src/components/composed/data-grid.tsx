@@ -52,6 +52,7 @@ import {
   type NumberFormatConfig,
 } from "@/charts/chart-utils";
 import { isNumericCell } from "@/lib/numeric-cell";
+import { useFormatLocale } from "@/lib/format-locale";
 import {
   inferColumnKind,
   sortDescFirstForKind,
@@ -208,11 +209,13 @@ function makeNumberFormatter(
   numberFormat: NumberFormat | undefined,
   decimalPlaces: number | undefined,
   columnDecimals: ReadonlyMap<string, number>,
+  locale: string | undefined,
 ) {
   const unset = numberFormat === undefined && decimalPlaces === undefined;
   const config: NumberFormatConfig = unset
-    ? { context: "table" }
+    ? { context: "table", locale }
     : {
+        locale,
         numberFormat: numberFormat ?? "comma",
         ...(decimalPlaces !== undefined && { decimalPlaces }),
       };
@@ -234,7 +237,11 @@ function makeNumberFormatter(
       own === undefined ? undefined : Math.max(own, autoDecimals([value]));
     return decimals === undefined
       ? formatNumber(value, config)
-      : formatNumber(value, { numberFormat: "comma", decimalPlaces: decimals });
+      : formatNumber(value, {
+          numberFormat: "comma",
+          decimalPlaces: decimals,
+          locale,
+        });
   };
 }
 
@@ -405,9 +412,11 @@ function DataGrid<TData>({
     }
     return m;
   }, [columns, data]);
+  const locale = useFormatLocale();
   const formatGridNumber = React.useMemo(
-    () => makeNumberFormatter(numberFormat, decimalPlaces, columnDecimals),
-    [numberFormat, decimalPlaces, columnDecimals],
+    () =>
+      makeNumberFormatter(numberFormat, decimalPlaces, columnDecimals, locale),
+    [numberFormat, decimalPlaces, columnDecimals, locale],
   );
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] =

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "../lib/format-locale";
 import * as echarts from "echarts/core";
 import { SankeyChart as ESankeyChart } from "echarts/charts";
 import { TitleComponent, TooltipComponent } from "echarts/components";
@@ -93,6 +94,7 @@ function SankeyChart({
   // The empty-state colour comes from the theme, so this memo has to
   // rebuild on a toggle — a DOM read inside it froze at mount (#1286).
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   // Margins are measured on a canvas in the face as it is then: a dependency
   // of the memo, so they are measured again once the face has loaded.
   const fontReady = useChartFontReady();
@@ -133,7 +135,7 @@ function SankeyChart({
           return v === undefined
             ? 0
             : measureTextWidth(
-                `${n.name} ${formatNumber(v, { context: "label" })}`,
+                `${n.name} ${formatNumber(v, { context: "label", locale })}`,
                 12,
               );
         }),
@@ -198,6 +200,7 @@ function SankeyChart({
             formatter: (p: { name: string; value?: unknown }) => {
               const value = formatNumber(p.value as number, {
                 context: "label",
+                locale,
               });
               return `${fitName(p.name, value, labelLimit)} {v|${value}}`;
             },
@@ -236,6 +239,7 @@ function SankeyChart({
     stylingRules,
     paramValues,
     dark,
+    locale,
     fontReady,
   ]);
 

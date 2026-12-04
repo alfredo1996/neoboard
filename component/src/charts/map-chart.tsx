@@ -10,7 +10,8 @@ import { MAP_CLUSTER } from "./theme";
 import { useDarkMode } from "./use-dark-mode";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
-import { escapeHtml } from "./chart-utils";
+import { escapeHtml, formatNumber } from "./chart-utils";
+import { useFormatLocale } from "../lib/format-locale";
 import { unknownTilePlaceholders } from "@/components/composed/chart-options/validate-tile-template";
 
 /** `none` draws no basemap at all — plain ground, zero tile requests (#1685). */
@@ -150,12 +151,20 @@ function buildClusterIcon(count: number, dark: boolean) {
 /** A single marker's clickable circle is never smaller than this diameter. */
 const MARKER_HIT_DIAMETER = 24;
 
-function buildPropertiesTooltip(marker: MapMarker): string {
+function buildPropertiesTooltip(
+  marker: MapMarker,
+  locale: string | undefined,
+): string {
   const parts: string[] = [];
   if (marker.label) parts.push(`<b>${escapeHtml(marker.label)}</b>`);
   if (marker.properties && Object.keys(marker.properties).length > 0) {
     for (const [k, v] of Object.entries(marker.properties)) {
-      parts.push(`<b>${escapeHtml(k)}:</b> ${escapeHtml(String(v))}`);
+      // A number follows the dashboard's locale (#2483); no locale is String().
+      const text =
+        locale && typeof v === "number"
+          ? formatNumber(v, { context: "tooltip", locale })
+          : String(v);
+      parts.push(`<b>${escapeHtml(k)}:</b> ${escapeHtml(text)}`);
     }
   }
   return parts.join("<br/>");
@@ -183,6 +192,7 @@ function MapChart({
   className,
 }: MapChartProps) {
   const dark = useDarkMode();
+  const locale = useFormatLocale();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -361,7 +371,7 @@ function MapChart({
       });
 
       // Tooltip: properties take priority, then label
-      const tooltipHtml = buildPropertiesTooltip(m);
+      const tooltipHtml = buildPropertiesTooltip(m, locale);
       if (tooltipHtml) {
         circleMarker.bindTooltip(tooltipHtml);
       } else if (m.label) {
@@ -387,6 +397,7 @@ function MapChart({
     stylingRules,
     paramValues,
     dark,
+    locale,
   ]);
 
   // Auto-fit bounds — kept in its own effect so that rebuilding markers (for a

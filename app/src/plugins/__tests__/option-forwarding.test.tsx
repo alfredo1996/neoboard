@@ -8,6 +8,7 @@ import { ganttPlugin } from "../gantt";
 import { linePlugin } from "../line";
 import { piePlugin } from "../pie";
 import { sunburstPlugin } from "../sunburst";
+import { FormatLocaleProvider } from "@neoboard/components/format-locale";
 import { singleValuePlugin } from "../single-value";
 import { transformToValueData } from "../single-value/transform";
 
@@ -30,6 +31,7 @@ vi.mock("next/dynamic", () => ({
         data-trend-label={
           (props.trend as { label?: string } | undefined)?.label ?? ""
         }
+        data-title={props.title === undefined ? undefined : String(props.title)}
         data-value={String(props.value ?? "")}
         data-value-type={props.value === null ? "null" : typeof props.value}
         data-decimal-places={String(props.decimalPlaces ?? "")}
@@ -89,6 +91,18 @@ describe("gauge thresholdZones forwarding (#1397)", () => {
   });
 });
 
+describe("single-value title (#2287)", () => {
+  it("does not hand a stale chartOptions title to the chart", () => {
+    render(
+      <SingleValueComponent
+        data={transformToValueData([{ value: 7 }])}
+        settings={{ title: "Lifetime revenue" }}
+      />,
+    );
+    expect(screen.getByTestId("chart").getAttribute("data-title")).toBeNull();
+  });
+});
+
 describe("single-value trendEnabled forwarding (#1397)", () => {
   /** The shape the editor's own instruction produces: two rows, label + value. */
   const twoRows = [
@@ -106,6 +120,20 @@ describe("single-value trendEnabled forwarding (#1397)", () => {
     const el = screen.getByTestId("chart");
     expect(el.getAttribute("data-trend-direction")).toBe("up");
     expect(el.getAttribute("data-trend-label")).toBe("25.0%");
+  });
+
+  it("writes the trend percentage in the dashboard locale (#2483)", () => {
+    render(
+      <FormatLocaleProvider locale="it-IT">
+        <SingleValueComponent
+          data={transformToValueData(twoRows)}
+          settings={{ trendEnabled: true }}
+        />
+      </FormatLocaleProvider>,
+    );
+    expect(screen.getByTestId("chart").getAttribute("data-trend-label")).toBe(
+      "25,0%",
+    );
   });
 
   it("renders a downward trend when the value fell", () => {
