@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4.3.0
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.16.4 # the chart tests need >= 3.13 (--dry-run=client for NOTES)
       - uses: actions/setup-node@v7
@@ -95,7 +95,7 @@ jobs:
       LOCAL_TAG: ci-head
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4.3.0
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.16.4
       - uses: helm/kind-action@v1.12.0
