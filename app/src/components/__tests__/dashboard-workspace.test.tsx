@@ -1795,6 +1795,8 @@ describe("DashboardWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /Region/ }));
     expect(useDashboardStore.getState().activePageIndex).toBe(1);
     expect(scrollToWidgetWhenReady).toHaveBeenCalledWith("sel");
+    // the widget scrolls itself; the page-top reset stays out of its way (#2623)
+    expect(scrollSpy).not.toHaveBeenCalled();
   });
 
   // #2623 — the pages share one scroll container, so a switch kept the old offset.
@@ -1824,9 +1826,29 @@ describe("DashboardWorkspace", () => {
       );
     });
 
-    it("leaves the scroll to the widget when the switch carries a widget target", () => {
+    it("does not scroll when the dashboard's data first lands, ?page= included", () => {
+      searchParams = new URLSearchParams("page=1");
+      mockUseDashboard.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isFetching: true,
+      });
+      const { rerender } = render(
+        <DashboardWorkspace id="d1" editMode={false} />,
+      );
+      mockUseDashboard.mockReturnValue({
+        data: makeDashboard(2),
+        isLoading: false,
+        isFetching: false,
+      });
+      rerender(<DashboardWorkspace id="d1" editMode={false} />);
+      expect(useDashboardStore.getState().activePageIndex).toBe(1);
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
+
+    it("a widget jump within the current page does not swallow the next tab switch", () => {
       const d = makeDashboard(2);
-      d.layoutJson.pages[1].widgets.push({
+      d.layoutJson.pages[0].widgets.push({
         id: "sel",
         chartType: "parameter-select",
         connectionId: "c1",
@@ -1843,8 +1865,10 @@ describe("DashboardWorkspace", () => {
       render(<DashboardWorkspace id="d1" editMode={false} />);
       fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
       fireEvent.click(screen.getByRole("button", { name: /Region/ }));
-      expect(useDashboardStore.getState().activePageIndex).toBe(1);
+      expect(scrollToWidgetWhenReady).toHaveBeenCalledWith("sel");
       expect(scrollSpy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
     });
   });
 

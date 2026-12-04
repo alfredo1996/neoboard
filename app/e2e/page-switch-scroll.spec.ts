@@ -67,10 +67,9 @@ test.describe("Page switch starts at the top (#2623)", () => {
 
       await cell.click();
 
-      await expect(page.getByRole("tab", { name: "Target" })).toHaveAttribute(
-        "data-state",
-        "active",
-      );
+      await expect(
+        page.getByRole("tab", { name: "Target", exact: true }),
+      ).toHaveAttribute("data-state", "active");
       await expect
         .poll(() => main.evaluate((m) => m.scrollTop), { timeout: 5_000 })
         .toBe(0);
