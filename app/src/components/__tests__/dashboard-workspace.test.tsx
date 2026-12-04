@@ -1801,7 +1801,7 @@ describe("DashboardWorkspace", () => {
 
   // #2623 — the pages share one scroll container, so a switch kept the old offset.
   describe("scroll on page switch (#2623)", () => {
-    it("does not scroll on the first render", () => {
+    it("does not scroll on the mount commit", () => {
       mockUseDashboard.mockReturnValue({
         data: makeDashboard(2),
         isLoading: false,
@@ -1826,8 +1826,7 @@ describe("DashboardWorkspace", () => {
       );
     });
 
-    it("does not scroll when the dashboard's data first lands, ?page= included", () => {
-      searchParams = new URLSearchParams("page=1");
+    it("the first switch after a cold load scrolls to the top", () => {
       mockUseDashboard.mockReturnValue({
         data: undefined,
         isLoading: true,
@@ -1842,8 +1841,28 @@ describe("DashboardWorkspace", () => {
         isFetching: false,
       });
       rerender(<DashboardWorkspace id="d1" editMode={false} />);
-      expect(useDashboardStore.getState().activePageIndex).toBe(1);
-      expect(scrollSpy).not.toHaveBeenCalled();
+      scrollSpy.mockClear();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy.mock.contexts[0]).toBe(
+        screen.getByTestId("dashboard-root"),
+      );
+    });
+
+    it("the first switch after a refetch that reloads the layout scrolls to the top", () => {
+      const { rerender } = render(
+        <DashboardWorkspace id="d1" editMode={true} />,
+      );
+      const bumped = makeDashboard();
+      bumped.version = 2;
+      dashboard = bumped;
+      rerender(<DashboardWorkspace id="d1" editMode={true} />);
+      scrollSpy.mockClear();
+      fireEvent.click(screen.getAllByTestId("page-tab")[1]);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy.mock.contexts[0]).toBe(
+        screen.getByTestId("dashboard-root"),
+      );
     });
 
     it("a widget jump within the current page does not swallow the next tab switch", () => {

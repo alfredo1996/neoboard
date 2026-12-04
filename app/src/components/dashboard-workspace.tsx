@@ -394,28 +394,16 @@ export function DashboardWorkspace({
 
   // A page switch starts the new page at the top (#2623). The pages share one
   // scroll container (the shell's <main>), so scrollIntoView on our root moves
-  // whichever ancestor scrolls. Left alone: the page the dashboard's data
-  // lands on (reload, ?page= deep link, first visit), where the browser keeps
-  // its restoration, and a switch that asks for a widget, which scrolls there
-  // itself.
+  // whichever ancestor scrolls. Skipped: the mount commit, and a switch that
+  // asks for a widget, which scrolls there itself.
+  // ponytail: on a cold load the page id also changes when the data lands, so
+  // this runs then too. <main> is at the top at that point and browsers do not
+  // restore an inner scroller, so nothing a reader sees moves. Gate on the
+  // load if <main> ever gets scroll restoration.
   const rootRef = useRef<HTMLDivElement>(null);
   const prevActivePageId = useRef(activePageId);
-  const seenLoadStamp = useRef<string | null>(null);
   const widgetTargetRef = useRef(false);
   useEffect(() => {
-    if (seenLoadStamp.current !== loadedStampRef.current) {
-      // The store just took a server layout (and the ?page= with it); the
-      // page it picked is the baseline, not a switch. Read it from the store:
-      // this commit may still show the skeleton-era page.
-      seenLoadStamp.current = loadedStampRef.current;
-      const { pages } = layoutRef.current;
-      const i = Math.min(
-        Math.max(useDashboardStore.getState().activePageIndex, 0),
-        pages.length - 1,
-      );
-      prevActivePageId.current = pages[i]?.id;
-      return;
-    }
     if (prevActivePageId.current === activePageId) return;
     prevActivePageId.current = activePageId;
     if (widgetTargetRef.current) {
