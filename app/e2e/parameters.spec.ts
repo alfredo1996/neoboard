@@ -2696,7 +2696,7 @@ test.describe("Action rules — multi-rule editor", () => {
       // A table rule has "Value from" too, and it starts on the clicked cell (#2624)
       await expect(
         dialog
-          .getByRole("group", { name: "Rule 1" })
+          .getByRole("group", { name: "Rule 1", exact: true })
           .getByRole("combobox", { name: "Value from", exact: true }),
       ).toHaveText("Clicked cell");
 
