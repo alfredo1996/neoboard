@@ -8,6 +8,7 @@ import {
   CreatableCombobox,
   SegmentedControl,
   SettingRow,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -50,15 +51,27 @@ const THEN_OPTIONS: { value: RuleType; label: string }[] = [
 const setsParameter = (t: RuleType) => t !== "navigate-to-page";
 const opensPage = (t: RuleType) => t !== "set-parameter";
 
+function tableValue(valueColumn: string | undefined): ReactNode {
+  return valueColumn ? (
+    <>
+      the row&apos;s <b>{valueColumn}</b>
+    </>
+  ) : (
+    "its value"
+  );
+}
+
+/** Select items cannot be empty, so "no column" needs a name of its own. */
+const CLICKED_CELL = "cell";
+const COLUMN = "col:";
+
 /** What a click does, in words that follow the rule's inputs (#2406). */
 export function ruleSentence(
   rule: ClickActionRule,
   isTable: boolean,
   pageTitle: string | undefined,
 ): ReactNode {
-  const source = isTable
-    ? rule.triggerColumn
-    : rule.parameterMapping?.sourceField;
+  const source = rule.parameterMapping?.sourceField;
   const name = rule.parameterMapping?.parameterName;
   const what = isTable ? (
     <>
@@ -69,8 +82,12 @@ export function ruleSentence(
   );
   const set = (
     <>
-      sets {name ? <code>$param_{name}</code> : "a parameter"} to its{" "}
-      {!isTable && source ? <b>{source}</b> : "value"}
+      sets {name ? <code>$param_{name}</code> : "a parameter"} to{" "}
+      {isTable ? (
+        tableValue(rule.valueColumn)
+      ) : (
+        <>its {source ? <b>{source}</b> : "value"}</>
+      )}
     </>
   );
   const open = <>opens {pageTitle ? <b>{pageTitle}</b> : "a page"}</>;
@@ -121,8 +138,11 @@ function RuleGroup({
   onDelete,
 }: Readonly<RuleGroupProps>) {
   const n = index + 1;
+  // The ontology suggestion follows the column whose value the parameter gets.
   const field =
-    (isTable ? rule.triggerColumn : rule.parameterMapping?.sourceField) ?? "";
+    (isTable
+      ? rule.valueColumn || rule.triggerColumn
+      : rule.parameterMapping?.sourceField) ?? "";
   const offered = conceptsForField(concepts, connectionId, field, terms);
   const pageTitle = pages.find((p) => p.id === rule.targetPageId)?.title;
   const mapping = rule.parameterMapping;
@@ -154,15 +174,60 @@ function RuleGroup({
         </Button>
       </div>
       {isTable ? (
-        <SettingRow label="Column">
-          <FieldSelectorInput
-            value={rule.triggerColumn ?? ""}
-            onChange={(v) => onChange({ triggerColumn: v })}
-            fields={fields}
-            label="Column"
-            placeholder="Select column..."
-          />
-        </SettingRow>
+        <>
+          <SettingRow label="Column">
+            <FieldSelectorInput
+              value={rule.triggerColumn ?? ""}
+              onChange={(v) => onChange({ triggerColumn: v })}
+              fields={fields}
+              label="Column"
+              placeholder="Select column..."
+            />
+          </SettingRow>
+          <SettingRow label="Value from">
+            {fields.length > 0 ? (
+              <Select
+                // Columns carry a prefix, so a column called like the
+                // sentinel is still a column.
+                value={
+                  rule.valueColumn
+                    ? `${COLUMN}${rule.valueColumn}`
+                    : CLICKED_CELL
+                }
+                onValueChange={(v) =>
+                  onChange({
+                    valueColumn:
+                      v === CLICKED_CELL ? undefined : v.slice(COLUMN.length),
+                  })
+                }
+              >
+                <SelectTrigger aria-label="Value from">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CLICKED_CELL}>Clicked cell</SelectItem>
+                  {(rule.valueColumn && !fields.includes(rule.valueColumn)
+                    ? [...fields, rule.valueColumn]
+                    : fields
+                  ).map((f) => (
+                    <SelectItem key={f} value={`${COLUMN}${f}`}>
+                      {f}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                aria-label="Value from"
+                value={rule.valueColumn ?? ""}
+                onChange={(e) =>
+                  onChange({ valueColumn: e.target.value || undefined })
+                }
+                placeholder="Clicked cell"
+              />
+            )}
+          </SettingRow>
+        </>
       ) : (
         <SettingRow label="Value from">
           <FieldSelectorInput
@@ -303,7 +368,11 @@ export function InteractionSection({
               terms={terms}
               connectionId={connectionId}
               onChange={(patch) =>
-                setRules(updateItemInList(rules, rule.id, patch))
+                setRules(
+                  // An unset valueColumn is undefined, which JSON and the
+                  // editor's stableStringify both drop.
+                  updateItemInList(rules, rule.id, patch),
+                )
               }
               onDelete={() => setRules(removeItemFromList(rules, rule.id))}
             />

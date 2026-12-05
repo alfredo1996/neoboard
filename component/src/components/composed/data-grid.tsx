@@ -306,7 +306,12 @@ export interface DataGridProps<TData> {
    * shown — no overflow, no wasted space (#16).
    */
   containerHeight?: number;
-  onCellClick?: (info: { column: string; value: unknown }) => void;
+  onCellClick?: (info: {
+    column: string;
+    value: unknown;
+    /** The clicked row as the grid holds it, so a caller can read other columns. */
+    row: TData;
+  }) => void;
   /** Restrict which columns are clickable. Undefined = all columns; empty = none. */
   clickableColumns?: string[];
   onSelectionChange?: (selectedRows: TData[]) => void;
@@ -914,6 +919,7 @@ function DataGrid<TData>({
                                 onCellClick({
                                   column: cell.column.id,
                                   value: cell.getValue(),
+                                  row: row.original,
                                 });
                               }}
                             >

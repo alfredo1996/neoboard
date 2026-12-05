@@ -401,6 +401,8 @@ export interface ClickActionRule {
   id: string;
   /** For tables: which column triggers this rule. */
   triggerColumn?: string;
+  /** For tables: the column of the clicked row the parameter takes. Unset = the clicked cell. */
+  valueColumn?: string;
   type: "set-parameter" | "navigate-to-page" | "set-parameter-and-navigate";
   parameterMapping?: {
     parameterName: string;

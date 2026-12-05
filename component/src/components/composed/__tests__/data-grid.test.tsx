@@ -88,6 +88,7 @@ describe("DataGrid", () => {
     expect(onCellClick).toHaveBeenCalledWith({
       column: "name",
       value: "Alice",
+      row: data[0],
     });
   });
 
@@ -113,12 +114,14 @@ describe("DataGrid", () => {
     expect(onCellClick).toHaveBeenCalledWith({
       column: "name",
       value: "Alice",
+      row: data[0],
     });
     onCellClick.mockClear();
     await user.keyboard(" ");
     expect(onCellClick).toHaveBeenCalledWith({
       column: "name",
       value: "Alice",
+      row: data[0],
     });
   });
 
@@ -305,6 +308,7 @@ describe("DataGrid", () => {
       expect(onCellClick).toHaveBeenCalledWith({
         column: "name",
         value: "Alice",
+        row: data[0],
       });
     });
 

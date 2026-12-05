@@ -35,6 +35,8 @@ function TablePluginComponent({
               onChartClick({
                 _clickedColumn: info.column,
                 _clickedValue: info.value,
+                // Own key: a query column may be called _clickedValue.
+                _clickedRow: info.row,
               })
           : undefined
       }

@@ -759,6 +759,128 @@ describe("resolveClickActions", () => {
   });
 });
 
+// ─── table "Value from" (#2624) ───────────────────────────────────────
+
+describe("resolveClickActions: table valueColumn (#2624)", () => {
+  const row = { name: "Alice", id: 42, email: "a@x.io" };
+  const tableWidget = (rules: NonNullable<ClickAction["rules"]>) =>
+    makeWidget({
+      chartType: "table",
+      settings: {
+        title: "Users",
+        clickAction: { type: "set-parameter", rules },
+      },
+    });
+  const rule = (
+    over: Partial<NonNullable<ClickAction["rules"]>[number]> = {},
+  ): NonNullable<ClickAction["rules"]>[number] => ({
+    id: "r1",
+    triggerColumn: "name",
+    type: "set-parameter",
+    parameterMapping: { parameterName: "customer", sourceField: "email" },
+    ...over,
+  });
+  const click = (extra: Record<string, unknown> = {}) => ({
+    _clickedColumn: "name",
+    _clickedValue: "Alice",
+    _clickedRow: row,
+    ...extra,
+  });
+
+  it("sets the value of another column of the clicked row", () => {
+    const result = resolveClickActions(
+      tableWidget([rule({ valueColumn: "id" })]),
+      click(),
+    );
+    expect(result).toEqual({
+      setParameter: {
+        parameterName: "customer",
+        value: 42,
+        label: "Users",
+        sourceField: "id",
+      },
+    });
+  });
+
+  it("without valueColumn sets the clicked cell, whatever the stale sourceField names", () => {
+    const result = resolveClickActions(tableWidget([rule()]), click());
+    expect(result?.setParameter).toEqual({
+      parameterName: "customer",
+      value: "Alice",
+      label: "Users",
+      sourceField: "name",
+    });
+  });
+
+  it("sets nothing when valueColumn is not in the row", () => {
+    expect(
+      resolveClickActions(
+        tableWidget([rule({ valueColumn: "gone" })]),
+        click(),
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the value from the row, not from a query column named like a control key", () => {
+    const result = resolveClickActions(
+      tableWidget([rule({ valueColumn: "_clickedValue" })]),
+      click({ _clickedRow: { name: "Alice", _clickedValue: "from-row" } }),
+    );
+    expect(result?.setParameter?.value).toBe("from-row");
+  });
+
+  it("a graph node in the value column sets its elementId", () => {
+    const node = {
+      $type: "node",
+      elementId: "4:abc:1",
+      labels: ["P"],
+      properties: {},
+    };
+    const result = resolveClickActions(
+      tableWidget([rule({ valueColumn: "n" })]),
+      click({ _clickedRow: { name: "Alice", n: node } }),
+    );
+    expect(result?.setParameter?.value).toBe("4:abc:1");
+  });
+
+  it("a null in the value column sets the parameter to null", () => {
+    const result = resolveClickActions(
+      tableWidget([rule({ valueColumn: "id" })]),
+      click({ _clickedRow: { name: "Alice", id: null } }),
+    );
+    expect(result?.setParameter?.value).toBeNull();
+  });
+
+  it("only the first rule on the clicked column runs", () => {
+    const result = resolveClickActions(
+      tableWidget([
+        rule({ valueColumn: "id" }),
+        rule({
+          id: "r2",
+          parameterMapping: { parameterName: "other", sourceField: "x" },
+        }),
+      ]),
+      click(),
+    );
+    expect(result?.setParameter?.parameterName).toBe("customer");
+    expect(result?.setParameters).toBeUndefined();
+  });
+
+  it("a legacy single action (no rules) keeps setting the clicked cell", () => {
+    const widget = makeWidget({
+      chartType: "table",
+      settings: {
+        clickAction: {
+          type: "set-parameter",
+          parameterMapping: { parameterName: "customer", sourceField: "id" },
+        },
+      },
+    });
+    const result = resolveClickActions(widget, click());
+    expect(result?.setParameter?.value).toBe("Alice");
+  });
+});
+
 // ─── deriveClickableColumns ───────────────────────────────────────────
 
 describe("deriveClickableColumns", () => {
