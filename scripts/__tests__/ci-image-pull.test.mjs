@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -12,9 +12,11 @@ const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 const WORKFLOWS = join(ROOT, ".github/workflows");
 const CI = readFileSync(join(WORKFLOWS, "ci.yml"), "utf8");
 
-/** The `pull() { … }` function as written in ci.yml, dedented. */
+/** The `pull() { … }` function as written in scripts/docker-pull.sh, dedented. */
 function pullHelper() {
-  const lines = CI.split("\n");
+  const file = join(ROOT, "scripts/docker-pull.sh");
+  if (!existsSync(file)) return null;
+  const lines = readFileSync(file, "utf8").split("\n");
   const start = lines.findIndex((l) => /^\s*pull\(\) \{\s*$/.test(l));
   if (start === -1) return null;
   const indent = lines[start].match(/^\s*/)[0];
@@ -50,6 +52,72 @@ function runPull(failures) {
     stdout,
   };
 }
+
+// #2587: the unit job's connection tests started images that Testcontainers
+// pulled mid-test, once, with no retry. Both sides are read from the files.
+
+/** The lines of one job in ci.yml. */
+function job(name) {
+  const lines = CI.split("\n");
+  const start = lines.findIndex((l) => l === `  ${name}:`);
+  const end = lines.findIndex((l, i) => i > start && /^ {2}[a-z0-9-]+:$/.test(l));
+  return lines.slice(start, end === -1 ? undefined : end);
+}
+
+/** Every image a connection test starts: `Container("image:tag")`. */
+function testImages() {
+  const dir = join(ROOT, "connection/__tests__");
+  const files = readdirSync(dir, { recursive: true }).filter((f) =>
+    f.endsWith(".ts"),
+  );
+  return new Set(
+    files.flatMap((f) =>
+      [
+        ...readFileSync(join(dir, f), "utf8").matchAll(
+          /Container\(\s*"([^"\s]+:[^"\s]+)"/g,
+        ),
+      ].map((m) => m[1]),
+    ),
+  );
+}
+
+const UNIT = job("unit-tests");
+const SERVICE_IMAGES = new Set(
+  UNIT.map((l) => l.match(/^\s+image: (\S+)/)?.[1]).filter(Boolean),
+);
+const isCommunity = (i) => /^neo4j:.*-community$/.test(i);
+
+describe("the unit job does not pull images mid-test (#2587)", () => {
+  it("finds the images the connection tests start and the job's services", () => {
+    expect(testImages().size).toBeGreaterThan(0);
+    expect(SERVICE_IMAGES.size).toBeGreaterThan(0);
+  });
+
+  it("pre-pulls, before the tests, every test image that is not a service", () => {
+    const testStep = UNIT.findIndex((l) => l.includes("Run unit tests"));
+    const pulled = new Set(
+      UNIT.slice(0, testStep)
+        .map((l) => l.trim().match(/^pull (\S+)/)?.[1])
+        .filter(Boolean),
+    );
+    const missing = [...testImages()].filter(
+      (i) => !SERVICE_IMAGES.has(i) && !pulled.has(i),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("pulls through the retrying helper", () => {
+    expect(UNIT.join("\n")).toContain("source scripts/docker-pull.sh");
+  });
+
+  it("starts no Neo4j community image but the job's own service", () => {
+    const service = [...SERVICE_IMAGES].filter(isCommunity);
+    expect(service).toHaveLength(1);
+    expect(
+      [...testImages()].filter((i) => isCommunity(i) && i !== service[0]),
+    ).toEqual([]);
+  });
+});
 
 describe("CI image pulls retry a registry blip (#1922)", () => {
   it("defines the pull helper in ci.yml", () => {

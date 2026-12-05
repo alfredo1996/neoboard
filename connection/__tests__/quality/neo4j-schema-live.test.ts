@@ -64,7 +64,7 @@ async function runRead(query: string, params: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  container = await new Neo4jContainer("neo4j:5-community")
+  container = await new Neo4jContainer("neo4j:5.26-community")
     .withPassword("schema-live-test-pw")
     .start();
   connection = new Neo4jConnectionModule(getAuth());

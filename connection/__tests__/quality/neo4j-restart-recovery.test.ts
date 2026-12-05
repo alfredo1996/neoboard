@@ -65,7 +65,7 @@ beforeAll(async () => {
   // the restart this suite exercises. Free for this run, so two runs at once
   // do not both claim one constant (#1929).
   ({ value: container, port: boltPort } = await onFreePort((port) =>
-    new Neo4jContainer("neo4j:5-community")
+    new Neo4jContainer("neo4j:5.26-community")
       .withPassword("recovery-test-pw")
       .withExposedPorts({ container: 7687, host: port }, 7474)
       .start(),
