@@ -218,11 +218,14 @@ describe("Interaction, Rules and Write mode rows", () => {
       triggerColumn: "name",
       parameterMapping: { parameterName: "customer", sourceField: "name" },
     };
-    const open = (rule: ClickActionRule) => {
+    const open = (
+      rule: ClickActionRule,
+      availableFields: string[] = ["name", "id"],
+    ) => {
       useWidgetEditorStore.setState({
         clickActionEnabled: true,
         chartType: "table",
-        availableFields: ["name", "id"],
+        availableFields,
         actionRules: [rule],
       });
       render(<InteractionSection clickActionCollisions={[]} pages={PAGES} />);
@@ -242,7 +245,26 @@ describe("Interaction, Rules and Write mode rows", () => {
     it("Clicked cell clears valueColumn", async () => {
       open({ ...tableRule, valueColumn: "id" });
       await pickOption("Value from", "Clicked cell");
-      expect(store().actionRules[0]).not.toHaveProperty("valueColumn");
+      expect(store().actionRules[0].valueColumn).toBeUndefined();
+    });
+
+    it("shows a saved column the query no longer returns", () => {
+      open({ ...tableRule, valueColumn: "gone" }, ["name"]);
+      expect(
+        screen.getByRole("combobox", { name: "Value from" }),
+      ).toHaveTextContent("gone");
+    });
+
+    it("lets the author type the column while no fields are loaded", async () => {
+      open(tableRule, []);
+      await userEvent.type(screen.getByLabelText("Value from"), "id");
+      expect(store().actionRules[0].valueColumn).toBe("id");
+    });
+
+    it("saves a column called like the Clicked cell option as a column", async () => {
+      open(tableRule, ["name", "__clicked_cell__"]);
+      await pickOption("Value from", "__clicked_cell__");
+      expect(store().actionRules[0].valueColumn).toBe("__clicked_cell__");
     });
 
     it("the sentence names the value column", () => {

@@ -255,7 +255,10 @@ function ColumnsControl({
   describedBy,
   columns,
 }: ControlProps & { readonly columns?: string[] }) {
-  const csv = asText(value ?? option.default);
+  // A saved array (an imported layout) shows like the string the editor writes.
+  const csv = Array.isArray(value)
+    ? value.join(",")
+    : asText(value ?? option.default);
   // Fall back to text input when columns are not yet available (no preview query)
   if (!columns?.length) {
     return (

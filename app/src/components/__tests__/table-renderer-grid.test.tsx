@@ -8,7 +8,7 @@
  * show. A column of primitives keeps the grid's own filter and comparators.
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
@@ -29,6 +29,7 @@ vi.mock("@neoboard/components", async () => {
 });
 
 import { TableRenderer } from "../table-renderer";
+import { resolveClickActions } from "@/lib/widget/resolve-click-action";
 
 const node = (id: string, labels: string[], properties: object) => ({
   $type: "node",
@@ -321,14 +322,21 @@ describe("TableRenderer hidden columns (#2624)", () => {
     expect(screen.getByText("No results.")).toBeInTheDocument();
   });
 
-  it("ignores a hidden column named in Group by", () => {
+  it("ignores a hidden column named in Group by and still groups by a shown one", () => {
+    // Pins what the reader sees. It is green without any filter of Group by
+    // too: TanStack drops a grouping id that is not a column.
     render(
       <TableRenderer
         data={rows}
-        settings={{ ...hidden, enableGrouping: true, groupBy: ["id"] }}
+        settings={{
+          ...hidden,
+          enableGrouping: true,
+          groupBy: ["id", "name"],
+        }}
       />,
     );
-    expect(screen.getByText("Alice")).toBeInTheDocument();
+    // Grouped by name only: one group row per name.
+    expect(document.querySelector("tbody")?.textContent).toBe("Alice(1)Bob(1)");
   });
 
   it("describes the table by its drawn columns", () => {
@@ -351,6 +359,46 @@ describe("TableRenderer hidden columns (#2624)", () => {
     });
   });
 
+  it("a click on a shown cell sets the parameter to the hidden column's value", async () => {
+    // The whole chain below the plugin: grid click, point, resolver.
+    const widget = {
+      id: "w",
+      chartType: "table",
+      connectionId: "c",
+      query: "q",
+      settings: {
+        clickAction: {
+          type: "set-parameter",
+          rules: [
+            {
+              id: "r",
+              triggerColumn: "name",
+              type: "set-parameter",
+              valueColumn: "id",
+              parameterMapping: { parameterName: "p", sourceField: "name" },
+            },
+          ],
+        },
+      },
+    } as unknown as Parameters<typeof resolveClickActions>[0];
+    let resolved: unknown;
+    render(
+      <TableRenderer
+        data={rows}
+        settings={hidden}
+        onCellClick={(i) => {
+          resolved = resolveClickActions(widget, {
+            _clickedColumn: i.column,
+            _clickedValue: i.value,
+            _clickedRow: i.row,
+          })?.setParameter?.value;
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Bob" }));
+    expect(resolved).toBe(77);
+  });
+
   it("with every column hidden shows the empty message", () => {
     render(
       <TableRenderer
@@ -364,4 +412,76 @@ describe("TableRenderer hidden columns (#2624)", () => {
     );
     expect(screen.getByText("Nothing")).toBeInTheDocument();
   });
+});
+
+describe("TableRenderer grouping across re-renders", () => {
+  it("keeps the groups open when the same props arrive again", async () => {
+    const data = [
+      { dept: "A", name: "Alice" },
+      { dept: "A", name: "Bob" },
+    ];
+    const props = {
+      data,
+      settings: {
+        enablePagination: false,
+        enableGrouping: true,
+        groupBy: "dept",
+      },
+    };
+    const { rerender } = render(<TableRenderer {...props} />);
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    // TanStack queues its auto-reset of the expanded state, so settle after
+    // each render.
+    for (let i = 0; i < 2; i++) {
+      rerender(<TableRenderer {...props} />);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    }
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+  });
+});
+
+describe("TableRenderer measures its container after an empty first render", () => {
+  const rows = [{ name: "Alice", id: 42 }];
+
+  const withHeight = (run: () => void) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ height: 300 } as DOMRect);
+    try {
+      run();
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it("shows the rows once a hidden column is shown again", () =>
+    withHeight(() => {
+      const { rerender } = render(
+        <TableRenderer
+          data={rows}
+          settings={{ hiddenColumns: ["name", "id"] }}
+        />,
+      );
+      rerender(
+        <TableRenderer data={rows} settings={{ hiddenColumns: ["id"] }} />,
+      );
+      expect(screen.getByText("Alice")).toBeInTheDocument();
+    }));
+
+  it("shows the rows when they arrive after an empty first render", () =>
+    withHeight(() => {
+      const { rerender } = render(<TableRenderer data={[]} settings={{}} />);
+      rerender(<TableRenderer data={rows} settings={{}} />);
+      expect(screen.getByText("Alice")).toBeInTheDocument();
+    }));
 });

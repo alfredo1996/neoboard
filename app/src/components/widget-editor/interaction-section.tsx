@@ -8,6 +8,7 @@ import {
   CreatableCombobox,
   SegmentedControl,
   SettingRow,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -61,7 +62,8 @@ function tableValue(valueColumn: string | undefined): ReactNode {
 }
 
 /** Select items cannot be empty, so "no column" needs a name of its own. */
-const CLICKED_CELL = "__clicked_cell__";
+const CLICKED_CELL = "cell";
+const COLUMN = "col:";
 
 /** What a click does, in words that follow the rule's inputs (#2406). */
 export function ruleSentence(
@@ -183,28 +185,47 @@ function RuleGroup({
             />
           </SettingRow>
           <SettingRow label="Value from">
-            <Select
-              value={rule.valueColumn || CLICKED_CELL}
-              onValueChange={(v) =>
-                onChange(
-                  v === CLICKED_CELL
-                    ? { valueColumn: undefined }
-                    : { valueColumn: v },
-                )
-              }
-            >
-              <SelectTrigger aria-label="Value from">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={CLICKED_CELL}>Clicked cell</SelectItem>
-                {fields.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {f}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {fields.length > 0 ? (
+              <Select
+                // Columns carry a prefix, so a column called like the
+                // sentinel is still a column.
+                value={
+                  rule.valueColumn
+                    ? `${COLUMN}${rule.valueColumn}`
+                    : CLICKED_CELL
+                }
+                onValueChange={(v) =>
+                  onChange({
+                    valueColumn:
+                      v === CLICKED_CELL ? undefined : v.slice(COLUMN.length),
+                  })
+                }
+              >
+                <SelectTrigger aria-label="Value from">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CLICKED_CELL}>Clicked cell</SelectItem>
+                  {(rule.valueColumn && !fields.includes(rule.valueColumn)
+                    ? [...fields, rule.valueColumn]
+                    : fields
+                  ).map((f) => (
+                    <SelectItem key={f} value={`${COLUMN}${f}`}>
+                      {f}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                aria-label="Value from"
+                value={rule.valueColumn ?? ""}
+                onChange={(e) =>
+                  onChange({ valueColumn: e.target.value || undefined })
+                }
+                placeholder="Clicked cell"
+              />
+            )}
           </SettingRow>
         </>
       ) : (
@@ -348,13 +369,9 @@ export function InteractionSection({
               connectionId={connectionId}
               onChange={(patch) =>
                 setRules(
-                  updateItemInList(rules, rule.id, patch).map((r) => {
-                    // An unset valueColumn is not saved at all.
-                    if (r.id !== rule.id || r.valueColumn !== undefined)
-                      return r;
-                    const { valueColumn: _unset, ...rest } = r;
-                    return rest;
-                  }),
+                  // An unset valueColumn is undefined, which JSON and the
+                  // editor's stableStringify both drop.
+                  updateItemInList(rules, rule.id, patch),
                 )
               }
               onDelete={() => setRules(removeItemFromList(rules, rule.id))}

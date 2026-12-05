@@ -114,6 +114,31 @@ export function resolveClickAction(
   return Object.keys(result).length > 0 ? result : null;
 }
 
+/** The value a rule reads from the clicked point, and the field it names. */
+function readRuleValue(
+  rule: ClickActionRule,
+  point: Record<string, unknown>,
+  sourceField: string,
+): { value: unknown; field: string } {
+  if (!("_clickedValue" in point)) {
+    return { value: point[sourceField], field: sourceField };
+  }
+  const { valueColumn } = rule;
+  if (!valueColumn) {
+    return {
+      value: point._clickedValue,
+      field: (point._clickedColumn as string) || sourceField,
+    };
+  }
+  // Own-key read: the row is query data, a column may be called anything.
+  const row = point._clickedRow as Record<string, unknown> | undefined;
+  return {
+    value:
+      row && Object.hasOwn(row, valueColumn) ? row[valueColumn] : undefined,
+    field: valueColumn,
+  };
+}
+
 /**
  * Resolves a single ClickActionRule against the clicked data point.
  */
@@ -130,25 +155,11 @@ function resolveRuleAction(
     if (!mapping) return null;
     const { parameterName, sourceField } = mapping;
 
-    let value: unknown;
-    let effectiveSourceField: string;
-
-    if ("_clickedValue" in point) {
-      const { valueColumn } = rule;
-      if (valueColumn) {
-        // Own-key read: the row is query data, a column may be called anything.
-        const row = point._clickedRow as Record<string, unknown> | undefined;
-        value =
-          row && Object.hasOwn(row, valueColumn) ? row[valueColumn] : undefined;
-        effectiveSourceField = valueColumn;
-      } else {
-        value = point._clickedValue;
-        effectiveSourceField = (point._clickedColumn as string) || sourceField;
-      }
-    } else {
-      value = point[sourceField];
-      effectiveSourceField = sourceField;
-    }
+    const { value, field: effectiveSourceField } = readRuleValue(
+      rule,
+      point,
+      sourceField,
+    );
 
     if (value === undefined) return null;
     const scalar = clickScalar(value);

@@ -1,4 +1,4 @@
-import { test, expect, ALICE, createTestDashboard } from "./fixtures";
+import { test, expect, ALICE, createTestDashboard, uid } from "./fixtures";
 
 /**
  * #2624: a table click action takes its value from another column of the
@@ -14,7 +14,10 @@ test.describe("Table click action Value from (#2624)", () => {
     page,
   }) => {
     await authPage.login(ALICE.email, ALICE.password);
-    const { id } = await createTestDashboard(page.request, "table-value-2624");
+    const { id } = await createTestDashboard(
+      page.request,
+      `table-value-${uid()}`,
+    );
     try {
       const put = await page.request.put(`/api/dashboards/${id}`, {
         data: {

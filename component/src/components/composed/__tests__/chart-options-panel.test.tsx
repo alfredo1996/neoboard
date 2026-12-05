@@ -338,6 +338,20 @@ describe("OptionRows", () => {
     expect(screen.getByText("city")).toBeInTheDocument();
   });
 
+  it("pre-selects a column-multi-select from a saved array", () => {
+    // An imported layout saves the columns as an array, the editor as a string.
+    render(
+      <OptionRows
+        chartType="table"
+        settings={{ hiddenColumns: ["country", "city"] }}
+        onSettingsChange={vi.fn()}
+        columns={["country", "city", "population"]}
+      />,
+    );
+    expect(screen.getByText("country")).toBeInTheDocument();
+    expect(screen.getByText("city")).toBeInTheDocument();
+  });
+
   it("renders text fallback for column-multi-select when no columns are provided", () => {
     render(
       <OptionRows

@@ -48,29 +48,37 @@ describe("table plugin click point (#2624)", () => {
     });
   });
 
-  it("a column named _clickedValue does not replace the clicked cell", () => {
-    const widget: DashboardWidget = {
-      id: "w",
-      chartType: "table",
-      connectionId: "c",
-      query: "q",
-      settings: {
-        clickAction: {
-          type: "set-parameter",
-          rules: [
-            {
-              id: "r",
-              triggerColumn: "name",
-              type: "set-parameter",
-              parameterMapping: { parameterName: "p", sourceField: "name" },
-            },
-          ],
-        },
+  const widgetWith = (valueColumn?: string): DashboardWidget => ({
+    id: "w",
+    chartType: "table",
+    connectionId: "c",
+    query: "q",
+    settings: {
+      clickAction: {
+        type: "set-parameter",
+        rules: [
+          {
+            id: "r",
+            triggerColumn: "name",
+            type: "set-parameter",
+            valueColumn,
+            parameterMapping: { parameterName: "p", sourceField: "name" },
+          },
+        ],
       },
-    };
+    },
+  });
+
+  // Table of the click path end to end: the plugin builds the point, the
+  // resolver reads it. The row holds a column called like a control key.
+  it.each([
+    ["no valueColumn", undefined, "Alice"],
+    ["another column", "id", 42],
+    ["a column called _clickedValue", "_clickedValue", "evil"],
+  ])("with %s the parameter is %j", (_label, valueColumn, expected) => {
     const point = click().mock.calls[0][0];
-    expect(resolveClickActions(widget, point)?.setParameter?.value).toBe(
-      "Alice",
-    );
+    expect(
+      resolveClickActions(widgetWith(valueColumn), point)?.setParameter?.value,
+    ).toBe(expected);
   });
 });

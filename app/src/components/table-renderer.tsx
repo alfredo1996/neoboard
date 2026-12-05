@@ -146,24 +146,6 @@ export function TableRenderer({
     undefined,
   );
 
-  // Track the container's height so DataGrid can compute the page size.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) {
-        setContainerHeight(entry.contentRect.height);
-      }
-    });
-    observer.observe(el);
-    // Capture the initial height before the first ResizeObserver callback.
-    setContainerHeight(el.getBoundingClientRect().height);
-
-    return () => observer.disconnect();
-  }, []);
-
   const decimalPlaces =
     typeof settings.decimalPlaces === "number" && settings.decimalPlaces >= 0
       ? settings.decimalPlaces
@@ -196,6 +178,27 @@ export function TableRenderer({
       ? Object.keys(records[0]).filter((k) => !hide.has(k))
       : [];
   }, [records, hiddenColumns]);
+
+  // Track the container's height so DataGrid can compute the page size.
+  // The container only exists while there is a table to draw (not behind the
+  // empty message), so the measuring restarts when it mounts.
+  const hasTable = records.length > 0 && shownKeys.length > 0;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        setContainerHeight(entry.contentRect.height);
+      }
+    });
+    observer.observe(el);
+    // Capture the initial height before the first ResizeObserver callback.
+    setContainerHeight(el.getBoundingClientRect().height);
+
+    return () => observer.disconnect();
+  }, [hasTable]);
 
   const aggregationFn = ((settings.aggregationFn as string) || "sum") as
     "sum" | "mean" | "median" | "count" | "min" | "max";
@@ -395,9 +398,10 @@ export function TableRenderer({
           getRowStyle={getRowStyle}
           getCellStyle={getCellStyle}
           enableGrouping={enableGrouping}
-          initialGrouping={initialGrouping?.filter((c) =>
-            shownKeys.includes(c),
-          )}
+          // A hidden column named here is dropped by TanStack itself (it keeps
+          // only grouping ids that are columns), so no filter, which would
+          // also hand the grid a new array on every render.
+          initialGrouping={initialGrouping}
         />
       )}
     </section>

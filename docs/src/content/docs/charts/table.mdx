@@ -85,7 +85,7 @@ FROM customer
 
 Set Hidden Columns to `customer_key`, then make a rule with Column `name` and Value from `customer_key`.
 
-Hidden is not secret. The table does not draw a hidden column, but its values still reach the reader's browser with the rest of the result. Leave a column out of the query if it must not be seen.
+Hidden is not secret. The table does not draw a hidden column, but its values still reach the reader's browser with the rest of the result, and the widget's Export CSV includes them. Leave a column out of the query if it must not be seen.
 
 ## Tips
 
