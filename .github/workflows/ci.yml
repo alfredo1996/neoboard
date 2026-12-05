@@ -186,12 +186,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The one image the connection tests start that is not a service above
-      # (#2587). Testcontainers would pull it mid-test, once, with no retry.
+      # Every image the tests start that is not a service above, and
+      # Testcontainers' own cleanup image (#2587): it would pull each
+      # mid-test, once, with no retry. ci-image-pull.test.mjs compares this
+      # list with the test sources and the installed testcontainers.
       - name: Pre-pull test images
         run: |
           source scripts/docker-pull.sh
           pull neo4j:2025.06-enterprise
+          pull testcontainers/ryuk:0.14.0
 
       # Bounded fan-out (#1240). Five suites started at once put ~13 workers
       # (plus the Postgres/Neo4j containers and connection's Testcontainers) on
@@ -301,11 +304,14 @@ jobs:
           PG_PID=$!
           pull neo4j:5.26-community &
           NEO4J_PID=$!
+          pull testcontainers/ryuk:0.14.0 &
+          RYUK_PID=$!
 
           FAIL=0
           wait $NPM_PID   || FAIL=1
           wait $PG_PID    || FAIL=1
           wait $NEO4J_PID || FAIL=1
+          wait $RYUK_PID  || FAIL=1
           exit $FAIL
 
       - name: Cache Playwright browsers

@@ -53,8 +53,8 @@ function runPull(failures) {
   };
 }
 
-// #2587: the unit job's connection tests started images that Testcontainers
-// pulled mid-test, once, with no retry. Both sides are read from the files.
+// #2587: a test that starts an image Testcontainers has not got pulls it
+// mid-test, once, with no retry. Both sides are read from the files.
 
 /** The lines of one job in ci.yml. */
 function job(name) {
@@ -64,63 +64,118 @@ function job(name) {
   return lines.slice(start, end === -1 ? undefined : end);
 }
 
-/** Every image a connection test starts: `Container("image:tag")`. */
-function testImages() {
-  const dir = join(ROOT, "connection/__tests__");
-  const files = readdirSync(dir, { recursive: true }).filter((f) =>
-    f.endsWith(".ts"),
+/** The job's steps, each as its own lines. */
+function steps(jobLines) {
+  const out = [];
+  for (const l of jobLines) {
+    if (/^ {6}- /.test(l)) out.push([]);
+    out.at(-1)?.push(l);
+  }
+  return out;
+}
+
+const SKIP = new Set(["node_modules", "dist", ".next", "coverage", "storybook-static"]);
+
+/**
+ * Every image-shaped literal ("name:1.2-tag") in the files under `dirs` that
+ * also mention a `Container(`. A literal held in a constant is found; one built
+ * from variables, or in a file with no `Container(`, is not.
+ */
+function testImages(dirs) {
+  const found = new Set();
+  for (const d of dirs) {
+    const files = readdirSync(join(ROOT, d), { recursive: true }).filter(
+      (f) => /\.(ts|tsx|mjs|js)$/.test(f) && !f.split("/").some((p) => SKIP.has(p)),
+    );
+    for (const f of files) {
+      const src = readFileSync(join(ROOT, d, f), "utf8");
+      if (!src.includes("Container(")) continue;
+      for (const m of src.matchAll(/["'`]([a-z][\w./-]*:\d[\w.-]*)["'`]/g)) {
+        found.add(m[1]);
+      }
+    }
+  }
+  return found;
+}
+
+/** The cleanup image the installed Testcontainers starts before any container. */
+function ryukImage() {
+  const src = readFileSync(
+    join(ROOT, "node_modules/testcontainers/build/reaper/reaper.js"),
+    "utf8",
   );
+  return src.match(/"(testcontainers\/ryuk:[\w.-]+)"/)?.[1];
+}
+
+/** Images a job pre-pulls in a real step that comes before its test step. */
+function prePulled(jobLines, testStep) {
+  const all = steps(jobLines);
+  const at = all.findIndex((s) => s.some((l) => testStep.test(l)));
+  expect(at, `no step matching ${testStep} in the job`).toBeGreaterThan(-1);
   return new Set(
-    files.flatMap((f) =>
-      [
-        ...readFileSync(join(dir, f), "utf8").matchAll(
-          /Container\(\s*"([^"\s]+:[^"\s]+)"/g,
-        ),
-      ].map((m) => m[1]),
-    ),
+    all
+      .slice(0, at)
+      .filter((s) => !s.some((l) => /^\s+if:/.test(l)))
+      .filter((s) => s.some((l) => l.trim() === "source scripts/docker-pull.sh"))
+      .flatMap((s) => s.map((l) => l.trim().match(/^pull (\S+)/)?.[1]))
+      .filter(Boolean),
   );
 }
 
 const UNIT = job("unit-tests");
-const SERVICE_IMAGES = new Set(
-  UNIT.map((l) => l.match(/^\s+image: (\S+)/)?.[1]).filter(Boolean),
-);
-const isCommunity = (i) => /^neo4j:.*-community$/.test(i);
+const E2E = job("e2e");
+const serviceImages = (j) =>
+  new Set(j.map((l) => l.match(/^\s+image: (\S+)/)?.[1]).filter(Boolean));
 
-describe("the unit job does not pull images mid-test (#2587)", () => {
-  it("finds the images the connection tests start and the job's services", () => {
-    expect(testImages().size).toBeGreaterThan(0);
-    expect(SERVICE_IMAGES.size).toBeGreaterThan(0);
+// Where each job's tests start containers, and the step that runs them.
+const JOBS = [
+  {
+    name: "unit",
+    lines: UNIT,
+    dirs: ["connection", "app/src", "cli", "connector-sdk", "component"],
+    testStep: /name: Run unit tests/,
+  },
+  { name: "e2e", lines: E2E, dirs: ["app/e2e"], testStep: /name: Run E2E tests/ },
+];
+
+describe("no job pulls an image mid-test (#2587)", () => {
+  it.each(JOBS)("$name: finds the test images and services", ({ lines, dirs }) => {
+    expect(testImages(dirs).size).toBeGreaterThan(0);
+    expect(ryukImage()).toMatch(/^testcontainers\/ryuk:/);
+    expect(lines.length).toBeGreaterThan(0);
   });
 
-  it("pre-pulls, before the tests, every test image that is not a service", () => {
-    const testStep = UNIT.findIndex((l) => l.includes("Run unit tests"));
-    const pulled = new Set(
-      UNIT.slice(0, testStep)
-        .map((l) => l.trim().match(/^pull (\S+)/)?.[1])
-        .filter(Boolean),
-    );
-    const missing = [...testImages()].filter(
-      (i) => !SERVICE_IMAGES.has(i) && !pulled.has(i),
-    );
-    expect(missing).toEqual([]);
-  });
+  it.each(JOBS)(
+    "$name: pre-pulls, before the tests, every image they start",
+    ({ lines, dirs, testStep }) => {
+      const have = new Set([...serviceImages(lines), ...prePulled(lines, testStep)]);
+      const missing = [...testImages(dirs), ryukImage()].filter((i) => !have.has(i));
+      expect(missing).toEqual([]);
+    },
+  );
 
-  it("pulls through the retrying helper", () => {
-    expect(UNIT.join("\n")).toContain("source scripts/docker-pull.sh");
-  });
-
-  it("starts no Neo4j community image but the job's own service", () => {
-    const service = [...SERVICE_IMAGES].filter(isCommunity);
+  it("starts no Neo4j community image but the unit job's own service", () => {
+    const isCommunity = (i) => /^neo4j:.*-community$/.test(i);
+    const service = [...serviceImages(UNIT)].filter(isCommunity);
     expect(service).toHaveLength(1);
     expect(
-      [...testImages()].filter((i) => isCommunity(i) && i !== service[0]),
+      [...testImages(JOBS[0].dirs)].filter((i) => isCommunity(i) && i !== service[0]),
     ).toEqual([]);
+  });
+
+  it("every step that calls pull sources the helper in that step", () => {
+    const callers = steps(CI.split("\n")).filter((s) =>
+      s.some((l) => /^\s*pull \S+/.test(l)),
+    );
+    expect(callers.length).toBeGreaterThanOrEqual(2);
+    for (const s of callers) {
+      expect(s.map((l) => l.trim())).toContain("source scripts/docker-pull.sh");
+    }
   });
 });
 
 describe("CI image pulls retry a registry blip (#1922)", () => {
-  it("defines the pull helper in ci.yml", () => {
+  it("defines the pull helper in scripts/docker-pull.sh", () => {
     expect(pullHelper()).not.toBeNull();
   });
 
