@@ -179,6 +179,14 @@ export function TableRenderer({
       : [];
   }, [records, hiddenColumns]);
 
+  // A hidden column cannot group: left in, the grid shows its Collapse all bar
+  // over plain rows. Memoised, because the grid resets its groups and its page
+  // whenever this array is a new one.
+  const shownGrouping = useMemo(
+    () => initialGrouping?.filter((c) => shownKeys.includes(c)),
+    [initialGrouping, shownKeys],
+  );
+
   // Track the container's height so DataGrid can compute the page size.
   // The container only exists while there is a table to draw (not behind the
   // empty message), so the measuring restarts when it mounts.
@@ -398,10 +406,7 @@ export function TableRenderer({
           getRowStyle={getRowStyle}
           getCellStyle={getCellStyle}
           enableGrouping={enableGrouping}
-          // A hidden column named here is dropped by TanStack itself (it keeps
-          // only grouping ids that are columns), so no filter, which would
-          // also hand the grid a new array on every render.
-          initialGrouping={initialGrouping}
+          initialGrouping={shownGrouping}
         />
       )}
     </section>

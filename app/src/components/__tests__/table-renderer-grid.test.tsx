@@ -339,6 +339,19 @@ describe("TableRenderer hidden columns (#2624)", () => {
     expect(document.querySelector("tbody")?.textContent).toBe("Alice(1)Bob(1)");
   });
 
+  it("shows plain rows and no grouping bar when the only Group by column is hidden", () => {
+    render(
+      <TableRenderer
+        data={rows}
+        settings={{ ...hidden, enableGrouping: true, groupBy: "id" }}
+      />,
+    );
+    expect(document.querySelector("tbody")?.textContent).toBe("AliceBob");
+    // Nothing is grouped, so Collapse all and Expand all have nothing to do.
+    expect(screen.queryByRole("button", { name: "Collapse all" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
+  });
+
   it("describes the table by its drawn columns", () => {
     render(<TableRenderer data={rows} settings={hidden} />);
     expect(
