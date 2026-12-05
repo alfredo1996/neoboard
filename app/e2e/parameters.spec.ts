@@ -759,10 +759,10 @@ test.describe("Click actions", () => {
       });
       // Should show the "Parameter" input
       await expect(rule.getByText("Parameter", { exact: true })).toBeVisible();
-      // "Value from" should NOT appear for table chart types
-      await expect(rule.getByText("Value from", { exact: true })).toHaveCount(
-        0,
-      );
+      // A table rule has "Value from" too, and it starts on the clicked cell (#2624)
+      await expect(
+        rule.getByRole("combobox", { name: "Value from", exact: true }),
+      ).toHaveText("Clicked cell");
 
       await cancelAndDiscard(page, dialog);
     } finally {
@@ -2693,10 +2693,12 @@ test.describe("Action rules — multi-rule editor", () => {
           exact: true,
         }),
       ).toBeVisible({ timeout: 5_000 });
-      // Value from should NOT appear for table type
-      await expect(dialog.getByText("Value from", { exact: true })).toHaveCount(
-        0,
-      );
+      // A table rule has "Value from" too, and it starts on the clicked cell (#2624)
+      await expect(
+        dialog
+          .getByRole("group", { name: "Rule 1" })
+          .getByRole("combobox", { name: "Value from", exact: true }),
+      ).toHaveText("Clicked cell");
 
       await cancelAndDiscard(page, dialog);
     } finally {
