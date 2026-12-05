@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
   CachingSection,
@@ -13,6 +14,18 @@ import { WriteModeSection } from "../write-mode-section";
 import { AfterSubmitRefresh } from "../after-submit-refresh";
 
 const store = () => useWidgetEditorStore.getState();
+
+/** Radix Select needs these two, which jsdom lacks. */
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => {};
+
+/** Opens a Radix Select by keyboard and picks an option by name. */
+async function pickOption(select: string, option: string) {
+  const trigger = screen.getByRole("combobox", { name: select });
+  trigger.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
 
 const PAGES = [
   { id: "p1", title: "Overview" },
@@ -176,7 +189,7 @@ describe("Interaction, Rules and Write mode rows", () => {
     );
   });
 
-  it("a table asks for a Column and a chart for the Value from", () => {
+  it("a table asks for a Column and a Value from, a chart for the Value from only", () => {
     useWidgetEditorStore.setState({
       clickActionEnabled: true,
       chartType: "table",
@@ -187,12 +200,64 @@ describe("Interaction, Rules and Write mode rows", () => {
       <InteractionSection clickActionCollisions={[]} pages={PAGES} />,
     );
     expect(screen.getByText("Column")).toBeInTheDocument();
-    expect(screen.queryByText("Value from")).toBeNull();
+    expect(screen.getByText("Value from")).toBeInTheDocument();
+    // Unset reads as the clicked cell, whatever the stale sourceField says.
+    expect(
+      screen.getByRole("combobox", { name: "Value from" }),
+    ).toHaveTextContent("Clicked cell");
 
     act(() => useWidgetEditorStore.setState({ chartType: "bar" }));
     rerender(<InteractionSection clickActionCollisions={[]} pages={PAGES} />);
     expect(screen.getByText("Value from")).toBeInTheDocument();
     expect(screen.queryByText("Column")).toBeNull();
+  });
+
+  describe("table Value from (#2624)", () => {
+    const tableRule: ClickActionRule = {
+      ...RULE,
+      triggerColumn: "name",
+      parameterMapping: { parameterName: "customer", sourceField: "name" },
+    };
+    const open = (rule: ClickActionRule) => {
+      useWidgetEditorStore.setState({
+        clickActionEnabled: true,
+        chartType: "table",
+        availableFields: ["name", "id"],
+        actionRules: [rule],
+      });
+      render(<InteractionSection clickActionCollisions={[]} pages={PAGES} />);
+    };
+    const sentence = () =>
+      screen.getByRole("group", { name: "Rule 1" }).querySelector("p");
+
+    it("saves the picked column as valueColumn and leaves sourceField alone", async () => {
+      open(tableRule);
+      await pickOption("Value from", "id");
+      expect(store().actionRules[0]).toEqual({
+        ...tableRule,
+        valueColumn: "id",
+      });
+    });
+
+    it("Clicked cell clears valueColumn", async () => {
+      open({ ...tableRule, valueColumn: "id" });
+      await pickOption("Value from", "Clicked cell");
+      expect(store().actionRules[0]).not.toHaveProperty("valueColumn");
+    });
+
+    it("the sentence names the value column", () => {
+      open({ ...tableRule, valueColumn: "id" });
+      expect(sentence()).toHaveTextContent(
+        "Clicking a cell in name sets $param_customer to the row's id.",
+      );
+    });
+
+    it("the sentence says value while it is the clicked cell", () => {
+      open(tableRule);
+      expect(sentence()).toHaveTextContent(
+        "Clicking a cell in name sets $param_customer to its value.",
+      );
+    });
   });
 
   it("names the widgets that set the same parameter", () => {

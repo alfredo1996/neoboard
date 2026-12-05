@@ -111,7 +111,11 @@ function byDisplayText(key: string) {
 export interface TableRendererProps {
   data: unknown;
   settings?: Record<string, unknown>;
-  onCellClick?: (info: { column: string; value: unknown }) => void;
+  onCellClick?: (info: {
+    column: string;
+    value: unknown;
+    row: Record<string, unknown>;
+  }) => void;
   /** Restrict which columns are clickable. Undefined = all columns; empty = none (the grid's rule). */
   clickableColumns?: string[];
   /** Rule-based styling rules */
@@ -178,12 +182,27 @@ export function TableRenderer({
     [enableGrouping, settings.groupBy],
   );
 
+  // Hidden columns stay in the rows (a click action and a styling rule read
+  // them) but get no column, so the grid never draws, searches or sorts them.
+  const hiddenColumns = settings.hiddenColumns;
+  const shownKeys = useMemo(() => {
+    // Both shapes, as Group by: the editor writes a comma-separated string,
+    // imported layouts an array. (ponytail: a column name with a comma cannot
+    // be hidden from the editor, same ceiling as Group by.)
+    const hide = new Set(
+      parseGroupByColumns(true, hiddenColumns as string | string[]),
+    );
+    return records.length
+      ? Object.keys(records[0]).filter((k) => !hide.has(k))
+      : [];
+  }, [records, hiddenColumns]);
+
   const aggregationFn = ((settings.aggregationFn as string) || "sum") as
     "sum" | "mean" | "median" | "count" | "min" | "max";
 
   const columns = useMemo((): DataGridColumn<Record<string, unknown>>[] => {
     if (!records.length) return [];
-    return Object.keys(records[0]).map((key) => {
+    return shownKeys.map((key) => {
       // Detect numeric columns for automatic aggregation in grouped mode
       const isNumeric = records.some(
         (r) => typeof (r as Record<string, unknown>)[key] === "number",
@@ -204,7 +223,7 @@ export function TableRenderer({
           : {}),
       };
     });
-  }, [records, enableGrouping, aggregationFn]);
+  }, [records, shownKeys, enableGrouping, aggregationFn]);
 
   const thresholds = useMemo(() => {
     const raw =
@@ -316,7 +335,7 @@ export function TableRenderer({
 
   const emptyMessage =
     (settings.emptyMessage as string | undefined) ?? "No data";
-  if (!records.length) {
+  if (!records.length || !shownKeys.length) {
     return <EmptyState title={emptyMessage} className="py-6" />;
   }
 
@@ -334,7 +353,7 @@ export function TableRenderer({
   // Derive a screen-reader description from data shape — the underlying
   // <table> has no top-level label and the wrapper is otherwise just a
   // scroll container, so AT users hit it with no context.
-  const columnCount = records.length ? Object.keys(records[0]).length : 0;
+  const columnCount = shownKeys.length;
   const ariaLabel =
     (settings.ariaLabel as string | undefined) ??
     `Table with ${records.length} rows and ${columnCount} columns`;
@@ -376,7 +395,9 @@ export function TableRenderer({
           getRowStyle={getRowStyle}
           getCellStyle={getCellStyle}
           enableGrouping={enableGrouping}
-          initialGrouping={initialGrouping}
+          initialGrouping={initialGrouping?.filter((c) =>
+            shownKeys.includes(c),
+          )}
         />
       )}
     </section>

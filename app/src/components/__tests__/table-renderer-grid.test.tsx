@@ -282,3 +282,86 @@ describe("TableRenderer colour scale (#2105)", () => {
     );
   });
 });
+describe("TableRenderer hidden columns (#2624)", () => {
+  const rows = [
+    { name: "Alice", id: 42 },
+    { name: "Bob", id: 77 },
+  ];
+  const hidden = { enablePagination: false, hiddenColumns: ["id"] };
+
+  it("draws no header and no cell for a hidden column", () => {
+    render(<TableRenderer data={rows} settings={hidden} />);
+    expect(screen.getByRole("button", { name: "name" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "id" })).toBeNull();
+    expect(screen.queryByText("42")).toBeNull();
+    expect(shown(0)).toEqual(["Alice", "Bob"]);
+  });
+
+  it("reads the comma-separated string the editor writes", () => {
+    render(
+      <TableRenderer
+        data={[{ a: 1, b: 2, c: 3 }]}
+        settings={{ enablePagination: false, hiddenColumns: "a, c" }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "b" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "a" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "c" })).toBeNull();
+  });
+
+  it("does not match the search box against a hidden column", async () => {
+    render(
+      <TableRenderer
+        data={rows}
+        settings={{ ...hidden, enableGlobalFilter: true }}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Search table"), "42");
+    expect(screen.queryByText("Alice")).toBeNull();
+    expect(screen.getByText("No results.")).toBeInTheDocument();
+  });
+
+  it("ignores a hidden column named in Group by", () => {
+    render(
+      <TableRenderer
+        data={rows}
+        settings={{ ...hidden, enableGrouping: true, groupBy: ["id"] }}
+      />,
+    );
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+  });
+
+  it("describes the table by its drawn columns", () => {
+    render(<TableRenderer data={rows} settings={hidden} />);
+    expect(
+      screen.getByRole("region", { name: "Table with 2 rows and 1 columns" }),
+    ).toBeInTheDocument();
+  });
+
+  it("hands a click the whole row, hidden column included", async () => {
+    const onCellClick = vi.fn();
+    render(
+      <TableRenderer data={rows} settings={hidden} onCellClick={onCellClick} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Alice" }));
+    expect(onCellClick).toHaveBeenCalledWith({
+      column: "name",
+      value: "Alice",
+      row: rows[0],
+    });
+  });
+
+  it("with every column hidden shows the empty message", () => {
+    render(
+      <TableRenderer
+        data={rows}
+        settings={{
+          ...hidden,
+          hiddenColumns: ["name", "id"],
+          emptyMessage: "Nothing",
+        }}
+      />,
+    );
+    expect(screen.getByText("Nothing")).toBeInTheDocument();
+  });
+});

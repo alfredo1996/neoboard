@@ -50,15 +50,26 @@ const THEN_OPTIONS: { value: RuleType; label: string }[] = [
 const setsParameter = (t: RuleType) => t !== "navigate-to-page";
 const opensPage = (t: RuleType) => t !== "set-parameter";
 
+function tableValue(valueColumn: string | undefined): ReactNode {
+  return valueColumn ? (
+    <>
+      the row&apos;s <b>{valueColumn}</b>
+    </>
+  ) : (
+    "its value"
+  );
+}
+
+/** Select items cannot be empty, so "no column" needs a name of its own. */
+const CLICKED_CELL = "__clicked_cell__";
+
 /** What a click does, in words that follow the rule's inputs (#2406). */
 export function ruleSentence(
   rule: ClickActionRule,
   isTable: boolean,
   pageTitle: string | undefined,
 ): ReactNode {
-  const source = isTable
-    ? rule.triggerColumn
-    : rule.parameterMapping?.sourceField;
+  const source = rule.parameterMapping?.sourceField;
   const name = rule.parameterMapping?.parameterName;
   const what = isTable ? (
     <>
@@ -69,8 +80,12 @@ export function ruleSentence(
   );
   const set = (
     <>
-      sets {name ? <code>$param_{name}</code> : "a parameter"} to its{" "}
-      {!isTable && source ? <b>{source}</b> : "value"}
+      sets {name ? <code>$param_{name}</code> : "a parameter"} to{" "}
+      {isTable ? (
+        tableValue(rule.valueColumn)
+      ) : (
+        <>its {source ? <b>{source}</b> : "value"}</>
+      )}
     </>
   );
   const open = <>opens {pageTitle ? <b>{pageTitle}</b> : "a page"}</>;
@@ -121,8 +136,11 @@ function RuleGroup({
   onDelete,
 }: Readonly<RuleGroupProps>) {
   const n = index + 1;
+  // The ontology suggestion follows the column whose value the parameter gets.
   const field =
-    (isTable ? rule.triggerColumn : rule.parameterMapping?.sourceField) ?? "";
+    (isTable
+      ? rule.valueColumn || rule.triggerColumn
+      : rule.parameterMapping?.sourceField) ?? "";
   const offered = conceptsForField(concepts, connectionId, field, terms);
   const pageTitle = pages.find((p) => p.id === rule.targetPageId)?.title;
   const mapping = rule.parameterMapping;
@@ -154,15 +172,41 @@ function RuleGroup({
         </Button>
       </div>
       {isTable ? (
-        <SettingRow label="Column">
-          <FieldSelectorInput
-            value={rule.triggerColumn ?? ""}
-            onChange={(v) => onChange({ triggerColumn: v })}
-            fields={fields}
-            label="Column"
-            placeholder="Select column..."
-          />
-        </SettingRow>
+        <>
+          <SettingRow label="Column">
+            <FieldSelectorInput
+              value={rule.triggerColumn ?? ""}
+              onChange={(v) => onChange({ triggerColumn: v })}
+              fields={fields}
+              label="Column"
+              placeholder="Select column..."
+            />
+          </SettingRow>
+          <SettingRow label="Value from">
+            <Select
+              value={rule.valueColumn || CLICKED_CELL}
+              onValueChange={(v) =>
+                onChange(
+                  v === CLICKED_CELL
+                    ? { valueColumn: undefined }
+                    : { valueColumn: v },
+                )
+              }
+            >
+              <SelectTrigger aria-label="Value from">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CLICKED_CELL}>Clicked cell</SelectItem>
+                {fields.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {f}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
+        </>
       ) : (
         <SettingRow label="Value from">
           <FieldSelectorInput
@@ -303,7 +347,15 @@ export function InteractionSection({
               terms={terms}
               connectionId={connectionId}
               onChange={(patch) =>
-                setRules(updateItemInList(rules, rule.id, patch))
+                setRules(
+                  updateItemInList(rules, rule.id, patch).map((r) => {
+                    // An unset valueColumn is not saved at all.
+                    if (r.id !== rule.id || r.valueColumn !== undefined)
+                      return r;
+                    const { valueColumn: _unset, ...rest } = r;
+                    return rest;
+                  }),
+                )
               }
               onDelete={() => setRules(removeItemFromList(rules, rule.id))}
             />

@@ -526,4 +526,50 @@ describe("validateDashboardLayout", () => {
   it("throws for invalid layout", () => {
     expect(() => validateDashboardLayout({ pages: [] })).toThrow();
   });
+
+  const tableLayout = (settings: Record<string, unknown>) => ({
+    version: 2,
+    pages: [
+      {
+        id: "p1",
+        title: "P1",
+        widgets: [
+          {
+            id: "w1",
+            chartType: "table",
+            connectionId: "c",
+            query: "q",
+            settings,
+          },
+        ],
+        gridLayout: [{ i: "w1", x: 0, y: 0, w: 6, h: 4 }],
+      },
+    ],
+  });
+
+  it("keeps a rule's valueColumn and the table's hiddenColumns (#2624)", () => {
+    const rule = {
+      id: "r1",
+      triggerColumn: "name",
+      valueColumn: "id",
+      type: "set-parameter",
+      parameterMapping: { parameterName: "p", sourceField: "name" },
+    };
+    const out = validateDashboardLayout(
+      tableLayout({
+        clickAction: { type: "set-parameter", rules: [rule] },
+        chartOptions: { hiddenColumns: ["id"] },
+      }),
+    );
+    expect(out.pages[0].widgets[0].settings).toEqual({
+      clickAction: { type: "set-parameter", rules: [rule] },
+      chartOptions: { hiddenColumns: ["id"] },
+    });
+  });
+
+  it("rejects hiddenColumns at the settings root, like every table option (#2624)", () => {
+    expect(() =>
+      validateDashboardLayout(tableLayout({ hiddenColumns: ["id"] })),
+    ).toThrow();
+  });
 });

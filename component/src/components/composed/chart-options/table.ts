@@ -11,6 +11,15 @@ export const tableOptions: ChartOptionDef[] = [
       "Allow clicking column headers to sort rows ascending or descending.",
   },
   {
+    key: "hiddenColumns",
+    label: "Hidden Columns",
+    type: "column-multi-select",
+    default: [],
+    category: "Columns",
+    description:
+      "Columns the table does not draw. A click action can still read them.",
+  },
+  {
     key: "enableSelection",
     label: "Row Selection",
     type: "boolean",

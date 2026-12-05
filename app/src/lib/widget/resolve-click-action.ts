@@ -134,8 +134,17 @@ function resolveRuleAction(
     let effectiveSourceField: string;
 
     if ("_clickedValue" in point) {
-      value = point._clickedValue;
-      effectiveSourceField = (point._clickedColumn as string) || sourceField;
+      const { valueColumn } = rule;
+      if (valueColumn) {
+        // Own-key read: the row is query data, a column may be called anything.
+        const row = point._clickedRow as Record<string, unknown> | undefined;
+        value =
+          row && Object.hasOwn(row, valueColumn) ? row[valueColumn] : undefined;
+        effectiveSourceField = valueColumn;
+      } else {
+        value = point._clickedValue;
+        effectiveSourceField = (point._clickedColumn as string) || sourceField;
+      }
     } else {
       value = point[sourceField];
       effectiveSourceField = sourceField;

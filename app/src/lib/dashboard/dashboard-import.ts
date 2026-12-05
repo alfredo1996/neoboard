@@ -61,6 +61,7 @@ const CHART_OPTION_KEYS = new Set([
   "shape",
   "enableGrouping",
   "groupBy",
+  "hiddenColumns",
   "aggregationFn",
   "enableColumnResizing",
   "enableGlobalFilter",
