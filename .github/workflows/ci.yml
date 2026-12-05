@@ -186,6 +186,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Every image the tests start that is not a service above, and
+      # Testcontainers' own cleanup image (#2587): it would pull each
+      # mid-test, once, with no retry. ci-image-pull.test.mjs compares this
+      # list with the test sources and the installed testcontainers.
+      - name: Pre-pull test images
+        run: |
+          source scripts/docker-pull.sh
+          pull neo4j:2025.06-enterprise
+          pull testcontainers/ryuk:0.14.0
+
       # Bounded fan-out (#1240). Five suites started at once put ~13 workers
       # (plus the Postgres/Neo4j containers and connection's Testcontainers) on
       # this runner's 4 vCPUs, and a plain render-and-assert test then timed out
@@ -285,17 +295,8 @@ jobs:
       - name: Install dependencies + pre-pull container images
         run: |
           # One registry blip must not fail a shard before any test runs
-          # (#1922): each pull gets three tries, 10 s then 20 s apart.
-          # scripts/__tests__/ci-image-pull.test.mjs runs this function.
-          pull() {
-            for i in 1 2 3; do
-              docker pull "$1" && return 0
-              echo "::warning::docker pull $1 failed (try $i of 3)"
-              if [ "$i" -lt 3 ]; then sleep $((i * 10)); fi
-            done
-            echo "::error::docker pull $1 failed three times"
-            return 1
-          }
+          # (#1922): pull() retries, see scripts/docker-pull.sh.
+          source scripts/docker-pull.sh
 
           npm ci &
           NPM_PID=$!
@@ -303,11 +304,14 @@ jobs:
           PG_PID=$!
           pull neo4j:5.26-community &
           NEO4J_PID=$!
+          pull testcontainers/ryuk:0.14.0 &
+          RYUK_PID=$!
 
           FAIL=0
           wait $NPM_PID   || FAIL=1
           wait $PG_PID    || FAIL=1
           wait $NEO4J_PID || FAIL=1
+          wait $RYUK_PID  || FAIL=1
           exit $FAIL
 
       - name: Cache Playwright browsers

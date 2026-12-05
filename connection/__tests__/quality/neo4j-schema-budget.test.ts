@@ -20,7 +20,7 @@ const auth = () => ({
 });
 
 beforeAll(async () => {
-  container = await new Neo4jContainer("neo4j:5-community")
+  container = await new Neo4jContainer("neo4j:5.26-community")
     .withPassword("schema-budget-pw")
     .start();
   const driver = neo4j.driver(
