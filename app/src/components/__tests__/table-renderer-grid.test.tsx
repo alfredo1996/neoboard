@@ -453,6 +453,35 @@ describe("TableRenderer grouping across re-renders", () => {
     }
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
+
+  it("keeps the groups open when a column that does not group is hidden", async () => {
+    const data = [
+      { dept: "A", name: "Alice", id: 1 },
+      { dept: "A", name: "Bob", id: 2 },
+    ];
+    const settings = {
+      enablePagination: false,
+      enableGrouping: true,
+      groupBy: "dept",
+    };
+    const settle = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    const { rerender } = render(
+      <TableRenderer data={data} settings={settings} />,
+    );
+    await settle();
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    const hidden = { ...settings, hiddenColumns: "id" };
+    for (let i = 0; i < 2; i++) {
+      rerender(<TableRenderer data={data} settings={hidden} />);
+      await settle();
+    }
+    // The grouping is still [dept], so the open group stays open.
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByText("1")).toBeNull();
+  });
 });
 
 describe("TableRenderer measures its container after an empty first render", () => {

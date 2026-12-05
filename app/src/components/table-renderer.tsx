@@ -180,11 +180,18 @@ export function TableRenderer({
   }, [records, hiddenColumns]);
 
   // A hidden column cannot group: left in, the grid shows its Collapse all bar
-  // over plain rows. Memoised, because the grid resets its groups and its page
-  // whenever this array is a new one.
+  // over plain rows. The grid resets its groups and its page whenever this
+  // array is a new one, so it is keyed on its contents: new rows, or hiding a
+  // column that does not group, hand the grid the same array.
+  const groupingKey = JSON.stringify(
+    initialGrouping?.filter((c) => shownKeys.includes(c)),
+  );
   const shownGrouping = useMemo(
-    () => initialGrouping?.filter((c) => shownKeys.includes(c)),
-    [initialGrouping, shownKeys],
+    () =>
+      groupingKey === undefined
+        ? undefined
+        : (JSON.parse(groupingKey) as string[]),
+    [groupingKey],
   );
 
   // Track the container's height so DataGrid can compute the page size.
