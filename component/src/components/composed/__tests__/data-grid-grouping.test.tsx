@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect } from "vitest";
 import { DataGrid } from "../data-grid";
@@ -313,5 +313,138 @@ describe("DataGrid grouping", () => {
       expect(screen.getByText("1–3 of 3")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     });
+  });
+});
+
+// #2634: TanStack resets `expanded` to {} (every group closed) whenever the
+// grouped row model is rebuilt from new `data`; the grid owns the state.
+describe("DataGrid grouping across new rows (#2634)", () => {
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  const grid = (rows: SalesRow[], grouping: string[] = ["country"]) => (
+    <DataGrid
+      columns={columns}
+      data={rows}
+      enableGrouping
+      initialGrouping={grouping}
+      enablePagination={false}
+    />
+  );
+  const refresh = async (
+    rerender: (ui: React.ReactElement) => void,
+    rows: SalesRow[],
+    grouping?: string[],
+  ) => {
+    rerender(grid(rows, grouping));
+    await settle();
+  };
+
+  it("keeps open groups open when new rows of the same shape arrive", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    expect(screen.getByText("Manchester")).toBeInTheDocument();
+  });
+
+  it("keeps a group the reader closed closed, and the other open", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { rerender } = render(grid(data));
+    await settle();
+    const toggles = await screen.findAllByRole("button", {
+      name: /toggle group/i,
+    });
+    await user.click(toggles[0]); // US
+    expect(screen.queryByText("Chicago")).not.toBeInTheDocument();
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    expect(screen.queryByText("Chicago")).not.toBeInTheDocument();
+    expect(screen.getByText("Manchester")).toBeInTheDocument();
+  });
+
+  it("still toggles one group, and Expand all / Collapse all, after a refresh", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { rerender } = render(grid(data));
+    await settle();
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    await user.click(screen.getByRole("button", { name: /collapse all/i }));
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: /expand all/i }));
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    const toggles = screen.getAllByRole("button", { name: /toggle group/i });
+    await user.click(toggles[1]); // UK only
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    expect(screen.queryByText("Manchester")).not.toBeInTheDocument();
+  });
+
+  // Current behaviour, pinned, not designed: once the reader has closed one
+  // group TanStack holds `expanded` as an id map, so a group value that is new
+  // after a refresh is absent from the map and arrives closed.
+  it("brings a new group value in closed once the reader has closed a group", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { rerender } = render(grid(data));
+    await settle();
+    const toggles = await screen.findAllByRole("button", {
+      name: /toggle group/i,
+    });
+    await user.click(toggles[0]); // close US
+    const withFr: SalesRow[] = [
+      ...data,
+      {
+        country: "FR",
+        city: "Paris",
+        department: "Sales",
+        revenue: 1,
+        headcount: 1,
+      },
+    ];
+    await refresh(rerender, withFr);
+    expect(screen.getByText(/FR/)).toBeInTheDocument();
+    expect(screen.queryByText("Paris")).not.toBeInTheDocument();
+    expect(screen.getByText("Manchester")).toBeInTheDocument();
+  });
+
+  // Current behaviour, pinned: with nothing closed by the reader (`expanded`
+  // still `true`) a new group value arrives open.
+  it("brings a new group value in open while the reader has closed nothing", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    const withFr: SalesRow[] = [
+      ...data,
+      {
+        country: "FR",
+        city: "Paris",
+        department: "Sales",
+        revenue: 1,
+        headcount: 1,
+      },
+    ];
+    await refresh(rerender, withFr);
+    expect(screen.getByText("Paris")).toBeInTheDocument();
+  });
+
+  // Current behaviour, pinned: changing the grouping columns does not touch
+  // `expanded`, so with nothing closed the new groups are open.
+  it("keeps groups open when the grouping columns change", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    await refresh(rerender, data, ["city"]);
+    expect(screen.getByText("Chicago", { selector: "*" })).toBeInTheDocument();
+    expect(screen.getAllByText("Sales").length).toBeGreaterThan(0);
   });
 });

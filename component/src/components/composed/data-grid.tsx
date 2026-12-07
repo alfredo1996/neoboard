@@ -609,6 +609,9 @@ function DataGrid<TData>({
     onRowSelectionChange: setRowSelection,
     onGroupingChange: enableGrouping ? setGrouping : undefined,
     onExpandedChange: enableGrouping ? setExpanded : undefined,
+    // The grid owns `expanded`; TanStack's reset on new rows would replace it
+    // with {} (every group closed) on each refresh (#2634).
+    autoResetExpanded: false,
     state: {
       sorting,
       columnVisibility,

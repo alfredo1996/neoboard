@@ -83,4 +83,81 @@ test.describe("Table grouping from a saved layout (#1395)", () => {
       await cleanup();
     }
   });
+
+  // #2634: new rows used to close every group, leaving only the group rows.
+  test("groups stay open when a parameter change brings new rows", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Table grouping refresh ${uid()}`,
+    );
+
+    try {
+      const put = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p1",
+                title: "Page 1",
+                widgets: [
+                  {
+                    id: "sel",
+                    chartType: "parameter-select",
+                    connectionId: "conn-neo4j-001",
+                    query: "",
+                    settings: {
+                      chartOptions: {
+                        parameterName: "q",
+                        parameterType: "text",
+                        defaultValue: "Matrix",
+                      },
+                    },
+                  },
+                  {
+                    id: "tbl",
+                    chartType: "table",
+                    connectionId: "conn-neo4j-001",
+                    query:
+                      "MATCH (m:Movie) WHERE toLower(m.title) CONTAINS toLower($param_q) RETURN m.released AS released, m.title AS title ORDER BY title LIMIT 20",
+                    settings: {
+                      title: "Movies by year",
+                      chartOptions: {
+                        enableGrouping: true,
+                        groupBy: "released",
+                        enablePagination: false,
+                      },
+                    },
+                  },
+                ],
+                gridLayout: [
+                  { i: "sel", x: 0, y: 0, w: 4, h: 3 },
+                  { i: "tbl", x: 4, y: 0, w: 8, h: 8 },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(put.ok()).toBe(true);
+
+      await page.goto(`/${id}`);
+      await expect(
+        page.getByRole("cell", { name: "The Matrix", exact: true }),
+      ).toBeVisible({ timeout: 20_000 });
+
+      await page.getByLabel("Q", { exact: true }).fill("apollo");
+
+      // Only the new rows hold this title; it is a leaf row of an open group.
+      await expect(
+        page.getByRole("cell", { name: "Apollo 13", exact: true }),
+      ).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await cleanup();
+    }
+  });
 });
