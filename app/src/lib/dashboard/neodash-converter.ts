@@ -73,23 +73,56 @@ function convertReportActions(
   settings: Record<string, unknown>,
   notes?: string[],
   widgetTitle?: string,
+  isTable = false,
 ): Record<string, unknown> | undefined {
   const rules = settings.actionsRules;
   if (!Array.isArray(rules) || rules.length === 0) return undefined;
 
-  // NeoBoard supports one click action per widget; NeoDash allows many
-  // value-conditional rules. Import the first and surface the rest as a
-  // non-blocking note rather than silently dropping them (#882).
+  // NeoDash allows many value-conditional rules; only the first is imported.
+  // Surface the rest as a non-blocking note rather than silently dropping
+  // them (#882).
   if (rules.length > 1 && notes) {
     notes.push(
       `"${widgetTitle ?? "Untitled widget"}": dropped ${rules.length - 1} ` +
-        `secondary click action rule(s) — NeoBoard supports one click action per widget`,
+        `secondary click action rule(s); only the first is imported`,
     );
   }
 
   // Take the first rule as the primary click action
   const rule = rules[0] as Record<string, unknown>;
+  const action = convertRule(rule);
 
+  // A table action names the column you click (`field`) and the column the
+  // value comes from (`value`). Only the rule shape carries both (#2631).
+  // NeoDash trims both sides of the column match; an empty field means every
+  // column, which the legacy action already is.
+  const field = typeof rule.field === "string" ? rule.field.trim() : "";
+  if (isTable && action?.type === "set-parameter" && field) {
+    // A blank value falls back to the clicked cell, as in NeoDash.
+    const value =
+      typeof rule.value === "string" && rule.value.trim() ? rule.value : "";
+    return {
+      type: action.type,
+      rules: [
+        {
+          id: randomId(),
+          triggerColumn: field,
+          ...action,
+          parameterMapping: {
+            ...(action.parameterMapping as Record<string, unknown>),
+            sourceField: field,
+          },
+          ...(value && value !== field ? { valueColumn: value } : {}),
+        },
+      ],
+    };
+  }
+  return action;
+}
+
+function convertRule(
+  rule: Record<string, unknown>,
+): Record<string, unknown> | undefined {
   // NeoDash "set variable" string shape: parameter name lives in customizationValue.
   // Observed in real-world exports (OpenStudyBuilder corpus) — every action used
   // this shape and was silently dropped by the object-only branch below.
@@ -378,6 +411,7 @@ export function convertNeoDashWithNotes(
         reportSettings,
         notes,
         report.title,
+        chartType === "table",
       );
       const stylingConfig = convertStyleRules(reportSettings);
       const refreshSettings = convertRefreshRate(reportSettings);
