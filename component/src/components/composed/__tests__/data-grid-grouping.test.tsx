@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect } from "vitest";
 import { DataGrid } from "../data-grid";
@@ -313,5 +313,108 @@ describe("DataGrid grouping", () => {
       expect(screen.getByText("1–3 of 3")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     });
+  });
+});
+
+// #2634: TanStack resets `expanded` to {} (every group closed) whenever the
+// grouped row model is rebuilt from new `data`; the grid owns the state.
+describe("DataGrid grouping across new rows (#2634)", () => {
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  const grid = (rows: SalesRow[], grouping: string[] = ["country"]) => (
+    <DataGrid
+      columns={columns}
+      data={rows}
+      enableGrouping
+      initialGrouping={grouping}
+      enablePagination={false}
+    />
+  );
+  const refresh = async (
+    rerender: (ui: React.ReactElement) => void,
+    rows: SalesRow[],
+    grouping?: string[],
+  ) => {
+    rerender(grid(rows, grouping));
+    await settle();
+  };
+
+  it("keeps open groups open when new rows of the same shape arrive", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    expect(screen.getByText("Manchester")).toBeInTheDocument();
+  });
+
+  it("keeps a group the reader closed closed, and the other open", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { rerender } = render(grid(data));
+    await settle();
+    const toggles = await screen.findAllByRole("button", {
+      name: /toggle group/i,
+    });
+    await user.click(toggles[0]); // US
+    expect(screen.queryByText("Chicago")).not.toBeInTheDocument();
+    await refresh(
+      rerender,
+      data.map((r) => ({ ...r })),
+    );
+    expect(screen.queryByText("Chicago")).not.toBeInTheDocument();
+    expect(screen.getByText("Manchester")).toBeInTheDocument();
+  });
+
+  it("keeps groups open when a refresh brings a new group value", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    const withFr: SalesRow[] = [
+      ...data,
+      {
+        country: "FR",
+        city: "Paris",
+        department: "Sales",
+        revenue: 1,
+        headcount: 1,
+      },
+    ];
+    await refresh(rerender, withFr);
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+    expect(screen.getByText("Paris")).toBeInTheDocument();
+  });
+
+  it("keeps a matching row visible while the reader types in the search box", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <DataGrid
+        columns={columns}
+        data={data}
+        enableGrouping
+        enableGlobalFilter
+        initialGrouping={["country"]}
+        enablePagination={false}
+      />,
+    );
+    await settle();
+    await user.type(screen.getByLabelText("Search table"), "Chi");
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
+  });
+
+  // Current behaviour, pinned: changing the grouping columns does not touch
+  // `expanded`, so with nothing closed the new groups are open.
+  it("keeps groups open when the grouping columns change", async () => {
+    const { rerender } = render(grid(data));
+    await settle();
+    await refresh(rerender, data, ["city"]);
+    expect(screen.getAllByText("Sales").length).toBeGreaterThan(0);
   });
 });

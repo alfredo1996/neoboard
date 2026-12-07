@@ -83,4 +83,74 @@ test.describe("Table grouping from a saved layout (#1395)", () => {
       await cleanup();
     }
   });
+
+  // #2634: an auto-refresh with the same parameters keeps the grid mounted and
+  // hands it new rows; they used to close every group. (A parameter change
+  // remounts the card, so it never showed the bug.)
+  test("groups stay open when an auto-refresh brings new rows", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Table grouping refresh ${uid()}`,
+    );
+
+    try {
+      const put = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p1",
+                title: "Page 1",
+                widgets: [
+                  {
+                    id: "tbl",
+                    chartType: "table",
+                    connectionId: "conn-neo4j-001",
+                    // `ts` differs on every run, so each refresh brings new rows.
+                    query:
+                      "MATCH (m:Movie) WHERE m.released IS NOT NULL RETURN m.released AS released, timestamp() AS ts ORDER BY released LIMIT 5",
+                    settings: {
+                      title: "Movies by year",
+                      chartOptions: {
+                        enableGrouping: true,
+                        groupBy: "released",
+                        aggregationFn: "count",
+                        enablePagination: false,
+                      },
+                    },
+                  },
+                ],
+                gridLayout: [{ i: "tbl", x: 0, y: 0, w: 12, h: 8 }],
+              },
+            ],
+            settings: { autoRefresh: true, refreshIntervalSeconds: 5 },
+          },
+        },
+      });
+      expect(put.ok()).toBe(true);
+
+      await page.goto(`/${id}`);
+      // A leaf cell exists only while its group is open; group rows show counts.
+      const leaf = page
+        .locator("td")
+        .filter({ hasText: /^[\d,]{13,}$/ })
+        .first();
+      await expect(leaf).toBeVisible({ timeout: 20_000 });
+      const before = await leaf.innerText();
+
+      // Positive end state: the refreshed value is shown in a still-open group.
+      await expect
+        .poll(async () => leaf.innerText().catch(() => before), {
+          timeout: 30_000,
+        })
+        .not.toBe(before);
+    } finally {
+      await cleanup();
+    }
+  });
 });

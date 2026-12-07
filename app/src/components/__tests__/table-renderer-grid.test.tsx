@@ -454,6 +454,32 @@ describe("TableRenderer grouping across re-renders", () => {
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
 
+  it("keeps the groups open when rows of the same shape arrive (#2634)", async () => {
+    const settings = {
+      enablePagination: false,
+      enableGrouping: true,
+      groupBy: "dept",
+    };
+    const rows = () => [
+      { dept: "A", name: "Alice" },
+      { dept: "A", name: "Bob" },
+    ];
+    const settle = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    const { rerender } = render(
+      <TableRenderer data={rows()} settings={settings} />,
+    );
+    await settle();
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    for (let i = 0; i < 2; i++) {
+      rerender(<TableRenderer data={rows()} settings={settings} />);
+      await settle();
+    }
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+  });
+
   it("keeps the groups open when a column that does not group is hidden", async () => {
     const data = [
       { dept: "A", name: "Alice", id: 1 },
