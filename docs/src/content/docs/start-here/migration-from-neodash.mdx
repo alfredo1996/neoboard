@@ -148,6 +148,26 @@ Both convert to the same NeoBoard structure:
 
 `navigate`-type actions also convert to NeoBoard's `navigate-to-page` action.
 
+### Table actions
+
+On a table, the action becomes a rule: `field` is the column that is a link (only its cells are clickable), and `value` is the column of that row the parameter is set to. When `value` is empty or the same as `field`, the parameter is set to the clicked cell.
+
+```json
+{
+  "type": "set-parameter",
+  "rules": [
+    {
+      "triggerColumn": "name",
+      "valueColumn": "customerId",
+      "type": "set-parameter",
+      "parameterMapping": { "parameterName": "customer", "sourceField": "name" }
+    }
+  ]
+}
+```
+
+NeoDash hides columns whose name starts with `__`. NeoBoard does not hide by name: tick those columns in the table's **Hidden columns** setting after the import. A hidden column can still be a rule's value column.
+
 ## Conditional / rule-based styling
 
 NeoDash's `styleRules` (set per widget) carry over to NeoBoard's `stylingConfig`. Operators map as follows:

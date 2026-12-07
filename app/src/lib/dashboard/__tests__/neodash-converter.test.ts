@@ -6,6 +6,9 @@ import {
   inferParameterType,
   extractParamReferences,
 } from "../neodash-converter";
+import { resolveClickActions } from "@/lib/widget/resolve-click-action";
+import { validateDashboardLayout } from "@/lib/dashboard/dashboard-import";
+import type { DashboardWidget } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
 // Fixture builders
@@ -732,7 +735,10 @@ describe("convertNeoDash", () => {
       string,
       unknown
     >;
-    const action = settings.clickAction as Record<string, unknown>;
+    // A table (the fixture default) imports as a rule (#2631).
+    const action = (
+      settings.clickAction as { rules: Record<string, unknown>[] }
+    ).rules[0];
     expect(action.type).toBe("set-parameter");
     expect(
       (action.parameterMapping as Record<string, unknown>).parameterName,
@@ -774,7 +780,10 @@ describe("convertNeoDash", () => {
       string,
       unknown
     >;
-    const action = settings.clickAction as Record<string, unknown>;
+    // A table (the fixture default) imports as a rule (#2631).
+    const action = (
+      settings.clickAction as { rules: Record<string, unknown>[] }
+    ).rules[0];
     expect(action.type).toBe("set-parameter");
     expect(
       (action.parameterMapping as Record<string, unknown>).parameterName,
@@ -1380,8 +1389,11 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
 
     const { export: exp, notes } = convertNeoDashWithNotes(nd);
     const widget = exp.layout.pages[0].widgets[0];
-    const action = (widget.settings as Record<string, unknown>)
-      .clickAction as Record<string, unknown>;
+    const action = (
+      (widget.settings as Record<string, unknown>).clickAction as {
+        rules: Record<string, unknown>[];
+      }
+    ).rules[0];
 
     // First rule imported as the single click action
     expect(action?.type).toBe("set-parameter");
@@ -1420,5 +1432,102 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
     ]);
     const { notes } = convertNeoDashWithNotes(nd);
     expect(notes.some((n) => /dropped.*click action/i.test(n))).toBe(false);
+  });
+});
+
+describe("convertNeoDash — table click actions become rules (#2631)", () => {
+  const stringRule = (value?: string) => ({
+    condition: "Click",
+    field: "name",
+    ...(value === undefined ? {} : { value }),
+    customization: "set variable",
+    customizationValue: "customer",
+  });
+  const objectRule = (value?: string) => ({
+    field: "name",
+    ...(value === undefined ? {} : { value }),
+    customization: { type: "set-parameter", parameterName: "customer" },
+  });
+
+  const widgetFor = (type: string, rule: Record<string, unknown>) =>
+    convertNeoDash(
+      makeSingleReportDash({ type, settings: { actionsRules: [rule] } }),
+    ).layout.pages[0].widgets[0];
+  const clickActionOf = (w: DashboardWidget) =>
+    (w.settings as Record<string, unknown>).clickAction;
+
+  it.each([
+    ["string shape", stringRule("customerId")],
+    ["object shape", objectRule("customerId")],
+  ])(
+    "a table %s gives one rule with triggerColumn and valueColumn",
+    (_n, r) => {
+      expect(clickActionOf(widgetFor("table", r))).toEqual({
+        type: "set-parameter",
+        rules: [
+          {
+            id: expect.any(String),
+            triggerColumn: "name",
+            type: "set-parameter",
+            parameterMapping: {
+              parameterName: "customer",
+              sourceField: "name",
+            },
+            valueColumn: "customerId",
+          },
+        ],
+      });
+    },
+  );
+
+  it.each([
+    ["empty value", stringRule("")],
+    ["value equal to field", stringRule("name")],
+    ["no value", objectRule()],
+  ])("%s: the rule has no valueColumn", (_n, r) => {
+    const action = clickActionOf(widgetFor("table", r)) as {
+      rules: Record<string, unknown>[];
+    };
+    expect(action.rules).toHaveLength(1);
+    expect(action.rules[0].triggerColumn).toBe("name");
+    expect("valueColumn" in action.rules[0]).toBe(false);
+  });
+
+  it("a bar report converts exactly as before (legacy action, no rules)", () => {
+    expect(clickActionOf(widgetFor("bar", stringRule("customerId")))).toEqual({
+      type: "set-parameter",
+      parameterMapping: { parameterName: "customer", sourceField: "name" },
+    });
+    expect(clickActionOf(widgetFor("bar", objectRule("customerId")))).toEqual({
+      type: "set-parameter",
+      parameterMapping: { parameterName: "customer", sourceField: "name" },
+    });
+  });
+
+  it("through the resolver: a name cell sets the row's customerId, a customerId cell does nothing", () => {
+    const widget = widgetFor("table", stringRule("customerId"));
+    const row = { name: "Ada", customerId: "c-42" };
+    const click = (column: string) => ({
+      _clickedColumn: column,
+      _clickedValue: row[column as keyof typeof row],
+      _clickedRow: row,
+    });
+    expect(
+      resolveClickActions(widget, click("name"))?.setParameter,
+    ).toMatchObject({ parameterName: "customer", value: "c-42" });
+    expect(resolveClickActions(widget, click("customerId"))).toBeNull();
+  });
+
+  it("the converted layout survives the import route's layout validation", () => {
+    const { layout } = convertNeoDash(
+      makeSingleReportDash({
+        type: "table",
+        settings: { actionsRules: [stringRule("customerId")] },
+      }),
+    );
+    const out = validateDashboardLayout(layout);
+    expect(out.pages[0].widgets[0].settings).toEqual(
+      layout.pages[0].widgets[0].settings,
+    );
   });
 });

@@ -73,6 +73,7 @@ function convertReportActions(
   settings: Record<string, unknown>,
   notes?: string[],
   widgetTitle?: string,
+  isTable = false,
 ): Record<string, unknown> | undefined {
   const rules = settings.actionsRules;
   if (!Array.isArray(rules) || rules.length === 0) return undefined;
@@ -89,7 +90,31 @@ function convertReportActions(
 
   // Take the first rule as the primary click action
   const rule = rules[0] as Record<string, unknown>;
+  const action = convertRule(rule);
 
+  // A table action names the column you click (`field`) and the column the
+  // value comes from (`value`). Only the rule shape carries both (#2631).
+  if (isTable && action?.type === "set-parameter" && rule.field) {
+    const field = String(rule.field);
+    const value = typeof rule.value === "string" ? rule.value : "";
+    return {
+      type: action.type,
+      rules: [
+        {
+          id: randomId(),
+          triggerColumn: field,
+          ...action,
+          ...(value && value !== field ? { valueColumn: value } : {}),
+        },
+      ],
+    };
+  }
+  return action;
+}
+
+function convertRule(
+  rule: Record<string, unknown>,
+): Record<string, unknown> | undefined {
   // NeoDash "set variable" string shape: parameter name lives in customizationValue.
   // Observed in real-world exports (OpenStudyBuilder corpus) — every action used
   // this shape and was silently dropped by the object-only branch below.
@@ -378,6 +403,7 @@ export function convertNeoDashWithNotes(
         reportSettings,
         notes,
         report.title,
+        chartType === "table",
       );
       const stylingConfig = convertStyleRules(reportSettings);
       const refreshSettings = convertRefreshRate(reportSettings);

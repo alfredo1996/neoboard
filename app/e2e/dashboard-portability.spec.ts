@@ -480,4 +480,100 @@ test.describe("NeoDash legacy import", () => {
       fs.rmSync(tmpFile, { force: true });
     }
   });
+
+  test("an imported table action is clickable on its field only and sets the value column (#2631)", async ({
+    authPage,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await authPage.login(ALICE.email, ALICE.password);
+
+    const title = `Action Import ${uid()}`;
+    const neodash = {
+      title,
+      version: "2.4",
+      pages: [
+        {
+          title: "Page 1",
+          reports: [
+            {
+              id: "r1",
+              title: "Movies",
+              type: "table",
+              query:
+                "MATCH (m:Movie) RETURN m.title AS title, m.released AS released ORDER BY m.title LIMIT 20",
+              x: 0,
+              y: 0,
+              width: 12,
+              height: 6,
+              settings: {
+                actionsRules: [
+                  {
+                    condition: "Click",
+                    field: "title",
+                    value: "released",
+                    customization: "set variable",
+                    customizationValue: "param_year",
+                  },
+                ],
+              },
+              parameters: {},
+            },
+          ],
+        },
+      ],
+    };
+    const tmpFile = path.join(os.tmpdir(), `neodash-action-${uid()}.json`);
+    fs.writeFileSync(tmpFile, JSON.stringify(neodash));
+
+    let importedId: string | undefined;
+    try {
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      const dialog = page.getByRole("dialog", {
+        name: "Import Dashboard",
+        exact: true,
+      });
+      await expect(dialog).toBeVisible({ timeout: 5_000 });
+      await dialog.locator("#import-file").setInputFiles(tmpFile);
+      await dialog.locator("button[role='combobox']").first().click();
+      await page
+        .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
+        .click();
+      const importBtn = dialog
+        .getByRole("button", { name: "Import", exact: true })
+        .last();
+      await expect(importBtn).toBeEnabled();
+      const imported = page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/dashboards/import") &&
+          res.request().method() === "POST",
+      );
+      await importBtn.click();
+      importedId = (await (await imported).json()).data?.id;
+      await page
+        .getByRole("button", { name: "View dashboard", exact: true })
+        .click({ timeout: 15_000 });
+      await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
+
+      const row = page.locator("tbody tr").filter({ hasText: "Apollo 13" });
+      await expect(row.first()).toBeVisible({ timeout: 30_000 });
+      const [titleCell, releasedCell] = await row.first().locator("td").all();
+      // Only the rule's field column is a link.
+      await expect(titleCell.locator("button")).toBeVisible();
+      await expect(releasedCell.locator("button")).toHaveCount(0);
+
+      // The parameter is the row's released year, not the clicked title.
+      await titleCell.click();
+      await expect(
+        page.getByText("Param year: 1995", { exact: true }),
+      ).toBeVisible({
+        timeout: 15_000,
+      });
+    } finally {
+      if (importedId) {
+        await page.request.delete(`/api/dashboards/${importedId}`);
+      }
+      fs.rmSync(tmpFile, { force: true });
+    }
+  });
 });
