@@ -55,9 +55,37 @@ LIMIT 100
 | Empty Message | text | No results | Text displayed when the query returns no rows |
 | Number Format | select | Automatic | Automatic, Comma, Compact, Percent or Plain for every numeric cell |
 | Decimal Places | number | -1 | Fixed decimals (0-6) for numeric cells; -1 is automatic: each column uses the most decimals its values carry, up to 2, so it lines up (1,234.50 above 12.00); a column of whole numbers prints none |
+| Hidden Columns | column-multi-select | (none) | Columns the table does not draw. A click action and a styling rule can still read them |
 | Enable Row Grouping | boolean | false | Allow grouping rows by column values |
 | Group By Columns | column-multi-select | (none) | Columns to group by. Order determines nesting hierarchy |
 | Aggregation Function | select | sum | Aggregation for numeric columns in groups: Sum, Average, Median, Count, Min, Max |
+
+## Click actions
+
+In Behavior, under Interaction, switch on Click action and add a rule per column. A rule has three inputs:
+
+- **Column**: the cell that triggers it.
+- **Value from**: the column of the clicked row that the parameter gets. It reads "Clicked cell" until you pick one, which sets the parameter to the cell you clicked.
+- **Parameter**: the parameter to set.
+
+A column the query returns but the table does not draw can still be a "Value from". Pick it in Hidden Columns. Each cell runs the first rule on its column.
+
+To set a parameter to a value made of several columns, build it in the query and hide it. A reader clicks a name and the parameter gets the key:
+
+```cypher
+MATCH (c:Customer)
+RETURN c.name AS name, c.country AS country,
+       c.country + '-' + c.code AS customer_key
+```
+
+```sql
+SELECT name, country, country || '-' || code AS customer_key
+FROM customer
+```
+
+Set Hidden Columns to `customer_key`, then make a rule with Column `name` and Value from `customer_key`.
+
+Hidden is not secret. The table does not draw a hidden column, but its values still reach the reader's browser with the rest of the result, and the widget's Export CSV includes them. Leave a column out of the query if it must not be seen.
 
 ## Tips
 

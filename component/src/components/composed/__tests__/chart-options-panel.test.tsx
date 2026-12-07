@@ -318,7 +318,8 @@ describe("OptionRows", () => {
       />,
     );
     // MultiSelect renders a combobox trigger with placeholder text
-    expect(screen.getByText("Select columns…")).toBeInTheDocument();
+    // Hidden Columns (#2624) and Group By Columns are both column pickers.
+    expect(screen.getAllByText("Select columns…")).toHaveLength(2);
   });
 
   it("pre-selects a column-multi-select from an existing comma-separated value", () => {
@@ -337,6 +338,20 @@ describe("OptionRows", () => {
     expect(screen.getByText("city")).toBeInTheDocument();
   });
 
+  it("pre-selects a column-multi-select from a saved array", () => {
+    // An imported layout saves the columns as an array, the editor as a string.
+    render(
+      <OptionRows
+        chartType="table"
+        settings={{ hiddenColumns: ["country", "city"] }}
+        onSettingsChange={vi.fn()}
+        columns={["country", "city", "population"]}
+      />,
+    );
+    expect(screen.getByText("country")).toBeInTheDocument();
+    expect(screen.getByText("city")).toBeInTheDocument();
+  });
+
   it("renders text fallback for column-multi-select when no columns are provided", () => {
     render(
       <OptionRows
@@ -346,11 +361,11 @@ describe("OptionRows", () => {
       />,
     );
     // Falls back to a text input when columns are not available
-    const input = screen.getByPlaceholderText(
+    const inputs = screen.getAllByPlaceholderText(
       "Run a preview query to select columns",
     );
-    expect(input).toBeInTheDocument();
-    expect(input.tagName).toBe("INPUT");
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].tagName).toBe("INPUT");
   });
 
   it("calls onSettingsChange with comma-separated string when multi-select changes", () => {
@@ -364,7 +379,10 @@ describe("OptionRows", () => {
       />,
     );
     // MultiSelect trigger shows placeholder when nothing selected
-    const trigger = screen.getByText("Select columns…").closest("button")!;
+    // The second picker is Group By Columns (Hidden Columns comes first).
+    const trigger = screen
+      .getAllByText("Select columns…")[1]
+      .closest("button")!;
     fireEvent.click(trigger);
     // Select "city"
     // #1284: multi-select options now carry their checked state in the

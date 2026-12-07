@@ -77,6 +77,45 @@ describe("Click action offers concepts (#2485)", () => {
     },
   );
 
+  it("offers the concept of the Value from column, not of the trigger column (#2624)", () => {
+    const rule = (valueColumn?: string) => ({
+      id: "r1",
+      type: "set-parameter" as const,
+      triggerColumn: "name",
+      ...(valueColumn ? { valueColumn } : {}),
+      parameterMapping: { parameterName: "", sourceField: "name" },
+    });
+    useWidgetEditorStore.setState({
+      chartType: "table",
+      connectionId: "pg",
+      availableFields: ["name", "email"],
+      actionRules: [rule("email")],
+    });
+    const { unmount } = render(
+      <InteractionSection
+        clickActionCollisions={[]}
+        pages={PAGES}
+        concepts={[CUSTOMER]}
+      />,
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Set Customer ($param_customer) to this email",
+      }),
+    ).toBeInTheDocument();
+    unmount();
+
+    useWidgetEditorStore.setState({ actionRules: [rule()] });
+    render(
+      <InteractionSection
+        clickActionCollisions={[]}
+        pages={PAGES}
+        concepts={[CUSTOMER]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /^Set Customer/ })).toBeNull();
+  });
+
   it("names the entity on the button when the key's name is on two entities", () => {
     const property = (entity: string): WiringTerm => ({
       kind: "property",

@@ -73,6 +73,18 @@ describe("getChartOptions", () => {
     expect(groupBy!.category).toBe("Grouping");
   });
 
+  it("hiddenColumns option is a column multi-select under Columns (#2624)", () => {
+    const hidden = getChartOptions("table").find(
+      (o) => o.key === "hiddenColumns",
+    );
+    expect(hidden).toMatchObject({
+      label: "Hidden Columns",
+      type: "column-multi-select",
+      category: "Columns",
+      default: [],
+    });
+  });
+
   it("returns options for json chart", () => {
     const keys = getChartOptions("json").map((o) => o.key);
     expect(keys).toContain("initialExpanded");
