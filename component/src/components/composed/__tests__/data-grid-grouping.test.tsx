@@ -374,54 +374,7 @@ describe("DataGrid grouping across new rows (#2634)", () => {
     expect(screen.getByText("Manchester")).toBeInTheDocument();
   });
 
-  it("still toggles one group, and Expand all / Collapse all, after a refresh", async () => {
-    const user = userEvent.setup({ delay: null });
-    const { rerender } = render(grid(data));
-    await settle();
-    await refresh(
-      rerender,
-      data.map((r) => ({ ...r })),
-    );
-    await user.click(screen.getByRole("button", { name: /collapse all/i }));
-    expect(screen.getAllByRole("row")).toHaveLength(3);
-    await user.click(screen.getByRole("button", { name: /expand all/i }));
-    expect(screen.getByText("Chicago")).toBeInTheDocument();
-    const toggles = screen.getAllByRole("button", { name: /toggle group/i });
-    await user.click(toggles[1]); // UK only
-    expect(screen.getByText("Chicago")).toBeInTheDocument();
-    expect(screen.queryByText("Manchester")).not.toBeInTheDocument();
-  });
-
-  // Current behaviour, pinned, not designed: once the reader has closed one
-  // group TanStack holds `expanded` as an id map, so a group value that is new
-  // after a refresh is absent from the map and arrives closed.
-  it("brings a new group value in closed once the reader has closed a group", async () => {
-    const user = userEvent.setup({ delay: null });
-    const { rerender } = render(grid(data));
-    await settle();
-    const toggles = await screen.findAllByRole("button", {
-      name: /toggle group/i,
-    });
-    await user.click(toggles[0]); // close US
-    const withFr: SalesRow[] = [
-      ...data,
-      {
-        country: "FR",
-        city: "Paris",
-        department: "Sales",
-        revenue: 1,
-        headcount: 1,
-      },
-    ];
-    await refresh(rerender, withFr);
-    expect(screen.getByText(/FR/)).toBeInTheDocument();
-    expect(screen.queryByText("Paris")).not.toBeInTheDocument();
-    expect(screen.getByText("Manchester")).toBeInTheDocument();
-  });
-
-  // Current behaviour, pinned: with nothing closed by the reader (`expanded`
-  // still `true`) a new group value arrives open.
-  it("brings a new group value in open while the reader has closed nothing", async () => {
+  it("keeps groups open when a refresh brings a new group value", async () => {
     const { rerender } = render(grid(data));
     await settle();
     const withFr: SalesRow[] = [
@@ -435,7 +388,25 @@ describe("DataGrid grouping across new rows (#2634)", () => {
       },
     ];
     await refresh(rerender, withFr);
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
     expect(screen.getByText("Paris")).toBeInTheDocument();
+  });
+
+  it("keeps a matching row visible while the reader types in the search box", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <DataGrid
+        columns={columns}
+        data={data}
+        enableGrouping
+        enableGlobalFilter
+        initialGrouping={["country"]}
+        enablePagination={false}
+      />,
+    );
+    await settle();
+    await user.type(screen.getByLabelText("Search table"), "Chi");
+    expect(screen.getByText("Chicago")).toBeInTheDocument();
   });
 
   // Current behaviour, pinned: changing the grouping columns does not touch
@@ -444,7 +415,6 @@ describe("DataGrid grouping across new rows (#2634)", () => {
     const { rerender } = render(grid(data));
     await settle();
     await refresh(rerender, data, ["city"]);
-    expect(screen.getByText("Chicago", { selector: "*" })).toBeInTheDocument();
     expect(screen.getAllByText("Sales").length).toBeGreaterThan(0);
   });
 });

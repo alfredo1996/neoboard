@@ -84,8 +84,10 @@ test.describe("Table grouping from a saved layout (#1395)", () => {
     }
   });
 
-  // #2634: new rows used to close every group, leaving only the group rows.
-  test("groups stay open when a parameter change brings new rows", async ({
+  // #2634: an auto-refresh with the same parameters keeps the grid mounted and
+  // hands it new rows; they used to close every group. (A parameter change
+  // remounts the card, so it never showed the bug.)
+  test("groups stay open when an auto-refresh brings new rows", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -106,56 +108,47 @@ test.describe("Table grouping from a saved layout (#1395)", () => {
                 title: "Page 1",
                 widgets: [
                   {
-                    id: "sel",
-                    chartType: "parameter-select",
-                    connectionId: "conn-neo4j-001",
-                    query: "",
-                    settings: {
-                      chartOptions: {
-                        parameterName: "q",
-                        parameterType: "text",
-                        defaultValue: "Matrix",
-                      },
-                    },
-                  },
-                  {
                     id: "tbl",
                     chartType: "table",
                     connectionId: "conn-neo4j-001",
+                    // `ts` differs on every run, so each refresh brings new rows.
                     query:
-                      "MATCH (m:Movie) WHERE toLower(m.title) CONTAINS toLower($param_q) RETURN m.released AS released, m.title AS title ORDER BY title LIMIT 20",
+                      "MATCH (m:Movie) WHERE m.released IS NOT NULL RETURN m.released AS released, timestamp() AS ts ORDER BY released LIMIT 5",
                     settings: {
                       title: "Movies by year",
                       chartOptions: {
                         enableGrouping: true,
                         groupBy: "released",
+                        aggregationFn: "count",
                         enablePagination: false,
                       },
                     },
                   },
                 ],
-                gridLayout: [
-                  { i: "sel", x: 0, y: 0, w: 4, h: 3 },
-                  { i: "tbl", x: 4, y: 0, w: 8, h: 8 },
-                ],
+                gridLayout: [{ i: "tbl", x: 0, y: 0, w: 12, h: 8 }],
               },
             ],
+            settings: { autoRefresh: true, refreshIntervalSeconds: 5 },
           },
         },
       });
       expect(put.ok()).toBe(true);
 
       await page.goto(`/${id}`);
-      await expect(
-        page.getByRole("cell", { name: "The Matrix", exact: true }),
-      ).toBeVisible({ timeout: 20_000 });
+      // A leaf cell exists only while its group is open; group rows show counts.
+      const leaf = page
+        .locator("td")
+        .filter({ hasText: /^[\d,]{13,}$/ })
+        .first();
+      await expect(leaf).toBeVisible({ timeout: 20_000 });
+      const before = await leaf.innerText();
 
-      await page.getByLabel("Q", { exact: true }).fill("apollo");
-
-      // Only the new rows hold this title; it is a leaf row of an open group.
-      await expect(
-        page.getByRole("cell", { name: "Apollo 13", exact: true }),
-      ).toBeVisible({ timeout: 20_000 });
+      // Positive end state: the refreshed value is shown in a still-open group.
+      await expect
+        .poll(async () => leaf.innerText().catch(() => before), {
+          timeout: 30_000,
+        })
+        .not.toBe(before);
     } finally {
       await cleanup();
     }
