@@ -154,7 +154,7 @@ export default async function globalSetup() {
       .withStartupTimeout(60_000)
       .start(),
 
-    new GenericContainer("neo4j:5-community")
+    new GenericContainer("neo4j:5.26-community")
       .withEnvironment({
         NEO4J_AUTH: "neo4j/neoboard123",
         // APOC is loaded for potential future use in E2E tests. It was
