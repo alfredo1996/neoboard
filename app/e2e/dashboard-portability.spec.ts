@@ -3,6 +3,7 @@ import { AuthPage } from "./pages/auth";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
+import type { Page } from "@playwright/test";
 
 const FIXTURES_DIR = path.resolve(__dirname, "fixtures", "imports");
 
@@ -250,6 +251,41 @@ test.describe("Dashboard import", () => {
 // NeoDash legacy import
 // ---------------------------------------------------------------------------
 
+/** Import a NeoDash file onto the seeded Neo4j connection and open the result. */
+async function importNeoDashFile(
+  page: Page,
+  file: string,
+  onImported: (id: string | undefined) => void,
+) {
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Import Dashboard",
+    exact: true,
+  });
+  await expect(dialog).toBeVisible({ timeout: 5_000 });
+  await dialog.locator("#import-file").setInputFiles(file);
+  // Map the NeoDash placeholder connection to the seeded Neo4j one,
+  // so the report really runs.
+  await dialog.locator("button[role='combobox']").first().click();
+  await page.getByRole("option", { name: /^Movies Graph \(Neo4j\)/ }).click();
+  const importBtn = dialog
+    .getByRole("button", { name: "Import", exact: true })
+    .last();
+  await expect(importBtn).toBeEnabled();
+  // Read the id from the response so cleanup works even if a later step fails.
+  const imported = page.waitForResponse(
+    (res) =>
+      res.url().includes("/api/dashboards/import") &&
+      res.request().method() === "POST",
+  );
+  await importBtn.click();
+  onImported((await (await imported).json()).data?.id);
+  await page
+    .getByRole("button", { name: "View dashboard", exact: true })
+    .click({ timeout: 15_000 });
+  await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
+}
+
 test.describe("NeoDash legacy import", () => {
   test("should import a NeoDash format file with correct chart type mapping", async ({
     authPage,
@@ -429,36 +465,9 @@ test.describe("NeoDash legacy import", () => {
 
     let importedId: string | undefined;
     try {
-      await page.getByRole("button", { name: "Import", exact: true }).click();
-      const dialog = page.getByRole("dialog", {
-        name: "Import Dashboard",
-        exact: true,
+      await importNeoDashFile(page, tmpFile, (id) => {
+        importedId = id;
       });
-      await expect(dialog).toBeVisible({ timeout: 5_000 });
-      await dialog.locator("#import-file").setInputFiles(tmpFile);
-      // Map the NeoDash placeholder connection to the seeded Neo4j one,
-      // so the report really runs and receives the parameter.
-      await dialog.locator("button[role='combobox']").first().click();
-      await page
-        .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
-        .click();
-      const importBtn = dialog
-        .getByRole("button", { name: "Import", exact: true })
-        .last();
-      await expect(importBtn).toBeEnabled();
-      // Read the id from the response so cleanup works even if a later step fails.
-      const imported = page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/dashboards/import") &&
-          res.request().method() === "POST",
-      );
-      await importBtn.click();
-      importedId = (await (await imported).json()).data?.id;
-      await page
-        .getByRole("button", { name: "View dashboard", exact: true })
-        .click({ timeout: 15_000 });
-      await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
-
       await page.getByRole("tab", { name: "Filters", exact: true }).click();
       const card = page.locator("[data-testid='widget-card']").first();
       await expect(card).toBeVisible({ timeout: 15_000 });
@@ -528,33 +537,9 @@ test.describe("NeoDash legacy import", () => {
 
     let importedId: string | undefined;
     try {
-      await page.getByRole("button", { name: "Import", exact: true }).click();
-      const dialog = page.getByRole("dialog", {
-        name: "Import Dashboard",
-        exact: true,
+      await importNeoDashFile(page, tmpFile, (id) => {
+        importedId = id;
       });
-      await expect(dialog).toBeVisible({ timeout: 5_000 });
-      await dialog.locator("#import-file").setInputFiles(tmpFile);
-      await dialog.locator("button[role='combobox']").first().click();
-      await page
-        .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
-        .click();
-      const importBtn = dialog
-        .getByRole("button", { name: "Import", exact: true })
-        .last();
-      await expect(importBtn).toBeEnabled();
-      const imported = page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/dashboards/import") &&
-          res.request().method() === "POST",
-      );
-      await importBtn.click();
-      importedId = (await (await imported).json()).data?.id;
-      await page
-        .getByRole("button", { name: "View dashboard", exact: true })
-        .click({ timeout: 15_000 });
-      await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
-
       const row = page.locator("tbody tr").filter({ hasText: "Apollo 13" });
       await expect(row.first()).toBeVisible({ timeout: 30_000 });
       const [titleCell, releasedCell] = await row.first().locator("td").all();
@@ -563,7 +548,7 @@ test.describe("NeoDash legacy import", () => {
       await expect(releasedCell.locator("button")).toHaveCount(0);
 
       // The parameter is the row's released year, not the clicked title.
-      await titleCell.click();
+      await titleCell.locator("button").click();
       await expect(
         page.getByText("Param year: 1995", { exact: true }),
       ).toBeVisible({

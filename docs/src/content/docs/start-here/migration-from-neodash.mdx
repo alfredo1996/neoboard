@@ -137,7 +137,7 @@ NeoDash's **Report Actions** become NeoBoard's **Click Action** widget setting. 
 }
 ```
 
-Both convert to the same NeoBoard structure:
+On a chart, both convert to the same NeoBoard structure:
 
 ```json
 {
@@ -150,13 +150,14 @@ Both convert to the same NeoBoard structure:
 
 ### Table actions
 
-On a table, the action becomes a rule: `field` is the column that is a link (only its cells are clickable), and `value` is the column of that row the parameter is set to. When `value` is empty or the same as `field`, the parameter is set to the clicked cell.
+On a table, the action becomes a rule: `field` is the column that is a link (only its cells are clickable), and `value` is the column of that row the parameter is set to. When `value` is empty or the same as `field`, the parameter is set to the clicked cell. If `value` names a column the query does not return, the click does nothing, where NeoDash set the clicked cell.
 
 ```json
 {
   "type": "set-parameter",
   "rules": [
     {
+      "id": "…",
       "triggerColumn": "name",
       "valueColumn": "customerId",
       "type": "set-parameter",

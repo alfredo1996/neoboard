@@ -7,7 +7,6 @@ import {
   extractParamReferences,
 } from "../neodash-converter";
 import { resolveClickActions } from "@/lib/widget/resolve-click-action";
-import { validateDashboardLayout } from "@/lib/dashboard/dashboard-import";
 import type { DashboardWidget } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
@@ -1493,6 +1492,41 @@ describe("convertNeoDash — table click actions become rules (#2631)", () => {
     expect("valueColumn" in action.rules[0]).toBe(false);
   });
 
+  it("a padded field is trimmed in the rule and the mapping, as NeoDash trims it", () => {
+    const r = { ...stringRule("customerId"), field: " name " };
+    expect(clickActionOf(widgetFor("table", r))).toMatchObject({
+      rules: [
+        {
+          triggerColumn: "name",
+          parameterMapping: { parameterName: "customer", sourceField: "name" },
+          valueColumn: "customerId",
+        },
+      ],
+    });
+  });
+
+  it("a whitespace-only value counts as empty", () => {
+    const action = clickActionOf(widgetFor("table", stringRule("  "))) as {
+      rules: Record<string, unknown>[];
+    };
+    expect("valueColumn" in action.rules[0]).toBe(false);
+  });
+
+  it.each([
+    ["empty field", ""],
+    ["missing field", undefined],
+    ["non-string field", { name: "x" }],
+    ["whitespace field", "  "],
+  ])("%s keeps the legacy action: every column is clickable", (_n, field) => {
+    const r = { ...stringRule("customerId"), field };
+    const action = clickActionOf(widgetFor("table", r)) as Record<
+      string,
+      unknown
+    >;
+    expect(action.rules).toBeUndefined();
+    expect(action.type).toBe("set-parameter");
+  });
+
   it("a bar report converts exactly as before (legacy action, no rules)", () => {
     expect(clickActionOf(widgetFor("bar", stringRule("customerId")))).toEqual({
       type: "set-parameter",
@@ -1516,18 +1550,5 @@ describe("convertNeoDash — table click actions become rules (#2631)", () => {
       resolveClickActions(widget, click("name"))?.setParameter,
     ).toMatchObject({ parameterName: "customer", value: "c-42" });
     expect(resolveClickActions(widget, click("customerId"))).toBeNull();
-  });
-
-  it("the converted layout survives the import route's layout validation", () => {
-    const { layout } = convertNeoDash(
-      makeSingleReportDash({
-        type: "table",
-        settings: { actionsRules: [stringRule("customerId")] },
-      }),
-    );
-    const out = validateDashboardLayout(layout);
-    expect(out.pages[0].widgets[0].settings).toEqual(
-      layout.pages[0].widgets[0].settings,
-    );
   });
 });

@@ -78,13 +78,13 @@ function convertReportActions(
   const rules = settings.actionsRules;
   if (!Array.isArray(rules) || rules.length === 0) return undefined;
 
-  // NeoBoard supports one click action per widget; NeoDash allows many
-  // value-conditional rules. Import the first and surface the rest as a
-  // non-blocking note rather than silently dropping them (#882).
+  // NeoDash allows many value-conditional rules; only the first is imported.
+  // Surface the rest as a non-blocking note rather than silently dropping
+  // them (#882).
   if (rules.length > 1 && notes) {
     notes.push(
       `"${widgetTitle ?? "Untitled widget"}": dropped ${rules.length - 1} ` +
-        `secondary click action rule(s) — NeoBoard supports one click action per widget`,
+        `secondary click action rule(s); only the first is imported`,
     );
   }
 
@@ -94,9 +94,13 @@ function convertReportActions(
 
   // A table action names the column you click (`field`) and the column the
   // value comes from (`value`). Only the rule shape carries both (#2631).
-  if (isTable && action?.type === "set-parameter" && rule.field) {
-    const field = String(rule.field);
-    const value = typeof rule.value === "string" ? rule.value : "";
+  // NeoDash trims both sides of the column match; an empty field means every
+  // column, which the legacy action already is.
+  const field = typeof rule.field === "string" ? rule.field.trim() : "";
+  if (isTable && action?.type === "set-parameter" && field) {
+    // A blank value falls back to the clicked cell, as in NeoDash.
+    const value =
+      typeof rule.value === "string" && rule.value.trim() ? rule.value : "";
     return {
       type: action.type,
       rules: [
@@ -104,6 +108,10 @@ function convertReportActions(
           id: randomId(),
           triggerColumn: field,
           ...action,
+          parameterMapping: {
+            ...(action.parameterMapping as Record<string, unknown>),
+            sourceField: field,
+          },
           ...(value && value !== field ? { valueColumn: value } : {}),
         },
       ],
