@@ -40,8 +40,6 @@ interface DashboardViewToolbarProps {
   updatedByName?: string | null;
   widgetCount: number;
   isPublic: boolean;
-  /** The page tabs, under the title. */
-  tabs?: React.ReactNode;
   /** The Filters button; first in the actions, absent on a dashboard with no filters (#2297). */
   filters?: React.ReactNode;
   dashboardId: string;
@@ -71,7 +69,6 @@ export function DashboardViewToolbar({
   updatedByName,
   widgetCount,
   isPublic,
-  tabs,
   filters,
   dashboardId,
   isAdmin,
@@ -141,7 +138,6 @@ export function DashboardViewToolbar({
           isPublic={isPublic}
         />
       }
-      tabs={tabs}
       actions={
         <>
           {filters}

@@ -1,7 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   FilterEditorPopover,
@@ -12,7 +18,10 @@ export interface FilterStripFilter {
   id: string;
   /** The selector's title, e.g. "Decade". */
   label: string;
-  value: string;
+  /** Left out while the filter has no value: the chip reads "not set" (#2625). */
+  value?: string;
+  /** Still on the value its selector was configured with: no × (#2625). */
+  isDefault?: boolean;
   /** Hover text on the chip, e.g. where the value came from. */
   title?: string;
   /** Makes the chip text a button, e.g. to jump to what set the filter. */
@@ -25,8 +34,15 @@ export interface FilterStripProps {
   filters: readonly FilterStripFilter[];
   onRemove: (id: string) => void;
   onClearAll: () => void;
+  /** The bar is open; false folds it to one thin line (#2625). */
+  expanded?: boolean;
+  /** Given: a chevron folds the bar and the thin line opens it. */
+  onExpandedChange?: (expanded: boolean) => void;
   className?: string;
 }
+
+/** A value that differs from the default carries a ×; the others do not. */
+const isSet = (f: FilterStripFilter) => f.value !== undefined && !f.isDefault;
 
 const MAX_VALUE = 24;
 
@@ -60,9 +76,10 @@ function StripChip({
   const name = <span className="text-muted-foreground">{f.label}:</span>;
   const text = (
     <>
-      {name} {cut(f.value)}
+      {name} {f.value === undefined ? "not set" : cut(f.value)}
     </>
   );
+  const shown = f.value ?? "not set";
   const textClass = `rounded-full hover:underline underline-offset-[3px] ${chipButtonClass}`;
   let chipText = <span>{text}</span>;
   if (f.editor) {
@@ -83,27 +100,34 @@ function StripChip({
   return (
     <li
       title={
-        f.title
-          ? `${f.label}: ${f.value}\n${f.title}`
-          : `${f.label}: ${f.value}`
+        f.title ? `${f.label}: ${shown}\n${f.title}` : `${f.label}: ${shown}`
       }
-      className="inline-flex h-[26px] flex-none items-center gap-1 whitespace-nowrap rounded-full border border-rule-strong bg-card pl-2.5 pr-1 text-foreground"
+      className={cn(
+        "inline-flex h-[26px] flex-none items-center gap-1 whitespace-nowrap rounded-full border pl-2.5 text-foreground",
+        f.value === undefined
+          ? "border-dashed border-rule-strong bg-transparent pr-2.5 text-muted-foreground"
+          : "border-rule-strong bg-card",
+        isSet(f) && "pr-1",
+        f.value !== undefined && !isSet(f) && "pr-2.5",
+      )}
     >
       {chipText}
-      <button
-        type="button"
-        aria-label={`Remove ${f.label} filter`}
-        onClick={(e) => {
-          // The chip is about to go: hand focus to its neighbour first.
-          const li = e.currentTarget.closest("li");
-          const next = li?.nextElementSibling ?? li?.previousElementSibling;
-          next?.querySelector("button")?.focus();
-          onRemove(f.id);
-        }}
-        className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-active hover:text-foreground ${chipButtonClass}`}
-      >
-        <X className="h-3 w-3" aria-hidden />
-      </button>
+      {isSet(f) && (
+        <button
+          type="button"
+          aria-label={`Remove ${f.label} filter`}
+          onClick={(e) => {
+            // The chip is about to go: hand focus to its neighbour first.
+            const li = e.currentTarget.closest("li");
+            const next = li?.nextElementSibling ?? li?.previousElementSibling;
+            next?.querySelector("button")?.focus();
+            onRemove(f.id);
+          }}
+          className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-active hover:text-foreground ${chipButtonClass}`}
+        >
+          <X className="h-3 w-3" aria-hidden />
+        </button>
+      )}
     </li>
   );
 }
@@ -117,6 +141,8 @@ function FilterStrip({
   filters,
   onRemove,
   onClearAll,
+  expanded = true,
+  onExpandedChange,
   className,
 }: Readonly<FilterStripProps>) {
   const scroller = React.useRef<HTMLUListElement>(null);
@@ -140,9 +166,33 @@ function FilterStrip({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measure, filters]);
+  }, [measure, filters, expanded]);
 
   if (filters.length === 0) return null;
+  const setFilters = filters.filter(isSet);
+
+  if (!expanded) {
+    const summary =
+      setFilters.length > 0
+        ? `${setFilters.length} set · ${setFilters.map((f) => `${f.label}: ${f.value}`).join(", ")}`
+        : "none set";
+    return (
+      <section
+        aria-label="Active filters"
+        className={cn("border-b border-card-edge", className)}
+      >
+        <button
+          type="button"
+          aria-expanded="false"
+          onClick={() => onExpandedChange?.(true)}
+          className="flex h-6 w-full items-center justify-between gap-2 rounded text-left text-caption text-foreground-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0 truncate">{`Filters · ${summary}`}</span>
+          <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden />
+        </button>
+      </section>
+    );
+  }
 
   const scrollBy = (dir: 1 | -1) =>
     scroller.current?.scrollBy({
@@ -158,7 +208,7 @@ function FilterStrip({
         className,
       )}
     >
-      <span className="flex-none">Filtered by</span>
+      <span className="flex-none">Filters</span>
       {more.before && (
         <button
           type="button"
@@ -195,13 +245,26 @@ function FilterStrip({
           <ChevronRight className="h-3.5 w-3.5" aria-hidden />
         </button>
       )}
-      <button
-        type="button"
-        onClick={onClearAll}
-        className="flex-none rounded px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Clear all
-      </button>
+      {setFilters.length > 0 && (
+        <button
+          type="button"
+          onClick={onClearAll}
+          className="flex-none rounded px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Clear all
+        </button>
+      )}
+      {onExpandedChange && (
+        <button
+          type="button"
+          aria-label="Hide the filter bar"
+          aria-expanded="true"
+          onClick={() => onExpandedChange(false)}
+          className={arrowClass}
+        >
+          <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      )}
     </section>
   );
 }

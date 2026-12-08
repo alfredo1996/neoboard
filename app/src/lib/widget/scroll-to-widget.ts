@@ -17,6 +17,13 @@ export function scrollAndHighlight(widgetId: string): boolean {
     `[data-widget-id="${CSS.escape(widgetId)}"]`,
   );
   if (el && !el.closest(".hidden")) {
+    // The pinned tabs and filter bar cover the top of the scroller (#2625):
+    // the browser keeps the card this far below the scroller's top edge.
+    const pinned = document.querySelector("[data-pinned-block]");
+    if (pinned && "style" in el) {
+      (el as HTMLElement).style.scrollMarginTop =
+        `${pinned.getBoundingClientRect().height + 8}px`;
+    }
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("widget-highlight");
 

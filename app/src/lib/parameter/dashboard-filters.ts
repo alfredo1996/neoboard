@@ -119,3 +119,31 @@ export function buildDashboardFilters(
     .sort(byLabel);
   return [...set, ...unset];
 }
+
+const byPosition = (a: number[], b: number[]) =>
+  a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || 0;
+
+/**
+ * What the pinned filter bar shows (#2625): one chip per selector parameter,
+ * set or not, in the order the page lays them out (page, row, column; two
+ * selectors on one parameter sit where the earlier is), so a chip never moves
+ * when it is set. A filter only a click action or a URL sets follows them,
+ * while it is set.
+ */
+export function buildFilterBar(
+  sourceMap: ParameterSourceMap,
+  parameters: Record<string, ParameterEntry>,
+): DashboardFilter[] {
+  const all = buildDashboardFilters(sourceMap, parameters);
+  const placed = all
+    .filter((f) => f.selector)
+    .map((f) => ({
+      f,
+      at: (sourceMap[f.id] ?? [])
+        .flatMap((s) => (s.selector ? [s.selector.position] : []))
+        .sort(byPosition)[0],
+    }))
+    .sort((a, b) => byPosition(a.at, b.at));
+  const rest = all.filter((f) => !f.selector && f.value !== undefined);
+  return [...placed.map((p) => p.f), ...rest];
+}

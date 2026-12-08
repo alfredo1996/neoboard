@@ -5,6 +5,7 @@ import {
   act,
   waitFor,
 } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { FilterStrip } from "../filter-strip";
 
@@ -256,5 +257,112 @@ describe("FilterStrip", () => {
       "title",
       `Name: ${value}\nSet by Selector`,
     );
+  });
+});
+
+describe("FilterStrip: every selector has a chip (#2625)", () => {
+  const noop = { onRemove: () => {}, onClearAll: () => {} };
+  const trio = [
+    { id: "a", label: "Region", value: "North" },
+    { id: "b", label: "Year", value: "2026", isDefault: true },
+    { id: "c", label: "Segment" },
+  ];
+
+  it.each([
+    ["differs from its default", 0, "Region: North", true, false],
+    ["holds its default", 1, "Year: 2026", false, false],
+    ["has no value", 2, "Segment: not set", false, true],
+  ])("a filter that %s", (_n, i, text, hasRemove, dashed) => {
+    render(<FilterStrip filters={trio} {...noop} />);
+    const chip = screen.getAllByRole("listitem")[i];
+    expect(chip.textContent).toBe(text);
+    expect(!!chip.querySelector('button[aria-label^="Remove"]')).toBe(
+      hasRemove,
+    );
+    expect(chip.className.includes("border-dashed")).toBe(dashed);
+  });
+
+  it("labels the line 'Filters'", () => {
+    render(<FilterStrip filters={trio} {...noop} />);
+    expect(screen.getByText("Filters")).toBeInTheDocument();
+    expect(screen.queryByText("Filtered by")).toBeNull();
+  });
+
+  it("shows Clear all only while something differs from its default", () => {
+    const { rerender } = render(<FilterStrip filters={trio} {...noop} />);
+    expect(screen.getByRole("button", { name: "Clear all" })).toBeVisible();
+    rerender(<FilterStrip filters={trio.slice(1)} {...noop} />);
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  });
+
+  it("folds to a thin line naming what is set, and the line opens it again", () => {
+    const onExpandedChange = vi.fn();
+    render(
+      <FilterStrip
+        filters={trio}
+        {...noop}
+        expanded={false}
+        onExpandedChange={onExpandedChange}
+      />,
+    );
+    expect(screen.queryByRole("list")).toBeNull();
+    const line = screen.getByRole("button", {
+      name: /Filters · 1 set · Region: North/,
+    });
+    expect(line).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(line);
+    expect(onExpandedChange).toHaveBeenCalledWith(true);
+  });
+
+  it("says 'none set' on the thin line when nothing differs", () => {
+    render(
+      <FilterStrip
+        filters={trio.slice(1)}
+        {...noop}
+        expanded={false}
+        onExpandedChange={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Filters · none set" }),
+    ).toBeInTheDocument();
+  });
+
+  it("folds from the chevron", () => {
+    const onExpandedChange = vi.fn();
+    render(
+      <FilterStrip
+        filters={trio}
+        {...noop}
+        onExpandedChange={onExpandedChange}
+      />,
+    );
+    const chevron = screen.getByRole("button", {
+      name: "Hide the filter bar",
+    });
+    expect(chevron).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(chevron);
+    expect(onExpandedChange).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps a chip's popover open, and its focus inside, when its last value is unticked", () => {
+    const editor = () => <input aria-label="search" />;
+    const view = (value?: string) => (
+      <StrictMode>
+        <FilterStrip
+          filters={[{ id: "a", label: "Region", value, editor }]}
+          {...noop}
+        />
+      </StrictMode>
+    );
+    const { rerender } = render(view("North"));
+    fireEvent.click(screen.getByRole("button", { name: "Region: North" }));
+    screen.getByLabelText("search").focus();
+    rerender(view(undefined));
+    expect(screen.getByRole("dialog", { name: "Region" })).toBeInTheDocument();
+    expect(screen.getByLabelText("search")).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Region: not set" }),
+    ).toBeVisible();
   });
 });

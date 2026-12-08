@@ -20,7 +20,7 @@ export interface FiltersButtonItem {
   id: string;
   /** The selector's title. */
   label: string;
-  /** The value that is set; left out when the filter is unset ("Any"). */
+  /** The value that is set; left out when the filter is unset ("Not set"). */
   value?: string;
   /** The value is the one the selector was configured with, untouched. */
   isDefault?: boolean;
@@ -64,7 +64,7 @@ function FilterRow({
   onClose: () => void;
   onClear: (id: string) => void;
 }>) {
-  const value = i.value ?? "Any";
+  const value = i.value ?? "Not set";
   const valueId = React.useId();
   const whereId = React.useId();
   const labelClass =
@@ -138,7 +138,7 @@ function FilterRow({
           type="button"
           aria-label={`Clear ${i.label}`}
           onClick={(e) => {
-            // The row turns into "Any" and may move to another group, which
+            // The row turns into "Not set" and may move to another group, which
             // remounts it: the parent refocuses it once the items change.
             e.currentTarget.parentElement
               ?.querySelector<HTMLElement>("[data-filter-id]")
@@ -172,7 +172,7 @@ function FilterRow({
 
 /**
  * The header's Filters button (#2297): a count of the filters that are set and
- * a list of every filter on the dashboard, set ones first, unset ones as "Any".
+ * a list of every filter on the dashboard, set ones first, unset ones as "Not set".
  * The list scrolls past about seven rows.
  */
 function FiltersButton({

@@ -8,6 +8,7 @@ import {
   render,
   screen,
   fireEvent,
+  within,
   waitFor,
   act,
 } from "@testing-library/react";
@@ -260,6 +261,10 @@ vi.mock("@/components/save-template-dialog", () => ({
       </div>
     );
   },
+}));
+
+vi.mock("@/components/filter-bar", () => ({
+  FilterBar: () => <div data-testid="filter-bar" />,
 }));
 
 vi.mock("@/components/page-tabs", () => ({
@@ -1206,6 +1211,33 @@ describe("DashboardWorkspace", () => {
     expect(
       screen.getByText('Click "Add Widget" to get started.'),
     ).toBeInTheDocument();
+  });
+
+  // #2625: tabs and filter bar are one block under the toolbar, not in the
+  // header, so a sticky block is not scrolled away with it.
+  it.each([
+    ["view", false],
+    ["edit", true],
+  ])(
+    "renders the page tabs and the filter bar in one pinned block in %s mode (#2625)",
+    (_n, editMode) => {
+      if (editMode) pathname = "/d1/edit";
+      render(<DashboardWorkspace id="d1" editMode={editMode} />);
+      const block = screen.getByTestId("pinned-block");
+      expect(within(block).getByTestId("page-tabs")).toBeInTheDocument();
+      expect(within(block).getByTestId("filter-bar")).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("banner")).queryByTestId("page-tabs"),
+      ).toBeNull();
+    },
+  );
+
+  it("pins the filter bar alone on a one-page dashboard (#2625)", () => {
+    dashboard = makeDashboard(1);
+    render(<DashboardWorkspace id="d1" editMode={false} />);
+    const block = screen.getByTestId("pinned-block");
+    expect(within(block).queryByTestId("page-tabs")).toBeNull();
+    expect(within(block).getByTestId("filter-bar")).toBeInTheDocument();
   });
 
   it("hides the page tabs for a single-page dashboard in view mode", () => {

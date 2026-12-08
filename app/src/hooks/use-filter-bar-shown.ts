@@ -35,7 +35,11 @@ function subscribe(l: () => void) {
   };
 }
 
-/** Whether the "Filtered by" strip is shown; shown unless the user turned it off. */
+/**
+ * Whether the pinned filter bar is open; open unless the user turned it off.
+ * Off no longer hides the bar: it folds it to a thin line (#2625), so the
+ * chevron and the Filters menu's switch are this one toggle.
+ */
 export function useFilterBarShown() {
   const shown = useSyncExternalStore(subscribe, read, () => true);
   return [shown, useCallback((s: boolean) => write(s), [])] as const;

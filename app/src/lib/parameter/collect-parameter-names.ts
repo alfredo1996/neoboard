@@ -143,7 +143,12 @@ export interface ParameterSource {
   /** Title of the parameter-select widget that sets it: the parameter's name on the page (#2232). */
   label?: string;
   /** Present when the source is a parameter-select widget: what its popover needs (#2626). */
-  selector?: { chartOptions: Record<string, unknown>; database?: string };
+  selector?: {
+    chartOptions: Record<string, unknown>;
+    database?: string;
+    /** Page index, row, column: where its chip sits on the filter bar (#2625). */
+    position: [number, number, number];
+  };
 }
 
 export type ParameterSourceMap = Record<string, ParameterSource[]>;
@@ -166,10 +171,11 @@ export function buildParameterSourceMap(
 ): ParameterSourceMap {
   const map: ParameterSourceMap = {};
 
-  for (const page of layout.pages) {
+  layout.pages.forEach((page, pageIndex) => {
     for (const widget of page.widgets) {
       const paramNames = getWidgetParameterNames(widget);
       if (paramNames.length === 0) continue;
+      const cell = page.gridLayout.find((g) => g.i === widget.id);
 
       const titleSetting = widget.settings?.title;
       const widgetTitle =
@@ -194,6 +200,7 @@ export function buildParameterSourceMap(
                   unknown
                 >,
                 database: widget.database,
+                position: [pageIndex, cell?.y ?? Infinity, cell?.x ?? Infinity],
               }
             : undefined,
       };
@@ -209,7 +216,7 @@ export function buildParameterSourceMap(
         }
       }
     }
-  }
+  });
 
   return map;
 }

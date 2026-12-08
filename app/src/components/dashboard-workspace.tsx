@@ -53,6 +53,8 @@ import { DashboardErrorBoundary } from "@/components/dashboard-error-boundary";
 import { DashboardViewToolbar } from "@/components/dashboard-view-toolbar";
 import { DashboardEditToolbar } from "@/components/dashboard-edit-toolbar";
 import { PageTabs } from "@/components/page-tabs";
+import { FilterBar } from "@/components/filter-bar";
+import { PinnedBlock } from "@/components/pinned-block";
 import { WidgetEditorModal } from "@/components/widget-editor-modal";
 import { SaveTemplateDialog } from "@/components/save-template-dialog";
 import type {
@@ -872,7 +874,7 @@ export function DashboardWorkspace({
     <FormatLocaleProvider locale={locale}>
       <div
         ref={rootRef}
-        className="flex flex-col h-full"
+        className="flex min-h-full flex-col"
         data-testid="dashboard-root"
       >
         {editMode ? (
@@ -884,7 +886,6 @@ export function DashboardWorkspace({
             updatedAt={dashboard.updatedAt}
             updatedByName={dashboard.updatedByName}
             widgetCount={widgetCount}
-            tabs={pageTabs}
             filters={filtersButton}
             onAddPage={activeLayout.pages.length < 2 ? addPage : undefined}
             isAdmin={isAdmin}
@@ -915,7 +916,6 @@ export function DashboardWorkspace({
             updatedByName={dashboard.updatedByName}
             widgetCount={widgetCount}
             isPublic={dashboard.isPublic ?? false}
-            tabs={pageTabs}
             filters={filtersButton}
             dashboardId={id}
             isAdmin={isAdmin}
@@ -1017,6 +1017,14 @@ export function DashboardWorkspace({
               })()}
           </>
         )}
+
+        <PinnedBlock>
+          {pageTabs}
+          <FilterBar
+            parameterSourceMap={parameterSourceMap}
+            onJump={jumpToFilter}
+          />
+        </PinnedBlock>
 
         <DashboardErrorBoundary>
           {/* The ground behind the panels, full-bleed under the tabs (#2219). */}

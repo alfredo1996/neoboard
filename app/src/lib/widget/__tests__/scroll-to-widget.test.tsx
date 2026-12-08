@@ -32,6 +32,30 @@ describe("scrollAndHighlight", () => {
     expect(el.scrollIntoView).toHaveBeenCalled();
   });
 
+  // #2625: the pinned tabs and filter bar cover the top of the scroller, so
+  // the jump keeps the card clear of them (the browser reads scroll-margin).
+  it("keeps the card clear of the pinned block, with a gap", () => {
+    const pinned = document.createElement("div");
+    pinned.setAttribute("data-pinned-block", "");
+    pinned.getBoundingClientRect = () => ({ height: 96 }) as DOMRect;
+    document.body.appendChild(pinned);
+    const el = mountWidget();
+    let marginAtScroll = "";
+    el.scrollIntoView = vi.fn(() => {
+      marginAtScroll = el.style.scrollMarginTop;
+    });
+
+    scrollAndHighlight("w-1");
+
+    expect(marginAtScroll).toBe("104px");
+  });
+
+  it("adds no margin when nothing is pinned", () => {
+    const el = mountWidget();
+    scrollAndHighlight("w-1");
+    expect(el.style.scrollMarginTop).toBe("");
+  });
+
   it("clears the highlight when the animation ends", () => {
     const el = mountWidget();
     scrollAndHighlight("w-1");

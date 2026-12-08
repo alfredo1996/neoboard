@@ -72,7 +72,7 @@ describe("FiltersButton", () => {
     expect(screen.queryByLabelText(/ set$/)).toBeNull();
   });
 
-  it("lists set filters first, then unset ones as Any, with where each is set", () => {
+  it("lists set filters first, then unset ones as Not set, with where each is set", () => {
     open([item(1), item(2, "x"), item(3), item(4, "y")]);
     const rows = within(
       screen.getByRole("dialog", { name: "Filters" }),
@@ -82,7 +82,8 @@ describe("FiltersButton", () => {
     );
     expect(rows[0]).toHaveTextContent("x");
     expect(rows[0]).toHaveTextContent("on Page 2");
-    expect(rows[2]).toHaveTextContent("Any");
+    expect(rows[2]).toHaveTextContent("Not set");
+    expect(rows[2]).not.toHaveTextContent("Any");
   });
 
   it("has no search box at 8 filters", () => {
@@ -157,7 +158,7 @@ describe("FiltersButton", () => {
   it("heads the list with Set and Not set, only for groups that have rows", () => {
     open([item(1), item(2, "x")]);
     expect(screen.getByText("Set")).toBeInTheDocument();
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Not set" })).toBeInTheDocument();
   });
 
   it("makes each group a list named by its heading", () => {
@@ -179,7 +180,7 @@ describe("FiltersButton", () => {
   it("has no Set heading when nothing is set", () => {
     open([item(1)]);
     expect(screen.queryByText("Set")).toBeNull();
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Not set" })).toBeInTheDocument();
   });
 
   it("finds a filter by its value as well as its name, and says when nothing matches", () => {
@@ -193,7 +194,7 @@ describe("FiltersButton", () => {
     expect(screen.getByText("No filter matches")).toBeInTheDocument();
   });
 
-  it("keeps focus on the row after its × is pressed, since the row turns into Any", () => {
+  it("keeps focus on the row after its × is pressed, since the row turns into Not set", () => {
     open([item(1, "a"), item(2, "b")]);
     fireEvent.click(screen.getByRole("button", { name: "Clear Filter 2" }));
     expect(
@@ -284,7 +285,7 @@ describe("FiltersButton", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
     fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
     fireEvent.click(screen.getByRole("button", { name: "tick" }));
-    // The row now reads "EU" (it was "Any"): its editor is still there.
+    // The row now reads "EU" (it was "Not set"): its editor is still there.
     expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Filter 1" }),
