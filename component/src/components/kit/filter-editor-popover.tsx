@@ -24,15 +24,22 @@ function FilterEditorPopover({
   editor,
   side,
   onCloseAll,
+  open: openProp,
+  onOpenChange,
   children,
 }: Readonly<{
   label: string;
   editor: FilterEditor;
   side?: "bottom" | "left";
   onCloseAll?: () => void;
+  /** Controlled by a parent that must keep it open across a remount of its trigger. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: React.ReactNode;
 }>) {
-  const [open, setOpen] = React.useState(false);
+  const [own, setOwn] = React.useState(false);
+  const open = openProp ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const close = () => setOpen(false);
   const trigger = React.useRef<HTMLButtonElement>(null);
   return (
@@ -42,6 +49,14 @@ function FilterEditorPopover({
       </PopoverTrigger>
       <PopoverContent
         side={side}
+        // A search box takes focus on open, so a reader who opens the chip and
+        // types is typing into it, not onto "Go to selector".
+        onOpenAutoFocus={(e) => {
+          const input = (e.currentTarget as HTMLElement).querySelector("input");
+          if (!input) return;
+          e.preventDefault();
+          input.focus();
+        }}
         // Focus goes back to the chip, without scrolling the page to it.
         onCloseAutoFocus={(e) => {
           e.preventDefault();

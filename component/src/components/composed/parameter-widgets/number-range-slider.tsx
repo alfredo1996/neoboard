@@ -173,7 +173,7 @@ function NumberRangeSlider({
             )}
           />
           {slider("min-w-16 flex-1")}
-          {resetButton}
+          {!inline && resetButton}
         </div>
       )}
       {!showInputs && slider("w-full")}

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ParamSelector } from "@neoboard/components";
@@ -5,7 +6,7 @@ import { useParameterStore } from "@/stores/parameter-store";
 
 const chartRenderer = vi.fn();
 vi.mock("@/components/chart-renderer", () => ({
-  ChartRenderer: (p: unknown) => {
+  ChartRenderer: (p: { settings: Record<string, unknown> }) => {
     chartRenderer(p);
     return (
       <div>
@@ -14,6 +15,8 @@ vi.mock("@/components/chart-renderer", () => ({
           parameterName="region"
           options={[{ label: "Europe", value: "EU" }]}
           value=""
+          parentParameterName={p.settings.parentParameterName as string}
+          parentValue="x"
           onChange={() => {}}
         />
       </div>
@@ -28,18 +31,19 @@ const selector = {
   pageId: "pg1",
   connectionId: "conn",
   database: "db1",
-  chartOptions: { parameterName: "region", parameterType: "select" },
+  chartOptions: { parameterName: "region", parameterType: "select" } as Record<
+    string,
+    unknown
+  >,
+  label: undefined as string | undefined,
+  parentLabel: undefined as string | undefined,
 };
 
 function renderEditor(over: Partial<typeof selector> = {}) {
   const onJump = vi.fn();
   const close = vi.fn();
   const closeAll = vi.fn();
-  const editor = filterSelectorEditor(
-    "region",
-    { ...selector, ...over },
-    onJump,
-  );
+  const editor = filterSelectorEditor({ ...selector, ...over }, onJump);
   render(<>{editor?.({ close, closeAll, label: "Region" })}</>);
   return { onJump, close, closeAll };
 }
@@ -77,12 +81,6 @@ describe("filterSelectorEditor", () => {
     );
   });
 
-  it("lists the selector's values on arrival, with no field to open first", () => {
-    renderEditor();
-    expect(screen.getByRole("option", { name: "Europe" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).toBeNull();
-  });
-
   it("'Go to selector' closes everything and jumps with page and widget", () => {
     const { onJump, closeAll } = renderEditor();
     fireEvent.click(screen.getByRole("button", { name: "Go to selector" }));
@@ -90,18 +88,44 @@ describe("filterSelectorEditor", () => {
     expect(onJump).toHaveBeenCalledWith("pg1", "w1");
   });
 
-  it.each([
-    ["select", true],
-    ["multi-select", false],
-  ])("a %s changing its value closes the popover: %s", (type, closes) => {
-    const { close } = renderEditor({
-      chartOptions: { parameterName: "region", parameterType: type },
-    });
+  it("stays open on mount, also under StrictMode, which runs effects twice", () => {
+    const editor = filterSelectorEditor(selector, vi.fn());
+    const close = vi.fn();
+    render(
+      <StrictMode>
+        {editor?.({ close, closeAll: vi.fn(), label: "Region" })}
+      </StrictMode>,
+    );
+    expect(screen.getByRole("option", { name: "Europe" })).toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("closes on a pick of a single select", () => {
+    const { close } = renderEditor();
+    fireEvent.click(screen.getByRole("option", { name: "Europe" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("does not close when the value changes without a pick", () => {
+    const { close } = renderEditor();
     act(() => {
       useParameterStore
         .getState()
         .setParameter("region", "EU", "Region", "region", "select");
     });
-    expect(close).toHaveBeenCalledTimes(closes ? 1 : 0);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("names the parent as the card does", () => {
+    renderEditor({
+      label: "Country",
+      parentLabel: "Parent area",
+      chartOptions: {
+        parameterName: "region",
+        parameterType: "select",
+        parentParameterName: "continent",
+      },
+    });
+    expect(screen.getByText("Filtered by Parent area")).toBeInTheDocument();
   });
 });

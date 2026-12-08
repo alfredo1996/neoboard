@@ -55,8 +55,12 @@ function FilterRow({
   item: i,
   onClose,
   onClear,
+  editing,
+  onEditingChange,
 }: Readonly<{
   item: FiltersButtonItem;
+  editing: boolean;
+  onEditingChange: (open: boolean) => void;
   onClose: () => void;
   onClear: (id: string) => void;
 }>) {
@@ -78,6 +82,8 @@ function FilterRow({
         editor={i.editor}
         side="left"
         onCloseAll={onClose}
+        open={editing}
+        onOpenChange={onEditingChange}
       >
         <button
           type="button"
@@ -180,6 +186,23 @@ function FiltersButton({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const clearedId = React.useRef<string | null>(null);
+  // The row whose editor is open, and the group it was in when it opened: an
+  // edit moves a row to another group, which would remount it and shut the
+  // editor, so it stays put until the editor closes.
+  const [editing, setEditing] = React.useState<{
+    id: string;
+    group: string;
+  } | null>(null);
+  const refocusId = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (editing !== null || refocusId.current === null) return;
+    document
+      .querySelector<HTMLElement>(
+        `[data-filter-id="${CSS.escape(refocusId.current)}"]`,
+      )
+      ?.focus();
+    refocusId.current = null;
+  }, [editing]);
   const headingId = React.useId();
   React.useEffect(() => {
     if (clearedId.current === null) return;
@@ -200,30 +223,28 @@ function FiltersButton({
     (i) =>
       !needle || `${i.label} ${i.value ?? ""}`.toLowerCase().includes(needle),
   );
+  const groupOf = (i: FiltersButtonItem) => {
+    if (editing?.id === i.id) return editing.group;
+    if (isSet(i)) return "set";
+    return i.value === undefined ? "unset" : "default";
+  };
   const groups = [
-    {
-      key: "set",
-      name: "Set",
-      rows: matches.filter(isSet),
-    },
-    {
-      key: "default",
-      name: "Default",
-      rows: matches.filter((i) => i.value !== undefined && i.isDefault),
-    },
-    {
-      key: "unset",
-      name: "Not set",
-      rows: matches.filter((i) => i.value === undefined),
-    },
-  ].filter((g) => g.rows.length > 0);
+    { key: "set", name: "Set" },
+    { key: "default", name: "Default" },
+    { key: "unset", name: "Not set" },
+  ]
+    .map((g) => ({ ...g, rows: matches.filter((i) => groupOf(i) === g.key) }))
+    .filter((g) => g.rows.length > 0);
 
   return (
     <Popover
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
-        if (!o) setQuery("");
+        if (!o) {
+          setQuery("");
+          setEditing(null);
+        }
       }}
     >
       <PopoverTrigger asChild>
@@ -288,6 +309,14 @@ function FiltersButton({
                   <FilterRow
                     key={i.id}
                     item={i}
+                    editing={editing?.id === i.id}
+                    onEditingChange={(o) => {
+                      if (o) setEditing({ id: i.id, group: groupOf(i) });
+                      else {
+                        refocusId.current = i.id;
+                        setEditing(null);
+                      }
+                    }}
                     onClose={() => setOpen(false)}
                     onClear={(id) => {
                       clearedId.current = id;

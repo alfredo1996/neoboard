@@ -156,6 +156,30 @@ describe("FilterStrip", () => {
     );
   });
 
+  it("puts focus in the editor's search box on open, so typing goes into it", async () => {
+    render(
+      <FilterStrip
+        filters={[
+          {
+            ...filters[0],
+            editor: () => (
+              <div>
+                <button type="button">Go to selector</button>
+                <input aria-label="Search" />
+              </div>
+            ),
+          },
+        ]}
+        onRemove={() => {}}
+        onClearAll={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Decade: 1990s" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus(),
+    );
+  });
+
   it("opens nothing on a chip without an editor", () => {
     renderStrip();
     fireEvent.click(screen.getByText("Decade:"));

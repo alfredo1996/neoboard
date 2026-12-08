@@ -110,7 +110,9 @@ test("a chip lists its selector's values on another page, and picking one change
     await expect(popover.getByRole("button", { name: /clear/i })).toHaveCount(
       0,
     );
-    await popover.getByPlaceholder("Search…").fill("keanu");
+    // Focus is in the search box on open: the keyboard alone narrows the list.
+    await expect(popover.getByPlaceholder("Search…")).toBeFocused();
+    await page.keyboard.type("keanu");
     await expect(options).toHaveCount(1);
     await options.first().click();
 

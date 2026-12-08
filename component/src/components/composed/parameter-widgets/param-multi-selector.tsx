@@ -116,6 +116,11 @@ function ParamMultiSelector({
   // The dependency hint is a DESCRIPTION, not part of the name — putting it in
   // the <Label> would embed another control's name in this one's (#1360).
   const hintId = parentParameterName ? `${labelId}-hint` : undefined;
+  const hint = parentParameterName && (
+    <p id={hintId} className="text-xs text-muted-foreground">
+      Filtered by {parentName}
+    </p>
+  );
 
   // A value past the seed's LIMIT has no loaded option: badge it as is (#2159).
   const selectedOptions = values.map(
@@ -134,7 +139,12 @@ function ParamMultiSelector({
   };
 
   const list = (
-    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+    <Command
+      filter={filterOnLabel}
+      shouldFilter={!serverFiltered}
+      // Without a search box nothing else takes focus: Tab must reach the list.
+      tabIndex={inline && !searchable ? 0 : undefined}
+    >
       {/*
         CommandInput only renders when `searchable` is true. The
         previous version always rendered the input but stripped its
@@ -176,10 +186,14 @@ function ParamMultiSelector({
   if (inline) {
     return (
       <div className={cn("space-y-1.5", className)}>
-        {!labelledBy && (
-          <ParamLabel parameterName={parameterName} id={labelId} />
+        {isWaitingForParent ? (
+          <p className="text-sm text-muted-foreground">
+            Select {parentName} first…
+          </p>
+        ) : (
+          list
         )}
-        {list}
+        {hint}
       </div>
     );
   }
@@ -192,7 +206,7 @@ function ParamMultiSelector({
             <ParamLabel parameterName={parameterName} id={labelId} />
           )}
         </div>
-        {values.length > 0 && !inline && (
+        {values.length > 0 && (
           <Button
             type="button"
             variant="ghost"
@@ -230,11 +244,7 @@ function ParamMultiSelector({
           {list}
         </PopoverContent>
       </Popover>
-      {parentParameterName && (
-        <p id={hintId} className="text-xs text-muted-foreground">
-          Filtered by {parentName}
-        </p>
-      )}
+      {hint}
     </div>
   );
 }

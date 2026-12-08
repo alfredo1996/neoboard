@@ -1,3 +1,4 @@
+import * as React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FiltersButton, type FiltersButtonItem } from "../filters-button";
@@ -257,6 +258,44 @@ describe("FiltersButton", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByText("the editor")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+  });
+
+  it("an editor that sets its filter stays open while the row changes group, and focus returns to the row on close", () => {
+    function Harness() {
+      const [v, setV] = React.useState<string | undefined>(undefined);
+      return (
+        <FiltersButton
+          items={[
+            item(1, v, {
+              editor: () => (
+                <button type="button" onClick={() => setV("EU")}>
+                  tick
+                </button>
+              ),
+            }),
+            item(2, "x"),
+          ]}
+          onClear={() => {}}
+          onClearAll={() => {}}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "tick" }));
+    // The row now reads "EU" (it was "Any"): its editor is still there.
+    expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Filter 1" }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Filter 1" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("dialog", { name: "Filter 1" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Change Filter 1" }),
+    ).toHaveFocus();
   });
 
   it("a row that opens an editor shows no jump arrow", () => {

@@ -5,6 +5,7 @@ import { X, Check, ChevronsUpDown } from "lucide-react";
 import {
   ParamLabel,
   useInlineScope,
+  useOnPick,
   useParamLabelScope,
   useParentLabelScope,
 } from "./param-label";
@@ -154,6 +155,7 @@ function ParamSelector({
   invalid,
 }: Readonly<ParamSelectorProps>) {
   const inline = useInlineScope();
+  const onPick = useOnPick();
   const [open, setOpen] = React.useState(false);
   const scopedLabel = useParamLabelScope();
   const parentScopeLabel = useParentLabelScope();
@@ -209,7 +211,7 @@ function ParamSelector({
   );
   const hint = <DependencyHint id={hintId} parentName={parentName} />;
 
-  const clearButton = value && !inline && (
+  const clearButton = value && (
     <>
       <Button
         type="button"
@@ -236,7 +238,12 @@ function ParamSelector({
   );
 
   const list = (
-    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+    <Command
+      filter={filterOnLabel}
+      shouldFilter={!serverFiltered}
+      // Without a search box nothing else takes focus: Tab must reach the list.
+      tabIndex={inline && !searchable ? 0 : undefined}
+    >
       {searchable && (
         <CommandInput
           placeholder="Search…"
@@ -255,6 +262,7 @@ function ParamSelector({
                 // Re-selecting the shown value keeps it; the X clears (#2326).
                 if (opt.value !== value) onChange(opt.value);
                 handleOpenChange(false);
+                onPick?.();
               }}
             >
               <div
@@ -278,7 +286,13 @@ function ParamSelector({
     return (
       <div className={cn("space-y-1.5", className)}>
         {label}
-        {list}
+        {isWaitingForParent ? (
+          <p className="text-sm text-muted-foreground">
+            Select {parentName} first…
+          </p>
+        ) : (
+          list
+        )}
         {hint}
       </div>
     );

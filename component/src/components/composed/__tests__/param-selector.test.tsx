@@ -639,19 +639,7 @@ describe("ParamLabelScope inline (#2626)", () => {
     expect(screen.queryByRole("button", { name: /clear/i })).toBeNull();
   });
 
-  it("the control's own label stays for the screen reader but is not drawn", () => {
-    inline(
-      <ParamMultiSelector
-        parameterName="region"
-        options={opts}
-        values={[]}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Region")).toHaveClass("sr-only");
-  });
-
-  it("a slider has no Reset on its label row", () => {
+  it("a number range has no Reset, with its inputs shown as the app shows them", () => {
     inline(
       <NumberRangeSlider
         parameterName="price"
@@ -660,9 +648,138 @@ describe("ParamLabelScope inline (#2626)", () => {
         value={[2, 8]}
         onChange={vi.fn()}
         onClear={vi.fn()}
-        showInputs={false}
+        showInputs
       />,
     );
     expect(screen.queryByRole("button", { name: /reset|clear/i })).toBeNull();
+  });
+
+  it("a multi-select draws no label of its own: the popover's heading names it", () => {
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Region")).toBeNull();
+  });
+
+  it("a multi-select keeps its 'Filtered by' hint, named as the card names the parent", () => {
+    render(
+      <ParamLabelScope inline parentLabel="Continent">
+        <ParamMultiSelector
+          parameterName="country"
+          parentParameterName="continent"
+          parentValue="EU"
+          options={opts}
+          values={[]}
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    expect(screen.getByText("Filtered by Continent")).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "single",
+      <ParamSelector
+        key="s"
+        parameterName="country"
+        parentParameterName="continent"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    ],
+    [
+      "multi",
+      <ParamMultiSelector
+        key="m"
+        parameterName="country"
+        parentParameterName="continent"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    ],
+  ])(
+    "a %s select whose parent is unset offers no options, only what to pick first",
+    (_n, ui) => {
+      render(
+        <ParamLabelScope inline parentLabel="Continent">
+          {ui}
+        </ParamLabelScope>,
+      );
+      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      expect(screen.getByText("Select Continent first…")).toBeInTheDocument();
+      expect(screen.getByText("Filtered by Continent")).toBeInTheDocument();
+    },
+  );
+
+  it("onPick fires when a value is picked, including the one already shown", async () => {
+    const onPick = vi.fn();
+    render(
+      <ParamLabelScope inline onPick={onPick}>
+        <ParamSelector
+          parameterName="region"
+          options={opts}
+          value="EU"
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    await userEvent.click(screen.getByRole("option", { name: "Europe" }));
+    expect(onPick).toHaveBeenCalledTimes(2);
+  });
+
+  it("a multi-select toggle does not fire onPick", async () => {
+    const onPick = vi.fn();
+    render(
+      <ParamLabelScope inline onPick={onPick}>
+        <ParamMultiSelector
+          parameterName="region"
+          options={opts}
+          values={[]}
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  // The list with no search box must be reachable by Tab and driven by keys.
+  it("a single select without search is reached by Tab, moved by arrows, picked by Enter", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value=""
+        onChange={onChange}
+      />,
+    );
+    await userEvent.tab();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith("AS");
+  });
+
+  it("a multi-select without search is reached by Tab, moved by arrows, toggled by Enter", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={[]}
+        onChange={onChange}
+      />,
+    );
+    await userEvent.tab();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith(["AS"]);
   });
 });

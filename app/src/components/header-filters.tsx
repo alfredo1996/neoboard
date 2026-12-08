@@ -36,7 +36,7 @@ export function HeaderFilters({
         value: f.value,
         isDefault: f.isDefault,
         where: f.where,
-        editor: filterSelectorEditor(f.id, f.selector, onJump),
+        editor: filterSelectorEditor(f.selector, onJump),
         onSelect: f.sourceWidgetId
           ? () => onJump(f.pageId, f.sourceWidgetId!)
           : undefined,

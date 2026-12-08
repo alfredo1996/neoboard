@@ -333,7 +333,7 @@ export function DashboardContainer({
           label: f.label,
           value: f.value ?? "",
           title: f.title,
-          editor: filterSelectorEditor(f.id, f.selector, jump),
+          editor: filterSelectorEditor(f.selector, jump),
           onSelect: f.sourceWidgetId
             ? () => jump(f.pageId, f.sourceWidgetId!)
             : undefined,

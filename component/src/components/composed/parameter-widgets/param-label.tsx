@@ -14,12 +14,14 @@ const ParamLabelContext = React.createContext<{
   label?: string;
   parentLabel?: string;
   inline?: boolean;
+  onPick?: () => void;
 }>({});
 
 export function ParamLabelScope({
   label,
   parentLabel,
   inline,
+  onPick,
   children,
 }: Readonly<{
   label?: string;
@@ -29,11 +31,13 @@ export function ParamLabelScope({
    * values directly, no trigger and no Clear; the label line is read, not drawn.
    */
   inline?: boolean;
+  /** Inline only: called when a single select picks a value (even the one shown). */
+  onPick?: () => void;
   children: React.ReactNode;
 }>) {
   const value = React.useMemo(
-    () => ({ label, parentLabel, inline }),
-    [label, parentLabel, inline],
+    () => ({ label, parentLabel, inline, onPick }),
+    [label, parentLabel, inline, onPick],
   );
   return (
     <ParamLabelContext.Provider value={value}>
@@ -55,6 +59,11 @@ export function useParentLabelScope(): string | undefined {
 /** Whether the widget sits in an inline scope (#2626). */
 export function useInlineScope(): boolean {
   return !!React.useContext(ParamLabelContext).inline;
+}
+
+/** What an inline single select calls on a pick (#2626). */
+export function useOnPick(): (() => void) | undefined {
+  return React.useContext(ParamLabelContext).onPick;
 }
 
 /**
