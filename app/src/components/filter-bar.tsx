@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
 import { FilterStrip } from "@neoboard/components/kit";
 import { useFilterBarShown } from "@/hooks/use-filter-bar-shown";
-import { useParameterStore } from "@/stores/parameter-store";
-import { filterSelectorEditor } from "@/components/filter-selector-editor";
-import { buildFilterBar } from "@/lib/parameter/dashboard-filters";
+import { useFilterItems } from "@/hooks/use-filter-items";
+import {
+  buildFilterBar,
+  type DashboardFilter,
+} from "@/lib/parameter/dashboard-filters";
 import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
+
+const barExtra = (f: DashboardFilter) => ({ title: f.title });
 
 interface FilterBarProps {
   parameterSourceMap: ParameterSourceMap;
@@ -24,29 +27,17 @@ export function FilterBar({
   parameterSourceMap,
   onJump,
 }: Readonly<FilterBarProps>) {
-  const parameters = useParameterStore((s) => s.parameters);
-  const resetFilter = useParameterStore((s) => s.resetFilter);
-  const clearAll = useParameterStore((s) => s.clearAll);
-  const [expanded, setExpanded] = useFilterBarShown();
-  const filters = useMemo(
-    () =>
-      buildFilterBar(parameterSourceMap, parameters).map((f) => ({
-        id: f.id,
-        label: f.label,
-        value: f.value,
-        isDefault: f.isDefault,
-        title: f.title,
-        editor: filterSelectorEditor(f.selector, onJump),
-        onSelect: f.sourceWidgetId
-          ? () => onJump(f.pageId, f.sourceWidgetId!)
-          : undefined,
-      })),
-    [parameterSourceMap, parameters, onJump],
+  const { items, resetFilter, clearAll } = useFilterItems(
+    buildFilterBar,
+    barExtra,
+    parameterSourceMap,
+    onJump,
   );
+  const [expanded, setExpanded] = useFilterBarShown();
   return (
     <FilterStrip
       className="border-b-0 px-4 md:px-7"
-      filters={filters}
+      filters={items}
       expanded={expanded}
       onExpandedChange={setExpanded}
       onRemove={resetFilter}

@@ -40,8 +40,16 @@ async function seed(request: import("@playwright/test").APIRequestContext) {
   const spacers = Array.from({ length: 8 }, (_, i) =>
     md(`s${i}`, `Spacer ${i}`),
   );
+  // The Actor card is tall on purpose: taller than the room under the pinned
+  // block, so a jump to it cannot centre it (#2625).
   const grid = (ws: { id: string }[]) =>
-    ws.map((w, i) => ({ i: w.id, x: 0, y: i * 5, w: 12, h: 5 }));
+    ws.map((w, i) => ({
+      i: w.id,
+      x: 0,
+      y: i * 5,
+      w: 12,
+      h: w.id === "f-actor" ? 30 : 5,
+    }));
   const pa = [...spacers, select("f-actor", "Actor", "actor")];
   const pb = [
     select("f-tier", "Tier", "tier"),
@@ -229,18 +237,95 @@ test.describe("Pinned filter bar (#2625)", () => {
         .click();
 
       const card = page.locator('[data-widget-id="f-actor"]');
-      await expect(card).toBeInViewport({ ratio: 1, timeout: 10_000 });
-      // The scroll is smooth: wait for it to settle, then compare edges.
+      const block = page.getByTestId("pinned-block");
+      // The scroll is smooth: wait for it to settle. The card is taller than
+      // the room under the block, so its top sits exactly on the block's
+      // bottom edge, and the block is still pinned in view: with `sticky`
+      // swapped for `relative` the block scrolls away and this fails.
       await expect
         .poll(
           async () => {
-            const block = await page.getByTestId("pinned-block").boundingBox();
+            const bb = await block.boundingBox();
             const c = await card.boundingBox();
-            return c!.y >= block!.y + block!.height;
+            return Math.abs(c!.y - (bb!.y + bb!.height)) <= 1;
           },
           { timeout: 10_000 },
         )
         .toBe(true);
+      await expect(block).toBeInViewport({ ratio: 1 });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("edit mode keeps the tabs and the bar in view with the scroller at the bottom", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { id, cleanup } = await seed(page.request);
+    try {
+      await page.goto(`/${id}/edit`);
+      await expect(bar(page)).toBeVisible({ timeout: 15_000 });
+      await page.locator("main").evaluate((m) => {
+        m.scrollTop = m.scrollHeight;
+      });
+      await expect(
+        page.getByRole("tablist", { name: "Pages", exact: true }),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(bar(page)).toBeInViewport({ ratio: 1 });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("at 768 px wide twelve chips stay on one 44px line and scroll sideways", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 768, height: 800 });
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Pinned many ${uid()}`,
+    );
+    try {
+      const ws = Array.from({ length: 12 }, (_, i) =>
+        select(`m${i}`, `Filter number ${i}`, `m${i}`),
+      );
+      const res = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p",
+                title: "Many",
+                widgets: ws,
+                gridLayout: ws.map((w, i) => ({
+                  i: w.id,
+                  x: 0,
+                  y: i * 3,
+                  w: 12,
+                  h: 3,
+                })),
+              },
+            ],
+          },
+        },
+      });
+      expect(res.ok()).toBe(true);
+      await page.goto(`/${id}`);
+      await expect(bar(page).getByRole("listitem")).toHaveCount(12, {
+        timeout: 15_000,
+      });
+      expect((await bar(page).boundingBox())!.height).toBe(44);
+      const list = bar(page).getByRole("list");
+      const fits = await list.evaluate((l) => l.scrollWidth <= l.clientWidth);
+      expect(fits).toBe(false);
+      await bar(page).getByLabel("More filters").click();
+      await expect
+        .poll(() => list.evaluate((l) => l.scrollLeft))
+        .toBeGreaterThan(0);
+      expect((await bar(page).boundingBox())!.height).toBe(44);
     } finally {
       await cleanup();
     }

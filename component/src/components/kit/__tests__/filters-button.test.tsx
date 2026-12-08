@@ -148,6 +148,11 @@ describe("FiltersButton", () => {
     expect(defaults.getByText("default")).toBeInTheDocument();
     const set = within(screen.getByRole("list", { name: "Set" }));
     expect(set.queryByText("default")).toBeNull();
+    // Clearing a default re-seeds it: no × on a row that holds one.
+    expect(screen.queryByRole("button", { name: "Clear Filter 2" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Clear Filter 1" }),
+    ).toBeInTheDocument();
   });
 
   it("shows no badge when only defaults are in place", () => {

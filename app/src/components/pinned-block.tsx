@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { findScroller } from "@/lib/widget/find-scroller";
 
 /**
  * The page tabs and the filter bar, pinned to the top of the page scroller
@@ -21,10 +22,36 @@ export function PinnedBlock({
     io.observe(el);
     return () => io.disconnect();
   }, []);
+  const block = useRef<HTMLDivElement>(null);
+  // The scroller keeps what focus or a jump scrolls to below the block, instead
+  // of under it (WCAG 2.4.11): its scroll-padding-top is the block's height,
+  // which changes when the bar folds or there are no tabs.
+  useEffect(() => {
+    const el = block.current;
+    const scroller = el && findScroller(el);
+    if (!el || !scroller) return;
+    const before = scroller.style.scrollPaddingTop;
+    const sync = () => {
+      scroller.style.scrollPaddingTop = `${el.getBoundingClientRect().height}px`;
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        scroller.style.scrollPaddingTop = before;
+      };
+    }
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      scroller.style.scrollPaddingTop = before;
+    };
+  }, []);
   return (
     <>
       <div ref={marker} aria-hidden className="-mb-px h-px" />
       <div
+        ref={block}
         data-testid="pinned-block"
         data-pinned-block
         data-stuck={stuck}

@@ -1,9 +1,21 @@
+import { findScroller } from "./find-scroller";
+
 /**
  * Shared widget scroll + highlight helpers.
  *
  * Used by both the dashboard viewer and editor pages to scroll to a widget
  * after cross-page navigation.
  */
+
+/** The scroller's height below what its scroll-padding-top reserves. */
+function roomBelowPinned(el: Element): number | undefined {
+  const scroller = findScroller(el);
+  if (!scroller) return undefined;
+  return (
+    scroller.clientHeight -
+    (Number.parseFloat(scroller.style.scrollPaddingTop) || 0)
+  );
+}
 
 /**
  * Scrolls to and highlights a widget on the current page.
@@ -17,14 +29,12 @@ export function scrollAndHighlight(widgetId: string): boolean {
     `[data-widget-id="${CSS.escape(widgetId)}"]`,
   );
   if (el && !el.closest(".hidden")) {
-    // The pinned tabs and filter bar cover the top of the scroller (#2625):
-    // the browser keeps the card this far below the scroller's top edge.
-    const pinned = document.querySelector("[data-pinned-block]");
-    if (pinned && "style" in el) {
-      (el as HTMLElement).style.scrollMarginTop =
-        `${pinned.getBoundingClientRect().height + 8}px`;
-    }
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    // The pinned tabs and filter bar sit over the scroller's top, and its
+    // scroll-padding-top (set by PinnedBlock) keeps the card below them. A card
+    // taller than the room left cannot be centred: start it below the block.
+    const room = roomBelowPinned(el);
+    const tall = room !== undefined && el.getBoundingClientRect().height > room;
+    el.scrollIntoView({ behavior: "smooth", block: tall ? "start" : "center" });
     el.classList.add("widget-highlight");
 
     // `animationend` alone leaks the class: it never fires when the pulse is

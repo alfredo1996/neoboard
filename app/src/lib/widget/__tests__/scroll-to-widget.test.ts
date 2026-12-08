@@ -83,8 +83,7 @@ describe("scrollToWidgetWhenReady", () => {
       cb();
     }
 
-    // 2 misses + 1 hit, and the hit also looks for the pinned block (#2625)
-    expect(qsa).toHaveBeenCalledTimes(4);
+    expect(qsa).toHaveBeenCalledTimes(3);
     expect(el.scrollIntoView).toHaveBeenCalled();
   });
 

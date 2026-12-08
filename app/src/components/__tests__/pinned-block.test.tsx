@@ -15,7 +15,10 @@ class FakeObserver {
   disconnect = vi.fn();
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("PinnedBlock", () => {
   it("is not stuck at the top of the page, and is once its marker scrolls out", () => {
@@ -43,5 +46,37 @@ describe("PinnedBlock", () => {
       "data-stuck",
       "false",
     );
+  });
+
+  it("keeps the scroller's scroll-padding-top as tall as itself, and clears it on unmount", () => {
+    let resize: () => void = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          resize = cb;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    let height = 96;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ height }) as DOMRect,
+    );
+    const { container, unmount } = render(
+      <main style={{ overflowY: "scroll" }}>
+        <PinnedBlock>
+          <p>tabs</p>
+        </PinnedBlock>
+      </main>,
+    );
+    const scroller = container.querySelector("main")!;
+    expect(scroller.style.scrollPaddingTop).toBe("96px");
+    height = 44;
+    act(() => resize());
+    expect(scroller.style.scrollPaddingTop).toBe("44px");
+    unmount();
+    expect(scroller.style.scrollPaddingTop).toBe("");
   });
 });

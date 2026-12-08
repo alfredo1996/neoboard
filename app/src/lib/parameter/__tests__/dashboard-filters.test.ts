@@ -261,4 +261,33 @@ describe("buildFilterBar (#2625)", () => {
       "other",
     ]);
   });
+  it("keeps a chip when selectors on equal positions swap nothing as one is set (tie by name)", () => {
+    const tied: ParameterSourceMap = {
+      b: [sel("w1", [0, 0, 0])],
+      a: [sel("w2", [0, 0, 0])],
+    };
+    const set = {
+      b: { ...entry("x", "w1"), sourceType: "selector-widget" as const },
+    };
+    expect(buildFilterBar(tied, {}).map((f) => f.id)).toEqual(["a", "b"]);
+    expect(buildFilterBar(tied, set).map((f) => f.id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps the chip of a selector whose name looks like a range companion", () => {
+    const own: ParameterSourceMap = {
+      price: [sel("w1", [0, 0, 0])],
+      price_min: [sel("w2", [0, 0, 1])],
+    };
+    const both = {
+      price: { ...entry("1", "w1"), sourceType: "selector-widget" as const },
+      price_min: {
+        ...entry("2", "w2"),
+        sourceType: "selector-widget" as const,
+      },
+    };
+    expect(buildFilterBar(own, both).map((f) => f.id)).toEqual([
+      "price",
+      "price_min",
+    ]);
+  });
 });

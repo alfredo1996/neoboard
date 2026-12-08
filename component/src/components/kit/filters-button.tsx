@@ -133,7 +133,7 @@ function FilterRow({
       >
         {value}
       </span>
-      {i.value !== undefined && (
+      {i.value !== undefined && !i.isDefault && (
         <button
           type="button"
           aria-label={`Clear ${i.label}`}

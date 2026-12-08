@@ -99,6 +99,7 @@ function StripChip({
   }
   return (
     <li
+      data-filter-id={f.id}
       title={
         f.title ? `${f.label}: ${shown}\n${f.title}` : `${f.label}: ${shown}`
       }
@@ -116,19 +117,80 @@ function StripChip({
         <button
           type="button"
           aria-label={`Remove ${f.label} filter`}
-          onClick={(e) => {
-            // The chip is about to go: hand focus to its neighbour first.
-            const li = e.currentTarget.closest("li");
-            const next = li?.nextElementSibling ?? li?.previousElementSibling;
-            next?.querySelector("button")?.focus();
-            onRemove(f.id);
-          }}
+          onClick={() => onRemove(f.id)}
           className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-active hover:text-foreground ${chipButtonClass}`}
         >
           <X className="h-3 w-3" aria-hidden />
         </button>
       )}
     </li>
+  );
+}
+
+type FocusTarget = () => HTMLElement | null | undefined;
+
+/**
+ * A control that disappears when it is used takes focus with it. The caller
+ * names where focus goes next; it lands once the change has rendered, and only
+ * if focus was dropped (a stale request never steals it) (#2625).
+ */
+function useFocusAfterChange(deps: React.DependencyList) {
+  const pending = React.useRef<FocusTarget | null>(null);
+  React.useLayoutEffect(() => {
+    const target = pending.current;
+    pending.current = null;
+    const active = document.activeElement;
+    if (target && (!active || active === document.body)) {
+      target()?.focus({ preventScroll: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's list
+  }, deps);
+  return React.useCallback((target: FocusTarget) => {
+    pending.current = target;
+  }, []);
+}
+
+const chipOf = (list: HTMLElement | null, id?: string) =>
+  Array.from(list?.children ?? []).find(
+    (li): li is HTMLElement =>
+      li instanceof HTMLElement && li.dataset.filterId === id,
+  );
+
+const firstButton = (li?: Element | null) =>
+  li?.querySelector<HTMLElement>("button");
+
+/** The bar folded to one thin line that names what is set and opens it. */
+function FoldedStrip({
+  setFilters,
+  buttonRef,
+  onOpen,
+  className,
+}: Readonly<{
+  setFilters: readonly FilterStripFilter[];
+  buttonRef: React.Ref<HTMLButtonElement>;
+  onOpen: () => void;
+  className?: string;
+}>) {
+  const summary =
+    setFilters.length > 0
+      ? `${setFilters.length} set · ${setFilters.map((f) => `${f.label}: ${f.value}`).join(", ")}`
+      : "none set";
+  return (
+    <section
+      aria-label="Active filters"
+      className={cn("border-b border-card-edge", className)}
+    >
+      <button
+        type="button"
+        ref={buttonRef}
+        aria-expanded="false"
+        onClick={onOpen}
+        className="flex h-6 w-full items-center justify-between gap-2 rounded text-left text-caption text-foreground-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="min-w-0 truncate">{`Filters · ${summary}`}</span>
+        <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden />
+      </button>
+    </section>
   );
 }
 
@@ -147,6 +209,30 @@ function FilterStrip({
 }: Readonly<FilterStripProps>) {
   const scroller = React.useRef<HTMLUListElement>(null);
   const [more, setMore] = React.useState({ before: false, after: false });
+  const listId = React.useId();
+  const thinLine = React.useRef<HTMLButtonElement>(null);
+  const chevron = React.useRef<HTMLButtonElement>(null);
+  const focusAfter = useFocusAfterChange([filters, expanded]);
+
+  // The chip stays (back to its default, or "not set") or goes: focus follows it.
+  const remove = (id: string) => {
+    const i = filters.findIndex((f) => f.id === id);
+    const neighbour = (filters[i + 1] ?? filters[i - 1])?.id;
+    focusAfter(
+      () =>
+        firstButton(chipOf(scroller.current, id)) ??
+        firstButton(chipOf(scroller.current, neighbour)),
+    );
+    onRemove(id);
+  };
+  const clearAll = () => {
+    focusAfter(() => firstButton(scroller.current?.firstElementChild));
+    onClearAll();
+  };
+  const setExpanded = (next: boolean) => {
+    focusAfter(() => (next ? chevron.current : thinLine.current));
+    onExpandedChange?.(next);
+  };
 
   const measure = React.useCallback(() => {
     const el = scroller.current;
@@ -172,25 +258,13 @@ function FilterStrip({
   const setFilters = filters.filter(isSet);
 
   if (!expanded) {
-    const summary =
-      setFilters.length > 0
-        ? `${setFilters.length} set · ${setFilters.map((f) => `${f.label}: ${f.value}`).join(", ")}`
-        : "none set";
     return (
-      <section
-        aria-label="Active filters"
-        className={cn("border-b border-card-edge", className)}
-      >
-        <button
-          type="button"
-          aria-expanded="false"
-          onClick={() => onExpandedChange?.(true)}
-          className="flex h-6 w-full items-center justify-between gap-2 rounded text-left text-caption text-foreground-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="min-w-0 truncate">{`Filters · ${summary}`}</span>
-          <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden />
-        </button>
-      </section>
+      <FoldedStrip
+        setFilters={setFilters}
+        buttonRef={thinLine}
+        onOpen={() => setExpanded(true)}
+        className={className}
+      />
     );
   }
 
@@ -222,6 +296,7 @@ function FilterStrip({
         </button>
       )}
       <ul
+        id={listId}
         ref={scroller}
         onScroll={measure}
         className={cn(
@@ -230,7 +305,7 @@ function FilterStrip({
         )}
       >
         {filters.map((f) => (
-          <StripChip key={f.id} filter={f} onRemove={onRemove} />
+          <StripChip key={f.id} filter={f} onRemove={remove} />
         ))}
       </ul>
       {more.after && (
@@ -248,7 +323,7 @@ function FilterStrip({
       {setFilters.length > 0 && (
         <button
           type="button"
-          onClick={onClearAll}
+          onClick={clearAll}
           className="flex-none rounded px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Clear all
@@ -258,8 +333,10 @@ function FilterStrip({
         <button
           type="button"
           aria-label="Hide the filter bar"
+          ref={chevron}
           aria-expanded="true"
-          onClick={() => onExpandedChange(false)}
+          aria-controls={listId}
+          onClick={() => setExpanded(false)}
           className={arrowClass}
         >
           <ChevronUp className="h-3.5 w-3.5" aria-hidden />

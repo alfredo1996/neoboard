@@ -64,7 +64,9 @@ export function buildDashboardFilters(
   parameters: Record<string, ParameterEntry>,
 ): DashboardFilter[] {
   const setNames = new Set(Object.keys(parameters));
+  // A name a selector of its own defines is a filter, whatever it ends in.
   const isCompanion = (name: string) =>
+    !sourceMap[name]?.some((s) => s.selector) &&
     COMPANION_SUFFIXES.some(
       (s) => name.endsWith(s) && setNames.has(name.slice(0, -s.length)),
     );
@@ -143,7 +145,8 @@ export function buildFilterBar(
         .flatMap((s) => (s.selector ? [s.selector.position] : []))
         .sort(byPosition)[0],
     }))
-    .sort((a, b) => byPosition(a.at, b.at));
+    // Equal positions fall back to the name, which setting a filter cannot change.
+    .sort((a, b) => byPosition(a.at, b.at) || a.f.id.localeCompare(b.f.id));
   const rest = all.filter((f) => !f.selector && f.value !== undefined);
   return [...placed.map((p) => p.f), ...rest];
 }

@@ -5,9 +5,9 @@ import {
   act,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { FilterStrip } from "../filter-strip";
+import { FilterStrip, type FilterStripFilter } from "../filter-strip";
 
 const filters = [
   { id: "decade", label: "Decade", value: "1990s" },
@@ -229,16 +229,6 @@ describe("FilterStrip", () => {
     expect(more).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("moves focus to the next chip when one is removed, so keyboard focus is not lost", () => {
-    renderStrip();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove Decade filter" }),
-    );
-    expect(
-      screen.getByRole("button", { name: "Remove Actor filter" }),
-    ).toHaveFocus();
-  });
-
   it("mutes the name in a chip", () => {
     renderStrip();
     expect(screen.getByText("Decade:")).toHaveClass("text-muted-foreground");
@@ -364,5 +354,91 @@ describe("FilterStrip: every selector has a chip (#2625)", () => {
     expect(
       screen.getByRole("button", { name: "Region: not set" }),
     ).toBeVisible();
+  });
+});
+
+describe("FilterStrip: focus follows what the user pressed (#2625)", () => {
+  // The parent decides what a press does: a chip that goes, or one that stays
+  // as "not set"; `menu` stands in for the Filters menu's switch.
+  const base: FilterStripFilter[] = [
+    { id: "a", label: "Region", value: "North", onSelect: () => {} },
+    { id: "b", label: "Year", value: "2026", onSelect: () => {} },
+    { id: "c", label: "Tier", value: "Gold", onSelect: () => {} },
+  ];
+  function Harness({ stays }: Readonly<{ stays: boolean }>) {
+    const [filters, setFilters] = useState(base);
+    const [expanded, setExpanded] = useState(true);
+    return (
+      <>
+        <button onClick={() => setExpanded((e) => !e)}>menu</button>
+        <FilterStrip
+          filters={filters}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          onRemove={(id) =>
+            setFilters((fs) =>
+              stays
+                ? fs.map((f) => (f.id === id ? { ...f, value: undefined } : f))
+                : fs.filter((f) => f.id !== id),
+            )
+          }
+          onClearAll={() =>
+            setFilters((fs) => fs.map((f) => ({ ...f, value: undefined })))
+          }
+        />
+      </>
+    );
+  }
+  const remove = (name: string) => {
+    const x = screen.getByRole("button", { name: `Remove ${name} filter` });
+    x.focus();
+    fireEvent.click(x);
+  };
+
+  it("hands focus to the next chip when the chip goes", () => {
+    render(<Harness stays={false} />);
+    remove("Region");
+    expect(screen.getByRole("button", { name: /Year: 2026/ })).toHaveFocus();
+  });
+
+  it("keeps focus on the chip's own text when it stays as 'not set'", () => {
+    render(<Harness stays />);
+    remove("Year");
+    expect(screen.getByRole("button", { name: "Year: not set" })).toHaveFocus();
+  });
+
+  it("puts focus on the first chip when Clear all goes away", () => {
+    render(<Harness stays />);
+    const clear = screen.getByRole("button", { name: "Clear all" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(
+      screen.getByRole("button", { name: "Region: not set" }),
+    ).toHaveFocus();
+  });
+
+  it("follows the chevron both ways, and only when the chevron was used", () => {
+    render(<Harness stays />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide the filter bar" }),
+    );
+    expect(screen.getByRole("button", { name: /^Filters · / })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: /^Filters · / }));
+    expect(
+      screen.getByRole("button", { name: "Hide the filter bar" }),
+    ).toHaveFocus();
+    // The menu's switch folds it too: focus is not pulled off the menu.
+    const menu = screen.getByRole("button", { name: "menu" });
+    menu.focus();
+    fireEvent.click(menu);
+    expect(menu).toHaveFocus();
+  });
+
+  it("points the chevron at the chips it folds", () => {
+    render(<Harness stays />);
+    const id = screen
+      .getByRole("button", { name: "Hide the filter bar" })
+      .getAttribute("aria-controls");
+    expect(screen.getByRole("list")).toHaveAttribute("id", id);
   });
 });
