@@ -130,7 +130,6 @@ function DependencyHint({
 function SelectorList({
   options,
   value,
-  showSearch,
   serverFiltered,
   onSearch,
   onChange,
@@ -138,7 +137,6 @@ function SelectorList({
 }: Readonly<{
   options: ParamSelectorOption[];
   value: string;
-  showSearch: boolean;
   serverFiltered: boolean;
   onSearch?: (term: string) => void;
   onChange: (value: string) => void;
@@ -147,12 +145,10 @@ function SelectorList({
 }>) {
   return (
     <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
-      {showSearch && (
-        <CommandInput
-          placeholder="Search…"
-          onValueChange={(term) => onSearch?.(term)}
-        />
-      )}
+      <CommandInput
+        placeholder="Search…"
+        onValueChange={(term) => onSearch?.(term)}
+      />
       <CommandList>
         <CommandEmpty>No options found.</CommandEmpty>
         <CommandGroup>
@@ -185,6 +181,82 @@ function SelectorList({
 }
 
 /**
+ * Inside a filter's popover (#2626): the search box and the values themselves,
+ * with no trigger to open first. A cascading select prompts for its parent
+ * instead, as the dropdown does by staying disabled.
+ */
+function InlineSelector({
+  parameterName,
+  options,
+  value,
+  onChange,
+  loading = false,
+  onSearch,
+  serverFiltered = false,
+  parentValue,
+  parentParameterName,
+  className,
+  labelledBy,
+}: Readonly<ParamSelectorProps>) {
+  const onPick = useOnPick();
+  const scopedLabel = useParamLabelScope();
+  const parentScopeLabel = useParentLabelScope();
+
+  if (loading) {
+    return <ParamWidgetSkeleton className={className} />;
+  }
+
+  const labelId = labelledBy ?? `param-select-label-${parameterName}`;
+  const parentName =
+    parentScopeLabel ??
+    (parentParameterName ? humanizeParamName(parentParameterName) : "");
+  const isWaitingForParent = !!parentParameterName && !parentValue;
+
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      {!labelledBy && !scopedLabel && (
+        <ParamLabel parameterName={parameterName} id={labelId} />
+      )}
+      {isWaitingForParent ? (
+        <p className="text-sm text-muted-foreground">
+          Select {parentName} first…
+        </p>
+      ) : (
+        <SelectorList
+          options={options}
+          value={value}
+          serverFiltered={serverFiltered}
+          onSearch={onSearch}
+          onChange={onChange}
+          onPicked={() => {
+            // The search term dies with the pick, as when the dropdown closes (#1743).
+            onSearch?.("");
+            onPick?.();
+          }}
+        />
+      )}
+      <DependencyHint
+        id={parentParameterName ? `${labelId}-hint` : undefined}
+        parentName={parentName}
+      />
+    </div>
+  );
+}
+
+/**
+ * A parameter widget's single select: the dropdown on its card, or the bare
+ * list inside a filter's popover. Two components, so neither carries the
+ * other's branches.
+ */
+function ParamSelector(props: Readonly<ParamSelectorProps>) {
+  return useInlineScope() ? (
+    <InlineSelector {...props} />
+  ) : (
+    <DropdownSelector {...props} />
+  );
+}
+
+/**
  * Single-select dropdown for a parameter widget seeded from a DB query.
  * Pure presentational — receives options as props, calls onChange.
  *
@@ -196,7 +268,7 @@ function SelectorList({
  * replaces the former separate `CascadingSelector`, which was the same
  * component minus the search input (#1360).
  */
-function ParamSelector({
+function DropdownSelector({
   parameterName,
   options,
   value,
@@ -215,8 +287,6 @@ function ParamSelector({
   describedBy,
   invalid,
 }: Readonly<ParamSelectorProps>) {
-  const inline = useInlineScope();
-  const onPick = useOnPick();
   const [open, setOpen] = React.useState(false);
   const scopedLabel = useParamLabelScope();
   const parentScopeLabel = useParentLabelScope();
@@ -298,38 +368,6 @@ function ParamSelector({
     </>
   );
 
-  const list = (
-    <SelectorList
-      options={options}
-      value={value}
-      showSearch={searchable || inline}
-      serverFiltered={serverFiltered}
-      onSearch={onSearch}
-      onChange={onChange}
-      onPicked={() => {
-        handleOpenChange(false);
-        onPick?.();
-      }}
-    />
-  );
-
-  // Inside a filter's popover (#2626): the list itself, no trigger to open first.
-  if (inline) {
-    return (
-      <div className={cn("space-y-1.5", className)}>
-        {label}
-        {isWaitingForParent ? (
-          <p className="text-sm text-muted-foreground">
-            Select {parentName} first…
-          </p>
-        ) : (
-          list
-        )}
-        {hint}
-      </div>
-    );
-  }
-
   // Searchable mode: command popover with server-side search
   if (searchable) {
     return (
@@ -371,7 +409,14 @@ function ParamSelector({
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-full min-w-[200px] p-0" align="start">
-              {list}
+              <SelectorList
+                options={options}
+                value={value}
+                serverFiltered={serverFiltered}
+                onSearch={onSearch}
+                onChange={onChange}
+                onPicked={() => handleOpenChange(false)}
+              />
             </PopoverContent>
           </Popover>
           {clearButton}
