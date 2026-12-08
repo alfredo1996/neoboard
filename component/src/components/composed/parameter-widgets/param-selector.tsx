@@ -124,6 +124,67 @@ function DependencyHint({
 }
 
 /**
+ * The search box and the options: inside the trigger's popover, or bare in a
+ * filter's popover (#2626). Its own component so `ParamSelector` stays readable.
+ */
+function SelectorList({
+  options,
+  value,
+  showSearch,
+  serverFiltered,
+  onSearch,
+  onChange,
+  onPicked,
+}: Readonly<{
+  options: ParamSelectorOption[];
+  value: string;
+  showSearch: boolean;
+  serverFiltered: boolean;
+  onSearch?: (term: string) => void;
+  onChange: (value: string) => void;
+  /** After any pick, the shown value included. */
+  onPicked: () => void;
+}>) {
+  return (
+    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+      {showSearch && (
+        <CommandInput
+          placeholder="Search…"
+          onValueChange={(term) => onSearch?.(term)}
+        />
+      )}
+      <CommandList>
+        <CommandEmpty>No options found.</CommandEmpty>
+        <CommandGroup>
+          {options.map((opt) => (
+            <CommandItem
+              key={opt.value}
+              value={toCmdkValue(opt.value)}
+              keywords={[opt.label]}
+              onSelect={() => {
+                // Re-selecting the shown value keeps it; the X clears (#2326).
+                if (opt.value !== value) onChange(opt.value);
+                onPicked();
+              }}
+            >
+              <div
+                className={cn(
+                  "mr-2 flex h-4 w-4 items-center justify-center shrink-0",
+                  opt.value === value ? "opacity-100" : "opacity-0",
+                )}
+              >
+                <Check className="h-3 w-3" />
+              </div>
+              {opt.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
+/**
  * Single-select dropdown for a parameter widget seeded from a DB query.
  * Pure presentational — receives options as props, calls onChange.
  *
@@ -238,42 +299,18 @@ function ParamSelector({
   );
 
   const list = (
-    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
-      {(searchable || inline) && (
-        <CommandInput
-          placeholder="Search…"
-          onValueChange={(term) => onSearch?.(term)}
-        />
-      )}
-      <CommandList>
-        <CommandEmpty>No options found.</CommandEmpty>
-        <CommandGroup>
-          {options.map((opt) => (
-            <CommandItem
-              key={opt.value}
-              value={toCmdkValue(opt.value)}
-              keywords={[opt.label]}
-              onSelect={() => {
-                // Re-selecting the shown value keeps it; the X clears (#2326).
-                if (opt.value !== value) onChange(opt.value);
-                handleOpenChange(false);
-                onPick?.();
-              }}
-            >
-              <div
-                className={cn(
-                  "mr-2 flex h-4 w-4 items-center justify-center shrink-0",
-                  opt.value === value ? "opacity-100" : "opacity-0",
-                )}
-              >
-                <Check className="h-3 w-3" />
-              </div>
-              {opt.label}
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+    <SelectorList
+      options={options}
+      value={value}
+      showSearch={searchable || inline}
+      serverFiltered={serverFiltered}
+      onSearch={onSearch}
+      onChange={onChange}
+      onPicked={() => {
+        handleOpenChange(false);
+        onPick?.();
+      }}
+    />
   );
 
   // Inside a filter's popover (#2626): the list itself, no trigger to open first.
