@@ -605,19 +605,6 @@ describe("ParamLabelScope inline (#2626)", () => {
     expect(onChange).toHaveBeenCalledWith("AS");
   });
 
-  it("a single select with search off lists its values without a search box", () => {
-    inline(
-      <ParamSelector
-        parameterName="region"
-        options={opts}
-        value=""
-        onChange={vi.fn()}
-      />,
-    );
-    expect(screen.queryByPlaceholderText("Search…")).toBeNull();
-    expect(screen.getByRole("option", { name: "Asia" })).toBeInTheDocument();
-  });
-
   it("a multi-select lists its values on arrival, checks the current ones and has no Clear", () => {
     inline(
       <ParamMultiSelector
@@ -752,8 +739,9 @@ describe("ParamLabelScope inline (#2626)", () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
-  // The list with no search box must be reachable by Tab and driven by keys.
-  it("a single select without search is reached by Tab, moved by arrows, picked by Enter", async () => {
+  // Inside the popover the list always has its search box: cmdk announces the
+  // active option through that input, a bare focused div announces nothing.
+  it("a single select with search off still shows the search box, focused by Tab, narrowed by typing, picked by arrows and Enter", async () => {
     const onChange = vi.fn();
     inline(
       <ParamSelector
@@ -761,14 +749,16 @@ describe("ParamLabelScope inline (#2626)", () => {
         options={opts}
         value=""
         onChange={onChange}
+        searchable={false}
       />,
     );
     await userEvent.tab();
+    expect(screen.getByPlaceholderText("Search…")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(onChange).toHaveBeenCalledWith("AS");
   });
 
-  it("a multi-select without search is reached by Tab, moved by arrows, toggled by Enter", async () => {
+  it("a multi-select with search off still shows the search box, narrowed by typing, toggled by arrows and Enter", async () => {
     const onChange = vi.fn();
     inline(
       <ParamMultiSelector
@@ -776,10 +766,26 @@ describe("ParamLabelScope inline (#2626)", () => {
         options={opts}
         values={[]}
         onChange={onChange}
+        searchable={false}
       />,
     );
     await userEvent.tab();
+    expect(screen.getByPlaceholderText("Search…")).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(onChange).toHaveBeenCalledWith(["AS"]);
+  });
+
+  it("typing in the search box of a search-off select narrows its options", async () => {
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByPlaceholderText("Search…"), "Asi");
+    expect(screen.queryByRole("option", { name: "Europe" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Asia" })).toBeInTheDocument();
   });
 });

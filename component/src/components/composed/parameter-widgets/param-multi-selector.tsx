@@ -139,19 +139,15 @@ function ParamMultiSelector({
   };
 
   const list = (
-    <Command
-      filter={filterOnLabel}
-      shouldFilter={!serverFiltered}
-      // Without a search box nothing else takes focus: Tab must reach the list.
-      tabIndex={inline && !searchable ? 0 : undefined}
-    >
+    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
       {/*
-        CommandInput only renders when `searchable` is true. The
+        CommandInput only renders when `searchable` is true, or inside a filter's
+        popover, where cmdk's input is what announces the active option. The
         previous version always rendered the input but stripped its
         `onValueChange` when non-searchable — leaving a visible-but-
         inert search field that did nothing to the option list.
       */}
-      {searchable && (
+      {(searchable || inline) && (
         <CommandInput
           placeholder="Search…"
           onValueChange={(term) => onSearch?.(term)}

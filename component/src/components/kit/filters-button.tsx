@@ -221,7 +221,9 @@ function FiltersButton({
   const needle = query.trim().toLowerCase();
   const matches = items.filter(
     (i) =>
-      !needle || `${i.label} ${i.value ?? ""}`.toLowerCase().includes(needle),
+      !needle ||
+      editing?.id === i.id || // its editor must not unmount under the reader
+      `${i.label} ${i.value ?? ""}`.toLowerCase().includes(needle),
   );
   const groupOf = (i: FiltersButtonItem) => {
     if (editing?.id === i.id) return editing.group;

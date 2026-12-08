@@ -238,13 +238,8 @@ function ParamSelector({
   );
 
   const list = (
-    <Command
-      filter={filterOnLabel}
-      shouldFilter={!serverFiltered}
-      // Without a search box nothing else takes focus: Tab must reach the list.
-      tabIndex={inline && !searchable ? 0 : undefined}
-    >
-      {searchable && (
+    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+      {(searchable || inline) && (
         <CommandInput
           placeholder="Search…"
           onValueChange={(term) => onSearch?.(term)}

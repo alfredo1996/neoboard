@@ -52,10 +52,25 @@ function FilterEditorPopover({
         // A search box takes focus on open, so a reader who opens the chip and
         // types is typing into it, not onto "Go to selector".
         onOpenAutoFocus={(e) => {
-          const input = (e.currentTarget as HTMLElement).querySelector("input");
-          if (!input) return;
-          e.preventDefault();
-          input.focus();
+          const content = e.currentTarget as HTMLElement;
+          const find = () =>
+            content.querySelector<HTMLInputElement>("input:not(:disabled)");
+          const input = find();
+          if (input) {
+            e.preventDefault();
+            input.focus();
+            return;
+          }
+          // The values may still be loading, so Radix has focused the first
+          // button ("Go to selector"): move to the box when it arrives.
+          const watch = new MutationObserver(() => {
+            const late = find();
+            if (!late) return;
+            watch.disconnect();
+            if (content.contains(document.activeElement)) late.focus();
+          });
+          watch.observe(content, { childList: true, subtree: true });
+          setTimeout(() => watch.disconnect(), 5000);
         }}
         // Focus goes back to the chip, without scrolling the page to it.
         onCloseAutoFocus={(e) => {

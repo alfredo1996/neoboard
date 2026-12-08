@@ -298,6 +298,37 @@ describe("FiltersButton", () => {
     ).toHaveFocus();
   });
 
+  it("the row being edited stays listed when its new value no longer matches the search", () => {
+    function Harness() {
+      const [v, setV] = React.useState("EU");
+      return (
+        <FiltersButton
+          items={[
+            ...many(8).map((it, i) => ({ ...it, id: `q${i}`, value: "EU" })),
+            item(9, v, {
+              editor: () => (
+                <button type="button" onClick={() => setV("US")}>
+                  tick
+                </button>
+              ),
+            }),
+          ]}
+          onClear={() => {}}
+          onClearAll={() => {}}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a filter" }), {
+      target: { value: "EU" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 9" }));
+    fireEvent.click(screen.getByRole("button", { name: "tick" }));
+    expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  });
+
   it("a row that opens an editor shows no jump arrow", () => {
     open([item(1, "a", { editor: () => <p>the editor</p> })]);
     expect(
