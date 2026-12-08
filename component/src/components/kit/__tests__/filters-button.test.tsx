@@ -2,6 +2,7 @@ import * as React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FiltersButton, type FiltersButtonItem } from "../filters-button";
+import { FilterStrip } from "../filter-strip";
 
 const item = (
   i: number,
@@ -216,6 +217,27 @@ describe("FiltersButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear Filter 1" }));
     // The app sorts set filters first, so the cleared row changes group.
     rerender(<FiltersButton items={[item(2, "b"), item(1)]} {...props} />);
+    expect(
+      screen.getByRole("button", { name: "Go to Filter 1 selector" }),
+    ).toHaveFocus();
+  });
+
+  it("keeps focus on the menu's row when the filter bar, earlier on the page, shows a chip for the same filter (#2625)", () => {
+    const props = { onClear: vi.fn(), onClearAll: vi.fn() };
+    const page = (items: FiltersButtonItem[]) => (
+      <>
+        <FilterStrip
+          filters={[{ id: "p1", label: "Filter 1", value: "a" }]}
+          onRemove={() => {}}
+          onClearAll={() => {}}
+        />
+        <FiltersButton items={items} {...props} />
+      </>
+    );
+    const { rerender } = render(page([item(1, "a"), item(2, "b")]));
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear Filter 1" }));
+    rerender(page([item(2, "b"), item(1)]));
     expect(
       screen.getByRole("button", { name: "Go to Filter 1 selector" }),
     ).toHaveFocus();

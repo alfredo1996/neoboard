@@ -220,7 +220,7 @@ test.describe("Pinned filter bar (#2625)", () => {
     }
   });
 
-  test("Go to selector leaves the card fully in view, below the pinned block", async ({
+  test("Go to selector starts a card taller than the page right below the pinned block", async ({
     page,
   }) => {
     test.setTimeout(90_000);

@@ -99,7 +99,7 @@ function StripChip({
   }
   return (
     <li
-      data-filter-id={f.id}
+      data-strip-filter-id={f.id}
       title={
         f.title ? `${f.label}: ${shown}\n${f.title}` : `${f.label}: ${shown}`
       }
@@ -150,10 +150,12 @@ function useFocusAfterChange(deps: React.DependencyList) {
   }, []);
 }
 
+// The chip's own hook, not `data-filter-id`: the Filters menu finds its rows by
+// that one document-wide, and a chip earlier on the page would answer first.
 const chipOf = (list: HTMLElement | null, id?: string) =>
   Array.from(list?.children ?? []).find(
     (li): li is HTMLElement =>
-      li instanceof HTMLElement && li.dataset.filterId === id,
+      li instanceof HTMLElement && li.dataset.stripFilterId === id,
   );
 
 const firstButton = (li?: Element | null) =>
