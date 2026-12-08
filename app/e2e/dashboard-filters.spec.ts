@@ -95,19 +95,21 @@ test("the header lists every filter, clears one and jumps to a selector", async 
     await expect(
       rows.filter({
         has: page.getByRole("button", {
-          name: "Go to Filter 1 selector",
+          name: "Change Filter 1",
           exact: true,
         }),
       }),
     ).toContainText("value 1");
 
-    // Jump: the list closes and the selector's card is highlighted.
+    // A row opens its selector beside it, the list staying open (#2626);
+    // "Go to selector" jumps: the list closes and the card is highlighted.
     await list
-      .getByRole("button", {
-        name: "Go to Filter 5 selector",
-        exact: true,
-      })
+      .getByRole("button", { name: "Change Filter 5", exact: true })
       .click();
+    const editor = page.getByRole("dialog", { name: "Filter 5", exact: true });
+    await expect(editor.getByRole("textbox")).toBeVisible();
+    await expect(list).toBeVisible();
+    await editor.getByRole("button", { name: "Go to selector" }).click();
     await expect(list).toBeHidden();
     await expect(page.locator('[data-widget-id="w4"]')).toHaveClass(
       /widget-highlight/,

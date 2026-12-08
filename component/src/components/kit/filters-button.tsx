@@ -11,6 +11,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  FilterEditorPopover,
+  type FilterEditor,
+} from "./filter-editor-popover";
 
 export interface FiltersButtonItem {
   id: string;
@@ -24,6 +28,8 @@ export interface FiltersButtonItem {
   where?: string;
   /** Jumps to the selector that sets the filter. */
   onSelect?: () => void;
+  /** Opens beside the row, the menu staying open, instead of `onSelect` (#2626). */
+  editor?: FilterEditor;
 }
 
 export interface FiltersButtonProps {
@@ -59,6 +65,51 @@ function FilterRow({
   const whereId = React.useId();
   const labelClass =
     "truncate text-left text-sm font-medium focus-visible:outline-none";
+  const rowButtonClass = `${labelClass} after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring`;
+  let label = (
+    <span data-filter-id={i.id} tabIndex={-1} className={labelClass}>
+      {i.label}
+    </span>
+  );
+  if (i.editor) {
+    label = (
+      <FilterEditorPopover
+        label={i.label}
+        editor={i.editor}
+        side="left"
+        onCloseAll={onClose}
+      >
+        <button
+          type="button"
+          data-filter-id={i.id}
+          aria-label={`Change ${i.label}`}
+          aria-describedby={`${valueId} ${whereId}`}
+          title={`${i.label}: ${value}`}
+          className={rowButtonClass}
+        >
+          {i.label}
+        </button>
+      </FilterEditorPopover>
+    );
+  } else if (i.onSelect) {
+    label = (
+      <button
+        type="button"
+        data-filter-id={i.id}
+        aria-label={`Go to ${i.label} selector`}
+        aria-describedby={`${valueId} ${whereId}`}
+        // The ::after covers the row, so hovering the value hits this button.
+        title={`${i.label}: ${value}`}
+        onClick={() => {
+          onClose();
+          i.onSelect?.();
+        }}
+        className={rowButtonClass}
+      >
+        {i.label}
+      </button>
+    );
+  }
   return (
     <li
       key={i.id}
@@ -66,32 +117,12 @@ function FilterRow({
       // button is stretched over the row (its ::after) and the × sits above it.
       className="relative grid grid-cols-[minmax(0,1fr)_8.5rem_1.25rem_1rem] items-center gap-x-2 border-b border-card-edge px-3 py-2 hover:bg-active"
     >
-      {i.onSelect ? (
-        <button
-          type="button"
-          data-filter-id={i.id}
-          aria-label={`Go to ${i.label} selector`}
-          aria-describedby={`${valueId} ${whereId}`}
-          // The ::after covers the row, so hovering the value hits this button.
-          title={`${i.label}: ${value}`}
-          onClick={() => {
-            onClose();
-            i.onSelect?.();
-          }}
-          className={`${labelClass} after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring`}
-        >
-          {i.label}
-        </button>
-      ) : (
-        <span data-filter-id={i.id} tabIndex={-1} className={labelClass}>
-          {i.label}
-        </span>
-      )}
+      {label}
       <span
         id={valueId}
         data-filter-value
-        // A selectable row carries the title on its jump button instead.
-        title={i.onSelect ? undefined : `${i.label}: ${value}`}
+        // A selectable row carries the title on its button instead.
+        title={i.onSelect || i.editor ? undefined : `${i.label}: ${value}`}
         className={`truncate text-sm${i.value === undefined ? " text-muted-foreground" : ""}`}
       >
         {value}
@@ -113,7 +144,7 @@ function FilterRow({
           <X className="h-3 w-3" aria-hidden />
         </button>
       )}
-      {i.onSelect && (
+      {(i.onSelect || i.editor) && (
         <ArrowRight
           data-filter-arrow
           aria-hidden

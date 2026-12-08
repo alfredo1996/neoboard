@@ -12,6 +12,10 @@ export {
   type FilterLineFilter,
 } from "./filter-line";
 export {
+  FilterEditorPopover,
+  type FilterEditor,
+} from "./filter-editor-popover";
+export {
   FilterStrip,
   type FilterStripProps,
   type FilterStripFilter,

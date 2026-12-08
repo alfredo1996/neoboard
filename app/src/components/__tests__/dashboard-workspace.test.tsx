@@ -1,4 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// The popover editor pulls every chart plugin; these tests do not open it.
+vi.mock("@/components/filter-selector-editor", () => ({
+  filterSelectorEditor: () => undefined,
+}));
 import {
   render,
   screen,

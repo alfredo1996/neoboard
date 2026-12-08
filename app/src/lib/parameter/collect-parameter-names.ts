@@ -142,6 +142,8 @@ export interface ParameterSource {
   connectionId: string;
   /** Title of the parameter-select widget that sets it: the parameter's name on the page (#2232). */
   label?: string;
+  /** Present when the source is a parameter-select widget: what its popover needs (#2626). */
+  selector?: { chartOptions: Record<string, unknown>; database?: string };
 }
 
 export type ParameterSourceMap = Record<string, ParameterSource[]>;
@@ -184,6 +186,16 @@ export function buildParameterSourceMap(
         pageTitle: page.title,
         connectionId: widget.connectionId,
         label: selectorTitle(widget),
+        selector:
+          widget.chartType === "parameter-select"
+            ? {
+                chartOptions: (widget.settings?.chartOptions ?? {}) as Record<
+                  string,
+                  unknown
+                >,
+                database: widget.database,
+              }
+            : undefined,
       };
 
       for (const name of paramNames) {

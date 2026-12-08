@@ -245,6 +245,20 @@ describe("FiltersButton", () => {
     );
   });
 
+  it("opens a row's editor beside it, keeps the menu open and does not jump", () => {
+    const onSelect = vi.fn();
+    open([
+      item(1, "a", {
+        onSelect,
+        editor: () => <p>the editor</p>,
+      }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByText("the editor")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+  });
+
   it("offers no jump, arrow or Go to name on a row that cannot jump", () => {
     open([item(1, "a", { onSelect: undefined })]);
     expect(screen.queryByRole("button", { name: /^Go to/ })).toBeNull();

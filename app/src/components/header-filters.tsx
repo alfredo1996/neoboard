@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { FiltersButton } from "@neoboard/components/kit";
 import { useFilterBarShown } from "@/hooks/use-filter-bar-shown";
 import { useParameterStore } from "@/stores/parameter-store";
+import { filterSelectorEditor } from "@/components/filter-selector-editor";
 import { buildDashboardFilters } from "@/lib/parameter/dashboard-filters";
 import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
 
@@ -35,6 +36,7 @@ export function HeaderFilters({
         value: f.value,
         isDefault: f.isDefault,
         where: f.where,
+        editor: filterSelectorEditor(f.id, f.selector, onJump),
         onSelect: f.sourceWidgetId
           ? () => onJump(f.pageId, f.sourceWidgetId!)
           : undefined,

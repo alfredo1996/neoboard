@@ -138,6 +138,44 @@ describe("buildDashboardFilters", () => {
     expect(f.map((x) => [x.id, x.value])).toEqual([["year", "1950 – 2020"]]);
   });
 
+  // #2626: which selector a chip or a Filters row opens.
+  describe("selector", () => {
+    const sel = (id: string, page = "Overview") => ({
+      ...src(id, "Region", page),
+      selector: { chartOptions: { parameterName: "region" } },
+    });
+    const chart = src("chart");
+    it.each([
+      [
+        "the one that set the value",
+        [sel("a"), sel("b")],
+        entry("x", "b"),
+        "b",
+      ],
+      [
+        "the first in page order when none set it",
+        [sel("a"), sel("b")],
+        entry("x"),
+        "a",
+      ],
+      [
+        "the selector when a click action set the value",
+        [chart, sel("b")],
+        entry("x", "chart"),
+        "b",
+      ],
+      [
+        "none when only click actions set it",
+        [chart],
+        entry("x", "chart"),
+        undefined,
+      ],
+    ])("picks %s", (_n, sources, e, want) => {
+      const [f] = buildDashboardFilters({ region: sources }, { region: e });
+      expect(f.selector?.widgetId).toBe(want);
+    });
+  });
+
   it("is empty for a dashboard with no filters", () => {
     expect(buildDashboardFilters({}, {})).toEqual([]);
   });

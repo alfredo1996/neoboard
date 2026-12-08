@@ -36,6 +36,18 @@ export interface DashboardFilter {
   isDefault?: boolean;
   /** Hover text for a set filter: what set it. */
   title?: string;
+  /**
+   * The selector widget a chip opens (#2626): the one that set the current
+   * value, else the first in page order; a click action's value falls back to
+   * the selector. Absent when no selector widget sets the parameter.
+   */
+  selector?: {
+    widgetId: string;
+    pageId: string;
+    connectionId: string;
+    chartOptions: Record<string, unknown>;
+    database?: string;
+  };
 }
 
 /**
@@ -61,8 +73,17 @@ export function buildDashboardFilters(
     const sources = sourceMap[name] ?? [];
     const source =
       sources.find((s) => s.widgetId === entry?.sourceWidgetId) ?? sources[0];
+    const picked =
+      sources.find((s) => s.selector && s.widgetId === entry?.sourceWidgetId) ??
+      sources.find((s) => s.selector);
     return {
       id: name,
+      selector: picked?.selector && {
+        widgetId: picked.widgetId,
+        pageId: picked.pageId,
+        connectionId: picked.connectionId,
+        ...picked.selector,
+      },
       label: paramLabel(name, sourceMap),
       value: entry
         ? (entry.label ?? formatParameterValue(entry.value))

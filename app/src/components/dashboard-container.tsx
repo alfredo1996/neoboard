@@ -11,6 +11,7 @@ import {
 } from "./filter-lit-context";
 import { FilterStrip } from "@neoboard/components/kit";
 import { scrollAndHighlight } from "@/lib/widget/scroll-to-widget";
+import { filterSelectorEditor } from "@/components/filter-selector-editor";
 import { buildDashboardFilters } from "@/lib/parameter/dashboard-filters";
 import { useFilterBarShown } from "@/hooks/use-filter-bar-shown";
 import { useFilterLit } from "@/hooks/use-filter-lit";
@@ -332,6 +333,7 @@ export function DashboardContainer({
           label: f.label,
           value: f.value ?? "",
           title: f.title,
+          editor: filterSelectorEditor(f.id, f.selector, jump),
           onSelect: f.sourceWidgetId
             ? () => jump(f.pageId, f.sourceWidgetId!)
             : undefined,

@@ -3,6 +3,10 @@
 import * as React from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  FilterEditorPopover,
+  type FilterEditor,
+} from "./filter-editor-popover";
 
 export interface FilterStripFilter {
   id: string;
@@ -13,6 +17,8 @@ export interface FilterStripFilter {
   title?: string;
   /** Makes the chip text a button, e.g. to jump to what set the filter. */
   onSelect?: () => void;
+  /** Opens in a popover under the chip text instead of `onSelect` (#2626). */
+  editor?: FilterEditor;
 }
 
 export interface FilterStripProps {
@@ -57,6 +63,23 @@ function StripChip({
       {name} {cut(f.value)}
     </>
   );
+  const textClass = `rounded-full hover:underline underline-offset-[3px] ${chipButtonClass}`;
+  let chipText = <span>{text}</span>;
+  if (f.editor) {
+    chipText = (
+      <FilterEditorPopover label={f.label} editor={f.editor}>
+        <button type="button" className={textClass}>
+          {text}
+        </button>
+      </FilterEditorPopover>
+    );
+  } else if (f.onSelect) {
+    chipText = (
+      <button type="button" onClick={f.onSelect} className={textClass}>
+        {text}
+      </button>
+    );
+  }
   return (
     <li
       title={
@@ -66,17 +89,7 @@ function StripChip({
       }
       className="inline-flex h-[26px] flex-none items-center gap-1 whitespace-nowrap rounded-full border border-rule-strong bg-card pl-2.5 pr-1 text-foreground"
     >
-      {f.onSelect ? (
-        <button
-          type="button"
-          onClick={f.onSelect}
-          className={`rounded-full hover:underline underline-offset-[3px] ${chipButtonClass}`}
-        >
-          {text}
-        </button>
-      ) : (
-        <span>{text}</span>
-      )}
+      {chipText}
       <button
         type="button"
         aria-label={`Remove ${f.label} filter`}
