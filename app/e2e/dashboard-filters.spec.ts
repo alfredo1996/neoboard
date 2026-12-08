@@ -109,7 +109,9 @@ test("the header lists every filter, clears one and jumps to a selector", async 
     const editor = page.getByRole("dialog", { name: "Filter 5", exact: true });
     await expect(editor.getByRole("textbox")).toBeVisible();
     await expect(list).toBeVisible();
-    await editor.getByRole("button", { name: "Go to selector" }).click();
+    await editor
+      .getByRole("button", { name: "Go to selector", exact: true })
+      .click();
     await expect(list).toBeHidden();
     await expect(page.locator('[data-widget-id="w4"]')).toHaveClass(
       /widget-highlight/,

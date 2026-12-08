@@ -84,7 +84,7 @@ test("a chip lists its selector's values on another page, and picking one change
   const { id, cleanup } = await seed(page.request);
   try {
     await page.goto(`/${id}?param_actor=Hugo%20Weaving`);
-    await page.getByRole("tab", { name: "Results" }).click();
+    await page.getByRole("tab", { name: "Results", exact: true }).click();
     const table = page.locator('[data-widget-id="t-actor"]');
     await expect(table).toContainText("Hugo Weaving", { timeout: 15_000 });
 
@@ -97,8 +97,8 @@ test("a chip lists its selector's values on another page, and picking one change
 
     // A DOM click: Playwright's own click would scroll the chip into view.
     await page
-      .getByRole("region", { name: "Active filters" })
-      .getByRole("button", { name: "Actor: Hugo Weaving" })
+      .getByRole("region", { name: "Active filters", exact: true })
+      .getByRole("button", { name: "Actor: Hugo Weaving", exact: true })
       .evaluate((el) => (el as HTMLElement).click());
     const popover = page.getByRole("dialog", { name: "Actor", exact: true });
     await expect(popover).toBeVisible();
@@ -117,10 +117,9 @@ test("a chip lists its selector's values on another page, and picking one change
     await options.first().click();
 
     await expect(table).toContainText("Keanu Reeves", { timeout: 15_000 });
-    await expect(page.getByRole("tab", { name: "Results" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(
+      page.getByRole("tab", { name: "Results", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await expect(popover).toBeHidden();
     expect(await main.evaluate((m) => m.scrollTop)).toBe(before);
   } finally {
