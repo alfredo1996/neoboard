@@ -144,7 +144,7 @@ function FilterRow({
           <X className="h-3 w-3" aria-hidden />
         </button>
       )}
-      {(i.onSelect || i.editor) && (
+      {i.onSelect && !i.editor && (
         <ArrowRight
           data-filter-arrow
           aria-hidden

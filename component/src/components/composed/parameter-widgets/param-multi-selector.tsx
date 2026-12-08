@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { X } from "lucide-react";
-import { ParamLabel, useParentLabelScope } from "./param-label";
+import { ParamLabel, useInlineScope, useParentLabelScope } from "./param-label";
 import { humanizeParamName } from "@/lib/humanize-param-name";
 import { Button } from "@/components/ui/button";
 import { MultiSelectField } from "../multi-select-field";
@@ -85,6 +85,7 @@ function ParamMultiSelector({
   describedBy,
   invalid,
 }: Readonly<ParamMultiSelectorProps>) {
+  const inline = useInlineScope();
   const [open, setOpen] = React.useState(false);
   const listId = React.useId();
   const labelId = labelledBy ?? `param-multi-label-${parameterName}`;
@@ -132,8 +133,55 @@ function ParamMultiSelector({
     onChange(values.filter((v) => v !== optionValue));
   };
 
+  const list = (
+    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+      {/*
+        CommandInput only renders when `searchable` is true. The
+        previous version always rendered the input but stripped its
+        `onValueChange` when non-searchable — leaving a visible-but-
+        inert search field that did nothing to the option list.
+      */}
+      {searchable && (
+        <CommandInput
+          placeholder="Search…"
+          onValueChange={(term) => onSearch?.(term)}
+        />
+      )}
+      {/* #1283: options carry aria-checked, so the listbox must say
+          multiple may be checked at once. */}
+      <CommandList aria-multiselectable="true">
+        <CommandEmpty>No options found.</CommandEmpty>
+        <CommandGroup>
+          {options.map((opt) => (
+            <MultiSelectItem
+              key={opt.value}
+              value={toCmdkValue(opt.value)}
+              keywords={[opt.label]}
+              isSelected={values.includes(opt.value)}
+              onToggle={() => handleToggle(opt.value)}
+            >
+              {opt.label}
+            </MultiSelectItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+
   if (loading) {
     return <ParamWidgetSkeleton labelWidth="w-24" className={className} />;
+  }
+
+  // Inside a filter's popover (#2626): the list itself, no field to open first.
+  if (inline) {
+    return (
+      <div className={cn("space-y-1.5", className)}>
+        {!labelledBy && (
+          <ParamLabel parameterName={parameterName} id={labelId} />
+        )}
+        {list}
+      </div>
+    );
   }
 
   return (
@@ -144,7 +192,7 @@ function ParamMultiSelector({
             <ParamLabel parameterName={parameterName} id={labelId} />
           )}
         </div>
-        {values.length > 0 && (
+        {values.length > 0 && !inline && (
           <Button
             type="button"
             variant="ghost"
@@ -179,38 +227,7 @@ function ParamMultiSelector({
           className="w-full min-w-[200px] p-0"
           align="start"
         >
-          <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
-            {/*
-              CommandInput only renders when `searchable` is true. The
-              previous version always rendered the input but stripped its
-              `onValueChange` when non-searchable — leaving a visible-but-
-              inert search field that did nothing to the option list.
-            */}
-            {searchable && (
-              <CommandInput
-                placeholder="Search…"
-                onValueChange={(term) => onSearch?.(term)}
-              />
-            )}
-            {/* #1283: options carry aria-checked, so the listbox must say
-                multiple may be checked at once. */}
-            <CommandList aria-multiselectable="true">
-              <CommandEmpty>No options found.</CommandEmpty>
-              <CommandGroup>
-                {options.map((opt) => (
-                  <MultiSelectItem
-                    key={opt.value}
-                    value={toCmdkValue(opt.value)}
-                    keywords={[opt.label]}
-                    isSelected={values.includes(opt.value)}
-                    onToggle={() => handleToggle(opt.value)}
-                  >
-                    {opt.label}
-                  </MultiSelectItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
+          {list}
         </PopoverContent>
       </Popover>
       {parentParameterName && (

@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeAll } from "vitest";
 import { ParamSelector } from "../parameter-widgets/param-selector";
 import { ParamMultiSelector } from "../parameter-widgets/param-multi-selector";
 import { ParamLabelScope } from "../parameter-widgets/param-label";
+import { NumberRangeSlider } from "../parameter-widgets/number-range-slider";
 
 // cmdk calls scrollIntoView which jsdom doesn't implement
 beforeAll(() => {
@@ -574,5 +575,94 @@ describe("selectors show a value that is not among the loaded options (#2159)", 
   ])("%s shows it in the field", (_, ui) => {
     render(ui());
     expect(screen.getByText("durian")).toBeInTheDocument();
+  });
+});
+
+describe("ParamLabelScope inline (#2626)", () => {
+  const opts = [
+    { label: "Europe", value: "EU" },
+    { label: "Asia", value: "AS" },
+  ];
+  const inline = (ui: React.ReactNode) =>
+    render(<ParamLabelScope inline>{ui}</ParamLabelScope>);
+
+  it("a single select lists its values on arrival, with search, and has no clear", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value="EU"
+        onChange={onChange}
+        searchable
+      />,
+    );
+    expect(screen.queryByRole("combobox", { name: /region/i })).toBeNull();
+    expect(screen.getByPlaceholderText("Search…")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Europe" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /clear/i })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    expect(onChange).toHaveBeenCalledWith("AS");
+  });
+
+  it("a single select with search off lists its values without a search box", () => {
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByPlaceholderText("Search…")).toBeNull();
+    expect(screen.getByRole("option", { name: "Asia" })).toBeInTheDocument();
+  });
+
+  it("a multi-select lists its values on arrival, checks the current ones and has no Clear", () => {
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={["AS"]}
+        onChange={vi.fn()}
+        searchable
+      />,
+    );
+    expect(screen.getByRole("option", { name: "Asia" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("option", { name: "Europe" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.queryByRole("button", { name: /clear/i })).toBeNull();
+  });
+
+  it("the control's own label stays for the screen reader but is not drawn", () => {
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Region")).toHaveClass("sr-only");
+  });
+
+  it("a slider has no Reset on its label row", () => {
+    inline(
+      <NumberRangeSlider
+        parameterName="price"
+        min={0}
+        max={10}
+        value={[2, 8]}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        showInputs={false}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /reset|clear/i })).toBeNull();
   });
 });

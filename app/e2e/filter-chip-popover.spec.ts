@@ -102,9 +102,15 @@ test("a chip lists its selector's values on another page, and picking one change
       .evaluate((el) => (el as HTMLElement).click());
     const popover = page.getByRole("dialog", { name: "Actor", exact: true });
     await expect(popover).toBeVisible();
-    await popover.getByRole("combobox").click();
-    await page.getByPlaceholder("Search…").fill("keanu");
-    const options = page.getByRole("option");
+    // The chip click alone lists the values, inside the popover, no combobox.
+    const options = popover.getByRole("option");
+    await expect(options.nth(1)).toBeVisible();
+    // The only combobox left is the search box itself, not a trigger.
+    await expect(popover.getByRole("combobox")).toHaveCount(1);
+    await expect(popover.getByRole("button", { name: /clear/i })).toHaveCount(
+      0,
+    );
+    await popover.getByPlaceholder("Search…").fill("keanu");
     await expect(options).toHaveCount(1);
     await options.first().click();
 

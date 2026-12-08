@@ -15,6 +15,8 @@ import {
 export type FilterEditor = (api: {
   close: () => void;
   closeAll: () => void;
+  /** The filter's name: the editor draws it as its heading. */
+  label: string;
 }) => React.ReactNode;
 
 function FilterEditorPopover({
@@ -49,8 +51,8 @@ function FilterEditorPopover({
         aria-label={label}
         className="w-auto min-w-[248px] max-w-[calc(100vw-48px)] p-3"
       >
-        <p className="m-0 mb-2 text-sm font-medium">{label}</p>
         {editor({
+          label,
           close,
           closeAll: () => {
             close();

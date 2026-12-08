@@ -259,6 +259,13 @@ describe("FiltersButton", () => {
     expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
   });
 
+  it("a row that opens an editor shows no jump arrow", () => {
+    open([item(1, "a", { editor: () => <p>the editor</p> })]);
+    expect(
+      screen.getByRole("listitem").querySelector("[data-filter-arrow]"),
+    ).toBeNull();
+  });
+
   it("offers no jump, arrow or Go to name on a row that cannot jump", () => {
     open([item(1, "a", { onSelect: undefined })]);
     expect(screen.queryByRole("button", { name: /^Go to/ })).toBeNull();

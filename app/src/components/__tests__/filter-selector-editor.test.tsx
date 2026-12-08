@@ -1,12 +1,23 @@
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ParamSelector } from "@neoboard/components";
 import { useParameterStore } from "@/stores/parameter-store";
 
 const chartRenderer = vi.fn();
 vi.mock("@/components/chart-renderer", () => ({
   ChartRenderer: (p: unknown) => {
     chartRenderer(p);
-    return <div>the selector</div>;
+    return (
+      <div>
+        the selector
+        <ParamSelector
+          parameterName="region"
+          options={[{ label: "Europe", value: "EU" }]}
+          value=""
+          onChange={() => {}}
+        />
+      </div>
+    );
   },
 }));
 
@@ -29,11 +40,13 @@ function renderEditor(over: Partial<typeof selector> = {}) {
     { ...selector, ...over },
     onJump,
   );
-  render(<>{editor?.({ close, closeAll })}</>);
+  render(<>{editor?.({ close, closeAll, label: "Region" })}</>);
   return { onJump, close, closeAll };
 }
 
 beforeEach(() => {
+  // cmdk scrolls its active option into view; jsdom has no such method.
+  Element.prototype.scrollIntoView = vi.fn();
   chartRenderer.mockClear();
   useParameterStore.getState().clearAll();
 });
@@ -54,6 +67,20 @@ describe("filterSelectorEditor", () => {
         }),
       }),
     );
+  });
+
+  it("shows the filter's name once, with Go to selector on the same row", () => {
+    renderEditor();
+    const row = screen.getByText("Region", { selector: "p" }).parentElement;
+    expect(row).toContainElement(
+      screen.getByRole("button", { name: "Go to selector" }),
+    );
+  });
+
+  it("lists the selector's values on arrival, with no field to open first", () => {
+    renderEditor();
+    expect(screen.getByRole("option", { name: "Europe" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("'Go to selector' closes everything and jumps with page and widget", () => {

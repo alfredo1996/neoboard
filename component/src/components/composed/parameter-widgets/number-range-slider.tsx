@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { X } from "lucide-react";
-import { ParamLabel } from "./param-label";
+import { ParamLabel, useInlineScope } from "./param-label";
 import { humanizeParamName } from "@/lib/humanize-param-name";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -47,6 +47,7 @@ function NumberRangeSlider({
   describedBy,
   invalid,
 }: NumberRangeSliderProps) {
+  const inline = useInlineScope();
   const labelId = labelledBy ?? `param-numrange-label-${parameterName}`;
   const current: [number, number] = value ?? [min, max];
   const hasValue = value !== null;
@@ -116,7 +117,7 @@ function NumberRangeSlider({
           {!labelledBy && (
             <ParamLabel parameterName={parameterName} id={labelId} />
           )}
-          {!showInputs && resetButton}
+          {!showInputs && !inline && resetButton}
         </div>
       )}
       {labelledBy && (

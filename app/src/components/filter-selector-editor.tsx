@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { ParamLabelScope } from "@neoboard/components";
 import type { FilterEditor } from "@neoboard/components/kit";
 import { ChartRenderer } from "@/components/chart-renderer";
 import { useParameterStore } from "@/stores/parameter-store";
@@ -17,12 +18,14 @@ function SelectorEditor({
   onJump,
   close,
   closeAll,
+  label,
 }: Readonly<{
   name: string;
   selector: Selector;
   onJump: (pageId: string | undefined, widgetId: string) => void;
   close: () => void;
   closeAll: () => void;
+  label: string;
 }>) {
   const value = useParameterStore((s) => s.parameters[name]?.value);
   const first = useRef(true);
@@ -40,27 +43,33 @@ function SelectorEditor({
   }, [value]);
   return (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          closeAll();
-          onJump(selector.pageId, selector.widgetId);
-        }}
-        className="mb-2 rounded text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Go to selector
-      </button>
-      <ChartRenderer
-        type="parameter-select"
-        data={null}
-        settings={selector.chartOptions}
-        meta={{
-          connectionId: selector.connectionId,
-          database: selector.database,
-          widgetId: selector.widgetId,
-          savedWidgetId: selector.widgetId,
-        }}
-      />
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        <p className="m-0 text-sm font-medium">{label}</p>
+        <button
+          type="button"
+          onClick={() => {
+            closeAll();
+            onJump(selector.pageId, selector.widgetId);
+          }}
+          className="shrink-0 rounded text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Go to selector
+        </button>
+      </div>
+      {/* The heading above names it; the control lists its values directly. */}
+      <ParamLabelScope inline>
+        <ChartRenderer
+          type="parameter-select"
+          data={null}
+          settings={selector.chartOptions}
+          meta={{
+            connectionId: selector.connectionId,
+            database: selector.database,
+            widgetId: selector.widgetId,
+            savedWidgetId: selector.widgetId,
+          }}
+        />
+      </ParamLabelScope>
     </>
   );
 }
@@ -76,13 +85,14 @@ export function filterSelectorEditor(
   onJump: (pageId: string | undefined, widgetId: string) => void,
 ): FilterEditor | undefined {
   if (!selector) return undefined;
-  return ({ close, closeAll }) => (
+  return ({ close, closeAll, label }) => (
     <SelectorEditor
       name={name}
       selector={selector}
       onJump={onJump}
       close={close}
       closeAll={closeAll}
+      label={label}
     />
   );
 }

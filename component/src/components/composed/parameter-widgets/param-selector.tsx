@@ -4,6 +4,7 @@ import * as React from "react";
 import { X, Check, ChevronsUpDown } from "lucide-react";
 import {
   ParamLabel,
+  useInlineScope,
   useParamLabelScope,
   useParentLabelScope,
 } from "./param-label";
@@ -152,6 +153,7 @@ function ParamSelector({
   describedBy,
   invalid,
 }: Readonly<ParamSelectorProps>) {
+  const inline = useInlineScope();
   const [open, setOpen] = React.useState(false);
   const scopedLabel = useParamLabelScope();
   const parentScopeLabel = useParentLabelScope();
@@ -207,7 +209,7 @@ function ParamSelector({
   );
   const hint = <DependencyHint id={hintId} parentName={parentName} />;
 
-  const clearButton = value && (
+  const clearButton = value && !inline && (
     <>
       <Button
         type="button"
@@ -232,6 +234,55 @@ function ParamSelector({
       )}
     </>
   );
+
+  const list = (
+    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+      {searchable && (
+        <CommandInput
+          placeholder="Search…"
+          onValueChange={(term) => onSearch?.(term)}
+        />
+      )}
+      <CommandList>
+        <CommandEmpty>No options found.</CommandEmpty>
+        <CommandGroup>
+          {options.map((opt) => (
+            <CommandItem
+              key={opt.value}
+              value={toCmdkValue(opt.value)}
+              keywords={[opt.label]}
+              onSelect={() => {
+                // Re-selecting the shown value keeps it; the X clears (#2326).
+                if (opt.value !== value) onChange(opt.value);
+                handleOpenChange(false);
+              }}
+            >
+              <div
+                className={cn(
+                  "mr-2 flex h-4 w-4 items-center justify-center shrink-0",
+                  opt.value === value ? "opacity-100" : "opacity-0",
+                )}
+              >
+                <Check className="h-3 w-3" />
+              </div>
+              {opt.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+
+  // Inside a filter's popover (#2626): the list itself, no trigger to open first.
+  if (inline) {
+    return (
+      <div className={cn("space-y-1.5", className)}>
+        {label}
+        {list}
+        {hint}
+      </div>
+    );
+  }
 
   // Searchable mode: command popover with server-side search
   if (searchable) {
@@ -274,39 +325,7 @@ function ParamSelector({
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-full min-w-[200px] p-0" align="start">
-              <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
-                <CommandInput
-                  placeholder="Search…"
-                  onValueChange={(term) => onSearch?.(term)}
-                />
-                <CommandList>
-                  <CommandEmpty>No options found.</CommandEmpty>
-                  <CommandGroup>
-                    {options.map((opt) => (
-                      <CommandItem
-                        key={opt.value}
-                        value={toCmdkValue(opt.value)}
-                        keywords={[opt.label]}
-                        onSelect={() => {
-                          // Re-selecting the shown value keeps it; the X clears (#2326).
-                          if (opt.value !== value) onChange(opt.value);
-                          handleOpenChange(false);
-                        }}
-                      >
-                        <div
-                          className={cn(
-                            "mr-2 flex h-4 w-4 items-center justify-center shrink-0",
-                            opt.value === value ? "opacity-100" : "opacity-0",
-                          )}
-                        >
-                          <Check className="h-3 w-3" />
-                        </div>
-                        {opt.label}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
+              {list}
             </PopoverContent>
           </Popover>
           {clearButton}
