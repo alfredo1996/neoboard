@@ -1763,6 +1763,7 @@ test.describe("Date-range parameter widget", () => {
       // Clear button should appear
       const clearBtn = page.getByRole("button", {
         name: "Clear Date Range",
+        exact: true,
       });
       await expect(clearBtn).toBeVisible();
 
@@ -1955,9 +1956,11 @@ test.describe("Number-range parameter widget", () => {
       // Wait for the number-range widget to render — min/max inputs
       const minInput = page.getByRole("spinbutton", {
         name: "Year Range minimum",
+        exact: true,
       });
       const maxInput = page.getByRole("spinbutton", {
         name: "Year Range maximum",
+        exact: true,
       });
       await expect(minInput).toBeVisible({ timeout: 15_000 });
       await expect(maxInput).toBeVisible();
@@ -2094,7 +2097,7 @@ test.describe("Multi-select parameter widget", () => {
 
       // The × named after the card's title appears (confirms values are selected)
       await expect(
-        page.getByRole("button", { name: "Clear Person" }),
+        page.getByRole("button", { name: "Clear Person", exact: true }),
       ).toBeVisible();
 
       // The dependent table should re-execute without errors

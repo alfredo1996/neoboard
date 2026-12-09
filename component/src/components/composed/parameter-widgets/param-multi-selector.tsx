@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   ParamLabel,
+  useCardTitle,
   useInlineScope,
   useParentLabelScope,
   useTitledName,
@@ -97,6 +98,7 @@ function ParamMultiSelector({
   const listId = React.useId();
   const labelId = labelledBy ?? `param-multi-label-${parameterName}`;
   const clearId = React.useId();
+  const titled = useCardTitle() !== undefined;
   const { name, nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   // Closing unmounts the search box without cmdk reporting its value going
@@ -205,7 +207,12 @@ function ParamMultiSelector({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
+      {/* A block row keeps the untitled label line at its own height (#2645) */}
+      {!labelledBy && !titled && (
+        <div className="flex items-center">
+          <ParamLabel parameterName={parameterName} id={labelId} />
+        </div>
+      )}
       {labelledBy && (
         <span id={clearId} hidden>
           Clear

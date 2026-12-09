@@ -2,7 +2,12 @@
 
 import { useId } from "react";
 import { X } from "lucide-react";
-import { ParamLabel, useInlineScope, useTitledName } from "./param-label";
+import {
+  ParamLabel,
+  useCardTitle,
+  useInlineScope,
+  useTitledName,
+} from "./param-label";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
@@ -51,6 +56,7 @@ function NumberRangeSlider({
   const current: [number, number] = value ?? [min, max];
   const hasValue = value !== null;
   const qualifierId = useId();
+  const titled = useCardTitle() !== undefined;
   const { name, nameProps } = useTitledName(
     parameterName,
     labelledBy,
@@ -116,7 +122,12 @@ function NumberRangeSlider({
 
   return (
     <div className={cn("space-y-2", className)}>
-      {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
+      {/* A block row keeps the untitled label line at its own height (#2645) */}
+      {!labelledBy && !titled && (
+        <div className="flex items-center">
+          <ParamLabel parameterName={parameterName} id={labelId} />
+        </div>
+      )}
       {labelledBy && (
         <>
           <span id={`${qualifierId}-clear`} hidden>
