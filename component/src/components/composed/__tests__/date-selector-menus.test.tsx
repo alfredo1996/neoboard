@@ -43,4 +43,38 @@ describe("date selectors' calendar menus", () => {
     fireEvent.click(screen.getByRole("button", { name: /March 15th, 2019/ }));
     expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-15");
   });
+
+  it("DateRangeParameter's second month has menus of its own", () => {
+    const onChange = vi.fn();
+    render(
+      <DateRangeParameter
+        parameterName="r"
+        from=""
+        to=""
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "R" }));
+    chooseMonth(1, 2019, 2);
+    // The first month now shows February 2019.
+    expect(
+      screen.getByRole("button", { name: /February 15th, 2019/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /March 15th, 2019/ }));
+    expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-15");
+  });
+
+  it("DatePickerParameter opens on a stored 1980 date", () => {
+    render(
+      <DatePickerParameter
+        parameterName="d"
+        value="1980-06-15"
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "D" }));
+    expect(
+      screen.getByRole("button", { name: /June 15th, 1980/ }),
+    ).toBeInTheDocument();
+  });
 });

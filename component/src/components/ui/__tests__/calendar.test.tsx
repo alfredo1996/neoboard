@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { Calendar } from "../calendar";
 
 const thisYear = new Date().getFullYear();
@@ -35,6 +35,11 @@ describe("Calendar header menus", () => {
     });
     const day = document.querySelector("button[data-day]");
     expect(day?.getAttribute("data-day")).toContain(String(thisYear - 5));
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`March 1st, ${thisYear - 5}`),
+      }),
+    ).toBeInTheDocument();
   });
 
   it("keeps a selected date outside the window in the year menu", () => {
@@ -56,5 +61,63 @@ describe("Calendar header menus", () => {
   it("renders the plain label when captionLayout is label", () => {
     render(<Calendar mode="single" captionLayout="label" />);
     expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it.each([
+    ["endMonth only", { endMonth: new Date(1980, 11, 31) }, 1980],
+    ["startMonth only", { startMonth: new Date(2060, 0, 1) }, 2060],
+  ])("renders months and a year menu with %s", (_n, bounds, year) => {
+    render(<Calendar mode="single" {...bounds} />);
+    expect(document.querySelector("button[data-day]")).not.toBeNull();
+    expect(yearOptions()).toContain(year);
+  });
+
+  it("ignores an Invalid Date in selected", () => {
+    render(<Calendar mode="single" selected={new Date("nope")} />);
+    expect(yearOptions()[0]).toBe(thisYear - 30);
+  });
+
+  it("opens on the selected date when no month is given", () => {
+    render(<Calendar mode="single" selected={new Date(1980, 5, 15)} />);
+    expect(
+      screen.getByRole("button", { name: /June 15th, 1980/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps two months showing after the last year's December is picked", () => {
+    render(<Calendar mode="range" numberOfMonths={2} />);
+    fireEvent.change(screen.getAllByRole("combobox", { name: /year/i })[0], {
+      target: { value: String(thisYear + 5) },
+    });
+    fireEvent.change(screen.getAllByRole("combobox", { name: /month/i })[0], {
+      target: { value: "11" },
+    });
+    expect(screen.getAllByRole("combobox", { name: /month/i })).toHaveLength(2);
+  });
+
+  describe("month names", () => {
+    afterEach(() => vi.restoreAllMocks());
+    it("are English whatever the browser language", () => {
+      vi.spyOn(Date.prototype, "toLocaleString").mockReturnValue("mois");
+      render(<Calendar mode="single" />);
+      const names = Array.from(
+        (screen.getByRole("combobox", { name: /month/i }) as HTMLSelectElement)
+          .options,
+      ).map((o) => o.textContent);
+      expect(names).toEqual([
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+      ]);
+    });
   });
 });

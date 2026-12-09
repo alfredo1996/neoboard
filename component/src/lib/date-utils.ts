@@ -33,3 +33,30 @@ export function formatIsoDate(date: Date): string {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
 }
+
+export const YEARS_BACK = 30;
+export const YEARS_AHEAD = 5;
+
+/**
+ * Month/year menu window: YEARS_BACK before to YEARS_AHEAD after today,
+ * widened to every valid Date in `dates` so a stored value stays reachable.
+ * The end leaves room for `numberOfMonths` so a multi-month view can still
+ * show all of its months from the last menu year.
+ */
+export function yearMenuWindow(
+  dates: readonly unknown[],
+  numberOfMonths = 1,
+  today = new Date(),
+): { startMonth: Date; endMonth: Date } {
+  const year = today.getFullYear();
+  const years = [year - YEARS_BACK, year + YEARS_AHEAD];
+  for (const d of dates) {
+    if (d instanceof Date && !Number.isNaN(d.getTime())) {
+      years.push(d.getFullYear());
+    }
+  }
+  return {
+    startMonth: new Date(Math.min(...years), 0, 1),
+    endMonth: new Date(Math.max(...years), 11 + numberOfMonths - 1, 1),
+  };
+}

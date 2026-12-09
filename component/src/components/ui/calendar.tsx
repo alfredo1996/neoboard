@@ -6,38 +6,32 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
 } from "lucide-react";
-import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker";
+import {
+  DayButton,
+  DayPicker,
+  defaultDateLib,
+  getDefaultClassNames,
+} from "react-day-picker";
 
 import { cn } from "@/lib/utils";
+import { yearMenuWindow } from "@/lib/date-utils";
 import { Button, buttonVariants } from "@/components/ui/button";
-
-const YEARS_BACK = 30;
-const YEARS_AHEAD = 5;
 
 type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
-/** Every date the caller already shows, so a stored value stays reachable. */
-function shownDates(props: CalendarProps): Date[] {
-  const { selected, defaultMonth } = props as {
+/** The dates the caller already shows or bounds with, in picking order. */
+function shownDates(props: CalendarProps): unknown[] {
+  const { selected, defaultMonth, startMonth, endMonth } = props as {
     selected?: Date | Date[] | { from?: Date; to?: Date };
     defaultMonth?: Date;
+    startMonth?: Date;
+    endMonth?: Date;
   };
-  let picked: (Date | undefined)[] = [];
+  let picked: unknown[] = [];
   if (selected instanceof Date) picked = [selected];
   else if (Array.isArray(selected)) picked = selected;
   else if (selected) picked = [selected.from, selected.to];
-  return [...picked, defaultMonth].filter((d): d is Date => d instanceof Date);
-}
-
-/** Year menu window: 30 years back to 5 ahead of today, widened to shown dates. */
-function menuWindow(props: CalendarProps) {
-  const year = new Date().getFullYear();
-  const years = [year - YEARS_BACK, year + YEARS_AHEAD];
-  for (const d of shownDates(props)) years.push(d.getFullYear());
-  return {
-    startMonth: new Date(Math.min(...years), 0, 1),
-    endMonth: new Date(Math.max(...years), 11, 31),
-  };
+  return [...picked, defaultMonth, startMonth, endMonth];
 }
 
 /**
@@ -61,7 +55,20 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const defaultClassNames = getDefaultClassNames();
-  const menus = captionLayout === "label" ? {} : menuWindow(props);
+  const dates = shownDates(props);
+  // Opens on the stored date, not today, when the caller names no month.
+  const firstValid = dates.find(
+    (d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()),
+  );
+  const menus =
+    captionLayout === "label"
+      ? {}
+      : {
+          ...yearMenuWindow(dates, props.numberOfMonths),
+          ...(props.month || props.defaultMonth || !firstValid
+            ? {}
+            : { defaultMonth: firstValid }),
+        };
 
   return (
     <DayPicker
@@ -75,8 +82,8 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       formatters={{
-        formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
+        formatMonthDropdown: (date, dateLib) =>
+          (dateLib ?? defaultDateLib).format(date, "LLL"),
         ...formatters,
       }}
       classNames={{
