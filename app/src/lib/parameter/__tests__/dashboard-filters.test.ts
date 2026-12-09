@@ -138,6 +138,73 @@ describe("buildDashboardFilters", () => {
     expect(f.map((x) => [x.id, x.value])).toEqual([["year", "1950 – 2020"]]);
   });
 
+  // #2626: which selector a chip or a Filters row opens.
+  describe("selector", () => {
+    const sel = (id: string, page = "Overview") => ({
+      ...src(id, "Region", page),
+      selector: { chartOptions: { parameterName: "region" } },
+    });
+    const chart = src("chart");
+    it.each([
+      [
+        "the one that set the value",
+        [sel("a"), sel("b")],
+        entry("x", "b"),
+        "b",
+      ],
+      [
+        "the first in page order when none set it",
+        [sel("a"), sel("b")],
+        entry("x"),
+        "a",
+      ],
+      [
+        "the selector when a click action set the value",
+        [chart, sel("b")],
+        entry("x", "chart"),
+        "b",
+      ],
+      [
+        "none when only click actions set it",
+        [chart],
+        entry("x", "chart"),
+        undefined,
+      ],
+    ])("picks %s", (_n, sources, e, want) => {
+      const [f] = buildDashboardFilters({ region: sources }, { region: e });
+      expect(f.selector?.widgetId).toBe(want);
+    });
+
+    // A fullscreen card sets its value as "<id>--fullscreen".
+    it("a value set from a fullscreen card still belongs to its selector, in every field", () => {
+      const [f] = buildDashboardFilters(
+        { region: [sel("a", "Overview"), sel("b", "Detail")] },
+        { region: entry("x", "b--fullscreen") },
+      );
+      expect(f.selector?.widgetId).toBe("b");
+      expect(f.where).toContain("Detail");
+      expect(f.sourceWidgetId).toBe("b");
+    });
+
+    it("carries the title the card shows and the parent's, for the popover", () => {
+      const cascading = {
+        ...src("b", "Country"),
+        selector: {
+          chartOptions: { parentParameterName: "continent" },
+        },
+      };
+      const [f] = buildDashboardFilters(
+        {
+          country: [cascading],
+          continent: [src("p", "Continent")],
+        },
+        {},
+      ).filter((x) => x.id === "country");
+      expect(f.selector?.label).toBe("Country");
+      expect(f.selector?.parentLabel).toBe("Continent");
+    });
+  });
+
   it("is empty for a dashboard with no filters", () => {
     expect(buildDashboardFilters({}, {})).toEqual([]);
   });

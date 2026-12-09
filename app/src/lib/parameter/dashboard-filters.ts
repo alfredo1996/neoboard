@@ -36,6 +36,21 @@ export interface DashboardFilter {
   isDefault?: boolean;
   /** Hover text for a set filter: what set it. */
   title?: string;
+  /**
+   * The selector widget a chip opens (#2626): the one that set the current
+   * value, else the first in page order; a click action's value falls back to
+   * the selector. Absent when no selector widget sets the parameter.
+   */
+  selector?: {
+    widgetId: string;
+    pageId: string;
+    connectionId: string;
+    chartOptions: Record<string, unknown>;
+    database?: string;
+    /** The title the card shows, and its parent's, for the popover's labels. */
+    label?: string;
+    parentLabel?: string;
+  };
 }
 
 /**
@@ -59,10 +74,26 @@ export function buildDashboardFilters(
 
   const make = (name: string, entry?: ParameterEntry): DashboardFilter => {
     const sources = sourceMap[name] ?? [];
-    const source =
-      sources.find((s) => s.widgetId === entry?.sourceWidgetId) ?? sources[0];
+    // A fullscreen card sets its value as "<id>--fullscreen": the widget is <id>.
+    const setBy = entry?.sourceWidgetId?.split("--")[0];
+    const source = sources.find((s) => s.widgetId === setBy) ?? sources[0];
+    const picked =
+      sources.find((s) => s.selector && s.widgetId === setBy) ??
+      sources.find((s) => s.selector);
+    const parentName = picked?.selector?.chartOptions.parentParameterName;
     return {
       id: name,
+      selector: picked?.selector && {
+        widgetId: picked.widgetId,
+        pageId: picked.pageId,
+        connectionId: picked.connectionId,
+        ...picked.selector,
+        label: picked.label,
+        parentLabel:
+          typeof parentName === "string" && parentName
+            ? paramLabel(parentName, sourceMap)
+            : undefined,
+      },
       label: paramLabel(name, sourceMap),
       value: entry
         ? (entry.label ?? formatParameterValue(entry.value))
@@ -70,7 +101,7 @@ export function buildDashboardFilters(
       where: source
         ? whereLine(source, paramLabel(name, sourceMap))
         : undefined,
-      sourceWidgetId: entry?.sourceWidgetId ?? source?.widgetId,
+      sourceWidgetId: setBy ?? source?.widgetId,
       pageId: source?.pageId,
       isDefault: entry?.sourceType === "default",
       title: entry?.source ? `Set by ${entry.source}` : undefined,

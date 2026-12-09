@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeAll } from "vitest";
 import { ParamSelector } from "../parameter-widgets/param-selector";
 import { ParamMultiSelector } from "../parameter-widgets/param-multi-selector";
 import { ParamLabelScope } from "../parameter-widgets/param-label";
+import { NumberRangeSlider } from "../parameter-widgets/number-range-slider";
 
 // cmdk calls scrollIntoView which jsdom doesn't implement
 beforeAll(() => {
@@ -574,5 +575,217 @@ describe("selectors show a value that is not among the loaded options (#2159)", 
   ])("%s shows it in the field", (_, ui) => {
     render(ui());
     expect(screen.getByText("durian")).toBeInTheDocument();
+  });
+});
+
+describe("ParamLabelScope inline (#2626)", () => {
+  const opts = [
+    { label: "Europe", value: "EU" },
+    { label: "Asia", value: "AS" },
+  ];
+  const inline = (ui: React.ReactNode) =>
+    render(<ParamLabelScope inline>{ui}</ParamLabelScope>);
+
+  it("a single select lists its values on arrival, with search, and has no clear", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value="EU"
+        onChange={onChange}
+        searchable
+      />,
+    );
+    expect(screen.queryByRole("combobox", { name: /region/i })).toBeNull();
+    expect(screen.getByPlaceholderText("Search…")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Europe" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /clear/i })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    expect(onChange).toHaveBeenCalledWith("AS");
+  });
+
+  it("a multi-select lists its values on arrival, checks the current ones and has no Clear", () => {
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={["AS"]}
+        onChange={vi.fn()}
+        searchable
+      />,
+    );
+    expect(screen.getByRole("option", { name: "Asia" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("option", { name: "Europe" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.queryByRole("button", { name: /clear/i })).toBeNull();
+  });
+
+  it("a number range has no Reset, with its inputs shown as the app shows them", () => {
+    inline(
+      <NumberRangeSlider
+        parameterName="price"
+        min={0}
+        max={10}
+        value={[2, 8]}
+        onChange={vi.fn()}
+        onClear={vi.fn()}
+        showInputs
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /reset|clear/i })).toBeNull();
+  });
+
+  it("a multi-select draws no label of its own: the popover's heading names it", () => {
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Region")).toBeNull();
+  });
+
+  it("a multi-select keeps its 'Filtered by' hint, named as the card names the parent", () => {
+    render(
+      <ParamLabelScope inline parentLabel="Continent">
+        <ParamMultiSelector
+          parameterName="country"
+          parentParameterName="continent"
+          parentValue="EU"
+          options={opts}
+          values={[]}
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    expect(screen.getByText("Filtered by Continent")).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "single",
+      <ParamSelector
+        key="s"
+        parameterName="country"
+        parentParameterName="continent"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    ],
+    [
+      "multi",
+      <ParamMultiSelector
+        key="m"
+        parameterName="country"
+        parentParameterName="continent"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    ],
+  ])(
+    "a %s select whose parent is unset offers no options, only what to pick first",
+    (_n, ui) => {
+      render(
+        <ParamLabelScope inline parentLabel="Continent">
+          {ui}
+        </ParamLabelScope>,
+      );
+      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      expect(screen.getByText("Select Continent first…")).toBeInTheDocument();
+      expect(screen.getByText("Filtered by Continent")).toBeInTheDocument();
+    },
+  );
+
+  it("onPick fires when a value is picked, including the one already shown", async () => {
+    const onPick = vi.fn();
+    render(
+      <ParamLabelScope inline onPick={onPick}>
+        <ParamSelector
+          parameterName="region"
+          options={opts}
+          value="EU"
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    await userEvent.click(screen.getByRole("option", { name: "Europe" }));
+    expect(onPick).toHaveBeenCalledTimes(2);
+  });
+
+  it("a multi-select toggle does not fire onPick", async () => {
+    const onPick = vi.fn();
+    render(
+      <ParamLabelScope inline onPick={onPick}>
+        <ParamMultiSelector
+          parameterName="region"
+          options={opts}
+          values={[]}
+          onChange={vi.fn()}
+        />
+      </ParamLabelScope>,
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Asia" }));
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  // Inside the popover the list always has its search box: cmdk announces the
+  // active option through that input, a bare focused div announces nothing.
+  it("a single select with search off still shows the search box, focused by Tab, narrowed by typing, picked by arrows and Enter", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value=""
+        onChange={onChange}
+        searchable={false}
+      />,
+    );
+    await userEvent.tab();
+    expect(screen.getByPlaceholderText("Search…")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith("AS");
+  });
+
+  it("a multi-select with search off still shows the search box, narrowed by typing, toggled by arrows and Enter", async () => {
+    const onChange = vi.fn();
+    inline(
+      <ParamMultiSelector
+        parameterName="region"
+        options={opts}
+        values={[]}
+        onChange={onChange}
+        searchable={false}
+      />,
+    );
+    await userEvent.tab();
+    expect(screen.getByPlaceholderText("Search…")).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith(["AS"]);
+  });
+
+  it("typing in the search box of a search-off select narrows its options", async () => {
+    inline(
+      <ParamSelector
+        parameterName="region"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByPlaceholderText("Search…"), "Asi");
+    expect(screen.queryByRole("option", { name: "Europe" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Asia" })).toBeInTheDocument();
   });
 });

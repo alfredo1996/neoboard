@@ -5,6 +5,11 @@
  * on the onDoubleClick handler.
  */
 import React from "react";
+
+// The popover editor pulls every chart plugin; these tests do not open it.
+vi.mock("@/components/filter-selector-editor", () => ({
+  filterSelectorEditor: () => undefined,
+}));
 import { useCloseAutoFocus } from "@/__tests__/helpers/dialog-mocks";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {

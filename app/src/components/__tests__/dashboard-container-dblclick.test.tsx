@@ -7,6 +7,11 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+// The popover editor pulls every chart plugin; these tests do not open it.
+vi.mock("@/components/filter-selector-editor", () => ({
+  filterSelectorEditor: () => undefined,
+}));
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

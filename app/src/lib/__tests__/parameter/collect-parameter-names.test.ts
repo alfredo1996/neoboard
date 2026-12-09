@@ -658,6 +658,8 @@ describe("buildParameterSourceMap", () => {
           // So a gated widget can tell whether the selector feeding it sits
           // on a connection a sibling has found dead (#1678).
           connectionId: "c1",
+          // A selector carries what a filter's popover needs to render it (#2626).
+          selector: { chartOptions: { parameterName: "region" } },
         },
       ],
     });
@@ -793,7 +795,9 @@ describe("buildParameterSourceMap", () => {
       pageTitle: "Page A",
       connectionId: "c1",
       label: "Selector A",
+      selector: { chartOptions: { parameterName: "region" } },
     });
+    // A click action is not a selector: no `selector` on its source.
     expect(map.region[1]).toEqual({
       widgetId: "w2",
       widgetTitle: "Bar Widget",

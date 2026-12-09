@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  act,
+  waitFor,
+} from "@testing-library/react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { FilterStrip } from "../filter-strip";
 
@@ -98,6 +104,86 @@ describe("FilterStrip", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Decade: 1990s" }));
     expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("opens the editor under the chip, without jumping, and the × still clears", () => {
+    const onSelect = vi.fn();
+    const props = {
+      onRemove: vi.fn(),
+      onClearAll: vi.fn(),
+    };
+    render(
+      <FilterStrip
+        filters={[
+          {
+            ...filters[0],
+            onSelect,
+            editor: ({ close }) => (
+              <button type="button" onClick={close}>
+                the editor
+              </button>
+            ),
+          },
+        ]}
+        {...props}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Decade: 1990s" }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Decade" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "the editor" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Decade filter" }),
+    );
+    expect(props.onRemove).toHaveBeenCalledWith("decade");
+  });
+
+  it("hands focus back to the chip without scrolling to it", async () => {
+    render(
+      <FilterStrip
+        filters={[{ ...filters[0], editor: () => <p>the editor</p> }]}
+        onRemove={() => {}}
+        onClearAll={() => {}}
+      />,
+    );
+    const chip = screen.getByRole("button", { name: "Decade: 1990s" });
+    fireEvent.click(chip);
+    const focus = vi.spyOn(chip, "focus");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() =>
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true }),
+    );
+  });
+
+  it("puts focus in the editor's search box on open, so typing goes into it", async () => {
+    render(
+      <FilterStrip
+        filters={[
+          {
+            ...filters[0],
+            editor: () => (
+              <div>
+                <button type="button">Go to selector</button>
+                <input aria-label="Search" />
+              </div>
+            ),
+          },
+        ]}
+        onRemove={() => {}}
+        onClearAll={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Decade: 1990s" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus(),
+    );
+  });
+
+  it("opens nothing on a chip without an editor", () => {
+    renderStrip();
+    fireEvent.click(screen.getByText("Decade:"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("shows no arrows when everything fits", () => {

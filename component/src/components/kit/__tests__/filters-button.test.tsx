@@ -1,3 +1,4 @@
+import * as React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FiltersButton, type FiltersButtonItem } from "../filters-button";
@@ -243,6 +244,96 @@ describe("FiltersButton", () => {
     expect(jump.querySelector("[data-filter-value]")).not.toHaveAttribute(
       "title",
     );
+  });
+
+  it("opens a row's editor beside it, keeps the menu open and does not jump", () => {
+    const onSelect = vi.fn();
+    open([
+      item(1, "a", {
+        onSelect,
+        editor: () => <p>the editor</p>,
+      }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByText("the editor")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+  });
+
+  it("an editor that sets its filter stays open while the row changes group, and focus returns to the row on close", () => {
+    function Harness() {
+      const [v, setV] = React.useState<string | undefined>(undefined);
+      return (
+        <FiltersButton
+          items={[
+            item(1, v, {
+              editor: () => (
+                <button type="button" onClick={() => setV("EU")}>
+                  tick
+                </button>
+              ),
+            }),
+            item(2, "x"),
+          ]}
+          onClear={() => {}}
+          onClearAll={() => {}}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "tick" }));
+    // The row now reads "EU" (it was "Any"): its editor is still there.
+    expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Filter 1" }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Filter 1" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("dialog", { name: "Filter 1" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Change Filter 1" }),
+    ).toHaveFocus();
+  });
+
+  it("the row being edited stays listed when its new value no longer matches the search", () => {
+    function Harness() {
+      const [v, setV] = React.useState("EU");
+      return (
+        <FiltersButton
+          items={[
+            ...many(8).map((it, i) => ({ ...it, id: `q${i}`, value: "EU" })),
+            item(9, v, {
+              editor: () => (
+                <button type="button" onClick={() => setV("US")}>
+                  tick
+                </button>
+              ),
+            }),
+          ]}
+          onClear={() => {}}
+          onClearAll={() => {}}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a filter" }), {
+      target: { value: "EU" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change Filter 9" }));
+    fireEvent.click(screen.getByRole("button", { name: "tick" }));
+    expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  });
+
+  it("a row that opens an editor shows no jump arrow", () => {
+    open([item(1, "a", { editor: () => <p>the editor</p> })]);
+    expect(
+      screen.getByRole("listitem").querySelector("[data-filter-arrow]"),
+    ).toBeNull();
   });
 
   it("offers no jump, arrow or Go to name on a row that cannot jump", () => {
