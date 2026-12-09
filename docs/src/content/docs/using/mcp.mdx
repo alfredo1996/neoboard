@@ -1,0 +1,71 @@
+---
+title: Connect an AI assistant (MCP)
+description: Let Claude Code or any MCP client list your dashboards and connections and run read-only queries through NeoBoard.
+sidebar:
+  order: 10
+---
+
+NeoBoard runs a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/mcp`. An assistant such as Claude Code, or any agent that speaks MCP, connects with an [API key](/security/api-keys) and gets the access of the user who owns that key: the same dashboards, the same connections, read-only.
+
+## 1. Create an API key
+
+Create a key under **Settings > API keys**. Only a user who can write can create one. Give each assistant its own key and an expiry date, so you can revoke one without touching the others. Revoking a key is done by the user who owns it, under the same page. An admin cannot revoke another user's key; to stop an assistant at once, an admin disables its user, and the key stops working with the sign-in.
+
+The assistant acts as you. A key carries its user's whole role, and the server has no per-key scope yet. If you are an admin, it can read every connection in the workspace.
+
+## 2. Point your client at NeoBoard
+
+| Setting | Value |
+|---------|-------|
+| URL | `https://your-neoboard.example.com/api/mcp` |
+| Transport | Streamable HTTP |
+| Header | `Authorization: Bearer nb_your_key_here` |
+
+The route accepts a key only. A signed-in browser session does not open it, and a request without the header gets `401`.
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http neoboard https://your-neoboard.example.com/api/mcp \
+  --header "Authorization: Bearer nb_your_key_here"
+```
+
+Other clients need support for remote (Streamable HTTP) servers and a way to send a custom `Authorization` header. There is no OAuth sign-in yet, so connectors that only sign in through OAuth cannot use it.
+
+**Check it with curl:**
+
+```bash
+curl -s https://your-neoboard.example.com/api/mcp \
+  -H "Authorization: Bearer nb_your_key_here" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ping","arguments":{}}}'
+```
+
+A working key answers `{"ok":true,"version":"..."}` in the tool result.
+
+## Tools
+
+| Tool | Arguments | Returns |
+|------|-----------|---------|
+| `ping` | none | `ok` and the app version |
+| `list_dashboards` | `limit` (50, at most 100), `page` | Id, name, description, tags, last update, page and widget counts, and `total` |
+| `list_connections` | none | Id, name, type and query language of each connection you can use. No address, no credentials. |
+| `get_schema` | `connectionId` | The connection's model: entities, properties, joins and the concepts that span connections |
+| `run_query` | `connectionId`, `query`, `params`, `database`, `limit` (100) | `rows`, `rowCount` and `truncated` |
+
+Write the query in the connection's own language, the one `list_connections` reports. For query parameters, write `$param_<name>` in the query and pass `{"param_<name>": value}` in `params`.
+
+`limit` asks for fewer or more rows, up to the connection's own row cap; the cap wins. `truncated` is `true` when rows were cut off. `database` applies only to a connection that allows a database per card.
+
+There is no tool that creates or changes dashboards or data.
+
+## What it cannot do
+
+- **Write.** `run_query` runs in a read-only transaction or session, enforced by the database driver. A `CREATE`, `INSERT` or similar statement comes back as the database's own error and changes nothing. NeoBoard never rewrites or wraps your query.
+- **Reach a connection you cannot use.** A connection that is another workspace's, or that is private to someone else, answers "Connection not found".
+- **Skip the queue.** Queries go through the same per-connection queue as dashboard loads, with the same limits per user. When the queue is full the tool answers "The server is busy, try again".
+
+## Audit
+
+Every tool call that reaches a tool writes one audit entry, `mcp.tool.call`: the tool, the connection, the number of rows and whether it worked. The query text and its parameters are never recorded. A call the protocol layer refuses before any tool runs (an unknown tool name, arguments that do not match the tool's schema) writes no entry.

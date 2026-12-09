@@ -9,15 +9,8 @@ import {
 } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { WIDGET_NOT_FOUND_MESSAGE } from "@/lib/api/widget-not-found";
-import { decryptJson } from "@/lib/crypto/crypto";
-import {
-  executeQuery,
-  toConnectorAccessMode,
-} from "@/lib/query/query-executor";
-import type { ConnectionCredentials } from "@/lib/query/query-executor";
+import { runReadQuery } from "@/lib/query/run-read-query";
 import { computeResultId } from "@/lib/query/query-hash";
-import { runPipeline } from "@/lib/query/pipeline";
-import type { QueryContext } from "@/lib/query/pipeline-types";
 import {
   validateBody,
   forbidden,
@@ -189,50 +182,19 @@ async function handleReadQuery(request: Request): Promise<Response> {
     }
     connectorType = connection.type;
 
-    const credentials = decryptJson<ConnectionCredentials>(
-      connection.configEncrypted,
-    );
-
-    // Apply per-card database override if the connection allows it. A
-    // view-level request gets here only with the database its widget saves.
-    const effectiveCredentials =
-      databaseOverride && connection.allowPerCardDb
-        ? { ...credentials, database: databaseOverride }
-        : credentials;
-
-    const metadata: Record<string, unknown> = { priority };
-    if (requestId) metadata.requestId = requestId;
-
-    const ctx: QueryContext = {
-      query,
-      params: params ?? {},
-      connectionId,
-      connectionType: connection.type,
+    const result = await runReadQuery({
+      connection,
       userId,
       tenantId: sessionTenantId,
-      accessMode: "read",
-      metadata,
-      // The browser left: queued work is withdrawn, running work cancelled
-      // on the database (#2444). Reads only — this route never writes.
+      query,
+      params,
+      database: databaseOverride,
+      rowLimit: requestedRowLimit,
+      priority,
+      requestId,
       signal: request.signal,
-    };
-
-    const queryStart = performance.now();
-    const result = await runPipeline(ctx, async (pipelineCtx) => {
-      // Pass the route's intent through to the connector instead of relying on
-      // the connection-config default (#1044). This route is read-only.
-      return executeQuery(
-        pipelineCtx.connectionType,
-        effectiveCredentials,
-        { query: pipelineCtx.query, params: pipelineCtx.params },
-        {
-          accessMode: toConnectorAccessMode(pipelineCtx.accessMode),
-          rowLimit: requestedRowLimit,
-          signal: pipelineCtx.signal,
-        },
-      );
     });
-    const serverDurationMs = Math.round(performance.now() - queryStart);
+    const { serverDurationMs, schedulerWaitMs } = result;
 
     // Truncation is enforced at the driver level (see
     // lib/query/query-executor.ts — it spreads `rowLimit` onto the connector
@@ -241,7 +203,7 @@ async function handleReadQuery(request: Request): Promise<Response> {
     // its setStatus handler and returns { truncated, rowLimit } alongside
     // the data, so the route just forwards those fields to the client for
     // the widget banner.
-    const { data, truncated, rowLimit } = result;
+    const { data, truncated, rowLimit, database } = result;
 
     // Deterministic query hash: same connection + database + trimmed query
     // + params + effective row limit → same resultId. Clients use it to keep
@@ -249,7 +211,6 @@ async function handleReadQuery(request: Request): Promise<Response> {
     // not a cache key (see computeResultId). The row limit is in it because the
     // editor preview runs the card's exact query text at 25 rows (#1896), the
     // database because a card can switch databases on one connection (#1964).
-    const database = effectiveCredentials.database;
     const resultId = computeResultId(
       connectionId,
       query,
@@ -264,7 +225,7 @@ async function handleReadQuery(request: Request): Promise<Response> {
       // to expand a node, on a connection the caller may not list (#2061).
       connectorType: connection.type,
       serverDurationMs,
-      schedulerWaitMs: ctx.metadata.schedulerWaitMs,
+      schedulerWaitMs,
       rowLimit,
       ...(truncated ? { truncated: true } : {}),
     });

@@ -160,6 +160,7 @@ const SPEC = {
       description: "Reusable widget template library",
     },
     { name: "API Keys", description: "Programmatic API key management" },
+    { name: "MCP", description: "Model Context Protocol server for agents" },
   ],
   paths: {
     // ── Connections ────────────────────────────────────────────────────
@@ -1355,6 +1356,27 @@ const SPEC = {
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
+          500: R.serverError,
+        },
+      },
+    },
+
+    // ── MCP ───────────────────────────────────────────────────────────
+    "/api/mcp": {
+      post: {
+        tags: ["MCP"],
+        summary: "MCP server (JSON-RPC)",
+        // Key only: the global default also offers CookieAuth, which this refuses.
+        security: [{ BearerAuth: [] }],
+        description:
+          "Model Context Protocol, stateless Streamable HTTP with JSON answers. Five read-only tools: `ping`, `list_dashboards`, " +
+          "`list_connections`, `get_schema`, `run_query`. Key only: send `Authorization: Bearer nb_…`; a session cookie answers 401. " +
+          "`GET` and `DELETE` answer 405.",
+        responses: {
+          // A JSON-RPC answer, not the {data, error, meta} envelope: no schema.
+          200: { description: "A JSON-RPC answer" },
+          401: R.unauthorized,
+          405: { description: "Only `POST` is served" },
           500: R.serverError,
         },
       },
