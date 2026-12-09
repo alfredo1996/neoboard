@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { ArrowUpRight } from "lucide-react";
 import { cn, tabRowClass, tabTriggerClass } from "@neoboard/components";
 import { useFeature, type FeatureId } from "@/hooks/use-features";
+import { useCanManageTools } from "@/hooks/use-tools";
 
 interface Tab {
   href: string;
@@ -16,11 +17,14 @@ interface Tab {
   external?: boolean;
   /** Only admins see the tab (#2416). The API enforces it as well. */
   adminOnly?: boolean;
+  /** Admins, and users an admin allowed to manage tools (#2419). */
+  toolManagers?: boolean;
 }
 
 const tabs: Tab[] = [
   { href: "/settings/profile", label: "Profile" },
   { href: "/settings/api-keys", label: "API keys" },
+  { href: "/settings/tools", label: "Tools", toolManagers: true },
   // Swagger UI lives at an API route, not a settings page — link out so the
   // OpenAPI docs are discoverable from the app (#1056).
   { href: "/api/docs", label: "API docs", external: true },
@@ -47,8 +51,11 @@ export function SettingsTabs() {
   const isAdmin =
     (session?.user as { role?: string } | undefined)?.role === "admin";
 
+  const canManageTools = useCanManageTools();
+
   const visibleTabs = tabs.filter((t) => {
     if (t.adminOnly && !isAdmin) return false;
+    if (t.toolManagers && !isAdmin && !canManageTools) return false;
     if (!t.requiresFeature) return true;
     if (t.requiresFeature === "sso") return ssoEnabled === true;
     // Unknown feature gate: hide by default (safer than leak).

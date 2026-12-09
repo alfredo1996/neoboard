@@ -146,7 +146,7 @@ The application tables carry a `tenant_id` column. The Auth.js adapter tables (`
 
 ## Data Model
 
-The application keeps its own state in PostgreSQL through Drizzle: 17 tables declared in `app/src/lib/db/schema.ts`, grouped here by purpose.
+The application keeps its own state in PostgreSQL through Drizzle: 18 tables declared in `app/src/lib/db/schema.ts`, grouped here by purpose.
 
 | Purpose | Tables |
 |---------|--------|
@@ -154,9 +154,9 @@ The application keeps its own state in PostgreSQL through Drizzle: 17 tables dec
 | Data sources | `connection` |
 | Dashboards | `dashboard`, `dashboard_share`, `widget_template` |
 | Ontology | `ontology_term`, `ontology_concept`, `ontology_concept_side` |
-| Operations | `audit_log`, `settings`, `model_provider` |
+| Operations | `audit_log`, `settings`, `model_provider`, `mcp_tool` |
 
-Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0013_model_provider`. Write them so running one twice does nothing, because nothing checks that for you. Boot migrations are opt-in: the server runs them only when `MIGRATE_ON_START` is `1` or `true`, which the production image sets; from source, run `npm run db:migrate`. `MIGRATE_ON_START=0` boots without migrating. Backups and restores are in [Backup and restore](/deploy/backup-restore).
+Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0014_mcp_tools`. Write them so running one twice does nothing, because nothing checks that for you. Boot migrations are opt-in: the server runs them only when `MIGRATE_ON_START` is `1` or `true`, which the production image sets; from source, run `npm run db:migrate`. `MIGRATE_ON_START=0` boots without migrating. Backups and restores are in [Backup and restore](/deploy/backup-restore).
 
 ## Ontology and Grounding
 

@@ -23,6 +23,7 @@ let mockError: Error | null = null;
 const mockSetDisabled = vi.fn();
 const mockUpdateRole = vi.fn();
 const mockUpdateCanWrite = vi.fn();
+const mockUpdateCanManageTools = vi.fn();
 const mockToast = vi.fn();
 const mockResetPassword = vi.fn();
 const mockDeleteUser = vi.fn();
@@ -46,6 +47,7 @@ function user(overrides: Partial<UserListItem>): UserListItem {
     email: `${overrides.id ?? "u2"}@example.com`,
     role: "creator",
     canWrite: true,
+    canManageTools: false,
     disabledAt: null,
     createdAt: "2026-09-01T00:00:00.000Z",
     ...overrides,
@@ -78,6 +80,7 @@ vi.mock("@/hooks/use-users", () => {
     }),
     useUpdateUserRole: () => result(mockUpdateRole),
     useUpdateUserCanWrite: () => result(mockUpdateCanWrite),
+    useUpdateUserCanManageTools: () => result(mockUpdateCanManageTools),
     useResetPassword: () => result(mockResetPassword),
     useSetUserDisabled: () => result(mockSetDisabled),
   };
@@ -272,6 +275,7 @@ beforeEach(() => {
   mockSetDisabled.mockReset();
   mockUpdateRole.mockReset();
   mockUpdateCanWrite.mockReset();
+  mockUpdateCanManageTools.mockReset();
   mockToast.mockReset();
   mockDeleteUser.mockReset();
   mockDeleteUser.mockResolvedValue({});
@@ -472,6 +476,13 @@ describe("UsersPage — role and write changes, from the row menu (#2098, #2254)
       fail: "Failed to update write permission",
       sent: { id: "u2", canWrite: false },
     },
+    {
+      change: "Allow managing tools",
+      mutateAsync: mockUpdateCanManageTools,
+      ok: "Tool permission updated",
+      fail: "Failed to update tool permission",
+      sent: { id: "u2", canManageTools: true },
+    },
   ])(
     "$change: sends the change, and back-to-back changes each get a toast naming the user, a failure too",
     async ({ change, mutateAsync, ok, fail, sent }) => {
@@ -501,6 +512,33 @@ describe("UsersPage — role and write changes, from the row menu (#2098, #2254)
       }
     },
   );
+
+  it("offers to remove tool management from a tool manager, and tags the row (#2419)", () => {
+    mockUsers = [user({ id: "u2", canManageTools: true })];
+    render(<UsersPage />);
+
+    expect(row("u2").getByText("Manages tools")).toBeInTheDocument();
+    fireEvent.click(
+      row("u2").getByRole("menuitem", { name: "Remove tool management" }),
+    );
+    expect(mockUpdateCanManageTools).toHaveBeenCalledWith({
+      id: "u2",
+      canManageTools: false,
+    });
+  });
+
+  it("offers tool management to no reader and to no admin (#2419, AC1)", () => {
+    mockUsers = [
+      user({ id: ME, name: "Alice", role: "admin" }),
+      user({ id: "a2", name: "Ann", role: "admin" }),
+      user({ id: "r1", name: "Rae", role: "reader" }),
+    ];
+    render(<UsersPage />);
+
+    for (const id of [ME, "a2", "r1"]) {
+      expect(row(id).queryByRole("menuitem", { name: /tool/i })).toBeNull();
+    }
+  });
 
   it("grants write access to a creator who has none", () => {
     mockUsers = [user({ id: "u2", canWrite: false })];

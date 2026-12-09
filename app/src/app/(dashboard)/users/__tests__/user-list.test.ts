@@ -22,6 +22,7 @@ function user(over: Partial<UserListItem> & { id: string }): UserListItem {
     email: `${over.id}@example.com`,
     role: "creator",
     canWrite: true,
+    canManageTools: false,
     disabledAt: null,
     createdAt: "2026-10-01T00:00:00Z",
     ...over,
@@ -116,6 +117,7 @@ describe("userMenuActions", () => {
     expect(userMenuActions(user({ id: "c" }), false)).toEqual({
       roles: ["admin", "reader"],
       write: "revoke",
+      tools: "grant",
     });
     expect(
       userMenuActions(user({ id: "c", canWrite: false }), false).write,
@@ -123,12 +125,25 @@ describe("userMenuActions", () => {
     expect(userMenuActions(user({ id: "r", role: "reader" }), false)).toEqual({
       roles: ["admin", "creator"],
       write: null,
+      tools: null,
     });
     expect(userMenuActions(ALICE, false).write).toBeNull();
   });
 
+  it("offers managing tools to a creator only: grant when off, remove when on (#2419, AC1)", () => {
+    const tools = (u: UserListItem) => userMenuActions(u, false).tools;
+    expect(tools(user({ id: "c" }))).toBe("grant");
+    expect(tools(user({ id: "c", canManageTools: true }))).toBe("revoke");
+    expect(tools(user({ id: "r", role: "reader" }))).toBeNull();
+    expect(tools(ALICE)).toBeNull();
+  });
+
   it("offers nothing on the admin's own row", () => {
-    expect(userMenuActions(ALICE, true)).toEqual({ roles: [], write: null });
+    expect(userMenuActions(ALICE, true)).toEqual({
+      roles: [],
+      write: null,
+      tools: null,
+    });
   });
 });
 

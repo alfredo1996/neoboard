@@ -25,11 +25,11 @@ export function useWidgetTemplates(
     params.set("connectorType", filters.connectorType);
   const qs = params.toString();
 
-  return useQuery<WidgetTemplate[]>({
+  return useQuery<(WidgetTemplate & { toolNames?: string[] })[]>({
     queryKey: ["widget-templates", filters],
     queryFn: () => {
       const url = qs ? `/api/widget-templates?${qs}` : "/api/widget-templates";
-      return fetchJson<WidgetTemplate[]>(url);
+      return fetchJson<(WidgetTemplate & { toolNames?: string[] })[]>(url);
     },
     enabled: options?.enabled ?? true,
   });

@@ -18,6 +18,7 @@ import {
   useDeleteUser,
   useUpdateUserRole,
   useUpdateUserCanWrite,
+  useUpdateUserCanManageTools,
   useResetPassword,
   useSetUserDisabled,
 } from "@/hooks/use-users";
@@ -99,6 +100,7 @@ export default function UsersPage() {
   // render: that rebuilt the columns, remounting every cell (#2098).
   const { mutateAsync: updateRole } = useUpdateUserRole();
   const { mutateAsync: updateCanWrite } = useUpdateUserCanWrite();
+  const { mutateAsync: updateCanManageTools } = useUpdateUserCanManageTools();
   const { mutateAsync: resetPassword } = useResetPassword();
   const { mutateAsync: setUserDisabled } = useSetUserDisabled();
 
@@ -173,6 +175,26 @@ export default function UsersPage() {
       }
     },
     [updateCanWrite, toast],
+  );
+
+  const handleCanManageToolsToggle = useCallback(
+    async (id: string, checked: boolean, displayName: string) => {
+      try {
+        await updateCanManageTools({ id, canManageTools: checked });
+        toast({
+          title: "Tool permission updated",
+          description: `${displayName} can ${checked ? "now" : "no longer"} publish saved queries as tools for assistants.`,
+        });
+      } catch (err) {
+        toast({
+          title: "Failed to update tool permission",
+          description:
+            err instanceof Error ? err.message : "Something went wrong.",
+          variant: "destructive",
+        });
+      }
+    },
+    [updateCanManageTools, toast],
   );
 
   const handleForcePasswordChange = useCallback(
@@ -265,6 +287,23 @@ export default function UsersPage() {
 
   const forbidden = error instanceof Error && error.message === "Forbidden";
 
+  /** The line under the name: the email, and a tag for a tool manager (#2419). */
+  function describeUser(u: UserListItem) {
+    const email = u.name && u.email ? u.email : undefined;
+    if (u.role !== "creator" || !u.canManageTools) return email;
+    return (
+      <>
+        {email && (
+          <>
+            <span>{email}</span>
+            {" · "}
+          </>
+        )}
+        <Tag>Manages tools</Tag>
+      </>
+    );
+  }
+
   function renderRow(u: UserListItem) {
     const isSelf = u.id === currentUserId;
     const displayName = displayNameOf(u);
@@ -273,7 +312,7 @@ export default function UsersPage() {
       <ListRow
         key={u.id}
         title={u.name ?? u.email ?? "—"}
-        description={u.name && u.email ? u.email : undefined}
+        description={describeUser(u)}
         meta={[
           <Tag key="role">{roleLabel(u.role)}</Tag>,
           writeLabel(u),
@@ -323,9 +362,24 @@ export default function UsersPage() {
                       : "Remove write access"}
                   </DropdownMenuItem>
                 )}
-                {(menuActions.roles.length > 0 || menuActions.write) && (
-                  <DropdownMenuSeparator />
+                {menuActions.tools && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void handleCanManageToolsToggle(
+                        u.id,
+                        menuActions.tools === "grant",
+                        displayName,
+                      )
+                    }
+                  >
+                    {menuActions.tools === "grant"
+                      ? "Allow managing tools"
+                      : "Remove tool management"}
+                  </DropdownMenuItem>
                 )}
+                {(menuActions.roles.length > 0 ||
+                  menuActions.write ||
+                  menuActions.tools) && <DropdownMenuSeparator />}
                 <DropdownMenuItem
                   disabled={isSelf}
                   onClick={() => handleForcePasswordChange(u)}

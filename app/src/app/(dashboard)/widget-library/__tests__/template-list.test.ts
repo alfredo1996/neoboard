@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  canChangeTemplate,
   matchesTemplateSearch,
   templateConnectionLabel,
   templateFilters,
@@ -9,6 +10,48 @@ import {
 // Fixture connectors: the helper must work for a connector the app never heard of.
 const CONNECTORS = [{ type: "acme-sheets", label: "Acme Sheets" }];
 const CONNECTIONS = [{ id: "c1", name: "Movies graph" }];
+
+describe("canChangeTemplate (#2419, AC12)", () => {
+  const mine = { createdBy: "me", toolNames: [] as string[] };
+  const used = { createdBy: "me", toolNames: ["saved_x"] };
+  const base = {
+    canWrite: true,
+    role: "creator",
+    userId: "me",
+    manager: false,
+  };
+  it.each([
+    ["an owner changes their own template", mine, base, true],
+    ["a stranger does not", { ...mine, createdBy: "o" }, base, false],
+    [
+      "an admin changes any",
+      { ...mine, createdBy: "o" },
+      { ...base, role: "admin", manager: true },
+      true,
+    ],
+    ["no write, no change", mine, { ...base, canWrite: false }, false],
+    [
+      "the owner of a template a tool uses, not a manager: no",
+      used,
+      base,
+      false,
+    ],
+    [
+      "a tool manager changes a template a tool uses, owner or not",
+      { ...used, createdBy: "o" },
+      { ...base, manager: true },
+      true,
+    ],
+    [
+      "a tool manager without write: no",
+      used,
+      { ...base, manager: true, canWrite: false },
+      false,
+    ],
+  ])("%s", (_n, template, who, expected) => {
+    expect(canChangeTemplate(template, who)).toBe(expected);
+  });
+});
 
 describe("templateListMeta", () => {
   it.each([

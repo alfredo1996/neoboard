@@ -73,14 +73,23 @@ export function writeLabel(u: UserListItem): string {
 export function userMenuActions(
   u: UserListItem,
   isSelf: boolean,
-): { roles: UserRole[]; write: "grant" | "revoke" | null } {
-  if (isSelf) return { roles: [], write: null };
+): {
+  roles: UserRole[];
+  write: "grant" | "revoke" | null;
+  tools: "grant" | "revoke" | null;
+} {
+  if (isSelf) return { roles: [], write: null, tools: null };
   const roles = (Object.keys(ROLE_LABELS) as UserRole[]).filter(
     (r) => r !== u.role,
   );
   let write: "grant" | "revoke" | null = null;
-  if (u.role === "creator") write = u.canWrite ? "revoke" : "grant";
-  return { roles, write };
+  let tools: "grant" | "revoke" | null = null;
+  if (u.role === "creator") {
+    write = u.canWrite ? "revoke" : "grant";
+    // Admins always manage tools and a reader cannot (#2419).
+    tools = u.canManageTools ? "revoke" : "grant";
+  }
+  return { roles, write, tools };
 }
 
 /** "Oct 2", with the year when it is not this one; "—" for none. */

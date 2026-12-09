@@ -2,6 +2,20 @@ import { connectorLabel } from "@/lib/connector/connector-label";
 
 type Labelled = readonly { type: string; label: string }[];
 
+/**
+ * Whether the menu offers Edit and Delete. A template a tool uses is a tool
+ * manager's, whoever made it; any other keeps the owner-or-admin rule. The
+ * server enforces the same (#2419).
+ */
+export function canChangeTemplate(
+  template: { createdBy: string; toolNames?: readonly string[] },
+  who: { canWrite: boolean; role: string; userId: string; manager: boolean },
+): boolean {
+  if (!who.canWrite) return false;
+  if ((template.toolNames?.length ?? 0) > 0) return who.manager;
+  return who.role === "admin" || template.createdBy === who.userId;
+}
+
 /** "Reusable widgets … · N templates" (the mock's page meta, #2254). */
 export function templateListMeta(count: number): string {
   return `Reusable widgets you can drop into any dashboard · ${count} ${count === 1 ? "template" : "templates"}`;

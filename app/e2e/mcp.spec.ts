@@ -53,7 +53,12 @@ test.describe("MCP route /api/mcp (#1694)", () => {
         }),
       );
       const { tools } = await mcp.listTools();
-      expect(tools.map((t) => t.name).sort()).toEqual([
+      // The five built-in tools; a tool another spec saves meanwhile (#2419)
+      // is not this test's to count.
+      const builtIn = tools
+        .map((t) => t.name)
+        .filter((n) => !n.startsWith("saved_"));
+      expect(builtIn.sort()).toEqual([
         "get_schema",
         "list_connections",
         "list_dashboards",

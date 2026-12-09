@@ -1413,12 +1413,13 @@ describe("#1981 payloads: users", () => {
     "email",
     "role",
     "canWrite",
+    "canManageTools",
     "disabledAt",
     "lastLoginAt",
     "createdAt",
   ];
 
-  it("GET, GET {id} and PATCH answer a User with all eight keys; name, disabledAt and lastLoginAt nullable", () => {
+  it("GET, GET {id} and PATCH answer a User with all nine keys; name, disabledAt and lastLoginAt nullable", () => {
     const listed = data(list.get, "200");
     expect(listed.type).toBe("array");
     for (const user of [
@@ -1485,9 +1486,10 @@ describe("#1981 payloads: users", () => {
     expect(req.properties!.forcePasswordChange.default).toBe(false);
   });
 
-  it("PATCH takes role, canWrite and disabled, and no name", () => {
+  it("PATCH takes role, canWrite, canManageTools and disabled, and no name", () => {
     const req = body(one.patch);
     expect(Object.keys(req.properties!).sort()).toEqual([
+      "canManageTools",
       "canWrite",
       "disabled",
       "role",
@@ -1578,9 +1580,17 @@ describe("#2011: the /me operations and reset-password", () => {
     deref(op.requestBody!.content["application/json"].schema);
   const statuses = (op: Op) => Object.keys(op.responses).sort();
 
-  it("GET /me answers the six profile keys, name nullable", () => {
+  it("GET /me answers the seven profile keys, name nullable", () => {
     const profile = data(me.get);
-    const KEYS = ["id", "name", "email", "role", "canWrite", "createdAt"];
+    const KEYS = [
+      "id",
+      "name",
+      "email",
+      "role",
+      "canWrite",
+      "canManageTools",
+      "createdAt",
+    ];
     expect(profile.required).toEqual(KEYS);
     expect(Object.keys(profile.properties!).sort()).toEqual([...KEYS].sort());
     expect(profile.properties!.name.nullable).toBe(true);
