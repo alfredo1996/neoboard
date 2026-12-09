@@ -13,6 +13,7 @@ export type AuditAction =
   | "auth.api_key.used"
   | "query.execute"
   | "query.write"
+  | "mcp.tool.call"
   | "dashboard.create"
   | "dashboard.update"
   | "dashboard.delete"
