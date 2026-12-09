@@ -52,13 +52,16 @@ test.describe("Saved query tools (#2419)", () => {
       // ── AC1: an admin grants the option on the Users page ──────────────
       await page.goto("/users");
       await page
-        .getByRole("button", { name: `User actions for ${managerName}` })
+        .getByRole("button", {
+          name: `User actions for ${managerName}`,
+          exact: true,
+        })
         .click();
       await page
-        .getByRole("menuitem", { name: "Allow managing tools" })
+        .getByRole("menuitem", { name: "Allow managing tools", exact: true })
         .click();
       await expect(
-        rowOf(page, managerName).getByText("Manages tools"),
+        rowOf(page, managerName).getByText("Manages tools", { exact: true }),
       ).toBeVisible();
 
       // ── The manager: own connection and two saved queries, by API ──────
@@ -104,28 +107,40 @@ test.describe("Saved query tools (#2419)", () => {
 
       // ── AC2: the manager sees the tab; the plain creator does not ──────
       await manager.goto("/settings/profile");
-      const tabs = manager.getByRole("navigation", { name: "Settings" });
-      await expect(tabs.getByRole("link", { name: "Tools" })).toBeVisible();
+      const tabs = manager.getByRole("navigation", {
+        name: "Settings",
+        exact: true,
+      });
+      await expect(
+        tabs.getByRole("link", { name: "Tools", exact: true }),
+      ).toBeVisible();
       await plain.goto("/settings/profile");
       await expect(
         plain
-          .getByRole("navigation", { name: "Settings" })
-          .getByRole("link", { name: "API keys" }),
+          .getByRole("navigation", { name: "Settings", exact: true })
+          .getByRole("link", { name: "API keys", exact: true }),
       ).toBeVisible();
       await expect(
         plain
-          .getByRole("navigation", { name: "Settings" })
-          .getByRole("link", { name: "Tools" }),
+          .getByRole("navigation", { name: "Settings", exact: true })
+          .getByRole("link", { name: "Tools", exact: true }),
       ).toHaveCount(0);
       expect((await plain.request.get("/api/tools")).status()).toBe(403);
 
       // ── AC3, AC4: publish the read tool from the Tools tab ─────────────
       await manager.goto("/settings/tools");
-      await manager.getByRole("button", { name: "New tool" }).first().click();
+      await manager
+        .getByRole("button", { name: "New tool", exact: true })
+        .first()
+        .click();
       const dialog = manager.getByRole("dialog");
       const pick = async (label: string, option: string | RegExp) => {
-        await dialog.getByRole("combobox", { name: label }).click();
-        await manager.getByRole("option", { name: option }).click();
+        await dialog
+          .getByRole("combobox", { name: label, exact: true })
+          .click();
+        await manager
+          .getByRole("option", { name: option, exact: true })
+          .click();
       };
       await pick("Saved query", readName);
       await pick("Connection", new RegExp(`^Tools graph ${suffix}`));
@@ -133,32 +148,47 @@ test.describe("Saved query tools (#2419)", () => {
         .getByLabel("Description", { exact: true })
         .fill("Movies released in a given year.");
       // A bad name is refused beside its field, nothing is created.
-      await dialog.getByLabel("Tool name").fill("Bad-Name");
-      await dialog.getByRole("button", { name: "Create tool" }).click();
+      await dialog.getByLabel("Tool name", { exact: true }).fill("Bad-Name");
+      await dialog
+        .getByRole("button", { name: "Create tool", exact: true })
+        .click();
       await expect(dialog.getByRole("alert")).toContainText(
         "lower-case letters",
       );
-      await dialog.getByLabel("Tool name").fill(readSlug);
-      await dialog.getByRole("combobox", { name: "Type of year" }).click();
-      await manager.getByRole("option", { name: "Number" }).click();
-      await dialog.getByLabel("Description of year").fill("Release year");
-      await dialog.getByRole("button", { name: "Create tool" }).click();
+      await dialog.getByLabel("Tool name", { exact: true }).fill(readSlug);
+      await dialog
+        .getByRole("combobox", { name: "Type of year", exact: true })
+        .click();
+      await manager
+        .getByRole("option", { name: "Number", exact: true })
+        .click();
+      await dialog
+        .getByLabel("Description of year", { exact: true })
+        .fill("Release year");
+      await dialog
+        .getByRole("button", { name: "Create tool", exact: true })
+        .click();
       await expect(dialog).toBeHidden();
       await expect(
         manager.getByText(`saved_${readSlug}`, { exact: true }),
       ).toBeVisible();
 
       // The same name again is refused, in the mock's words.
-      await manager.getByRole("button", { name: "New tool" }).first().click();
+      await manager
+        .getByRole("button", { name: "New tool", exact: true })
+        .first()
+        .click();
       await pick("Saved query", readName);
       await pick("Connection", new RegExp(`^Tools graph ${suffix}`));
-      await dialog.getByLabel("Tool name").fill(readSlug);
+      await dialog.getByLabel("Tool name", { exact: true }).fill(readSlug);
       await dialog.getByLabel("Description", { exact: true }).fill("again");
-      await dialog.getByRole("button", { name: "Create tool" }).click();
+      await dialog
+        .getByRole("button", { name: "Create tool", exact: true })
+        .click();
       await expect(dialog.getByRole("alert")).toHaveText(
         `A tool named saved_${readSlug} already exists.`,
       );
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
       // The write tool, by API as the manager (same routes the dialog calls).
       const templates = (
@@ -245,22 +275,28 @@ test.describe("Saved query tools (#2419)", () => {
       await plain.goto("/widget-library");
       const libraryRow = rowOf(plain, writeName);
       await expect(
-        libraryRow.getByText(`Tool saved_${writeSlug}`),
+        libraryRow.getByText(`Tool saved_${writeSlug}`, { exact: true }),
       ).toBeVisible();
       await plain
-        .getByRole("button", { name: `Template actions for ${writeName}` })
+        .getByRole("button", {
+          name: `Template actions for ${writeName}`,
+          exact: true,
+        })
         .click();
       await expect(
-        plain.getByRole("menuitem", { name: "Duplicate" }),
+        plain.getByRole("menuitem", { name: "Duplicate", exact: true }),
       ).toBeVisible();
-      await expect(plain.getByRole("menuitem", { name: "Edit" })).toHaveCount(
-        0,
-      );
       await expect(
-        plain.getByRole("menuitem", { name: /^Delete/ }),
+        plain.getByRole("menuitem", { name: "Edit", exact: true }),
       ).toHaveCount(0);
       await expect(
-        plain.getByText(/Someone who manages tools can change or delete it\./),
+        plain.getByRole("menuitem", { name: /^Delete/, exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        plain.getByText(
+          `Used by the tool saved_${writeSlug}. Someone who manages tools can change or delete it.`,
+          { exact: true },
+        ),
       ).toBeVisible();
       // And the server agrees, not only the menu.
       const put = await plain.request.put(
@@ -268,16 +304,26 @@ test.describe("Saved query tools (#2419)", () => {
         { data: { name: "renamed" } },
       );
       expect(put.status()).toBe(403);
+      // A key never changes a template a tool uses, its manager's included.
+      const keyPut = await page.request.fetch(
+        `/api/widget-templates/${writeTemplateId}`,
+        {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${key}` },
+          data: { name: "renamed by key" },
+        },
+      );
+      expect(keyPut.status()).toBe(403);
 
       // ── AC11: switched off, gone from the next list ────────────────────
       await manager.goto("/settings/tools");
-      await manager
-        .getByRole("button", { name: `Tool actions for saved_${readSlug}` })
-        .click();
-      await manager.getByRole("menuitem", { name: "Switch off" }).click();
-      await expect(
-        rowOf(manager, `saved_${readSlug}`).getByText("Off"),
-      ).toBeVisible();
+      const toolSwitch = manager.getByRole("switch", {
+        name: `saved_${readSlug}`,
+        exact: true,
+      });
+      await expect(toolSwitch).toBeChecked();
+      await toolSwitch.click();
+      await expect(toolSwitch).not.toBeChecked();
       const afterOff = await mcp.listTools();
       expect(afterOff.tools.map((t) => t.name)).not.toContain(
         `saved_${readSlug}`,

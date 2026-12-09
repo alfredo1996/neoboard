@@ -21,6 +21,7 @@ import {
 import type { McpToolParam } from "@/lib/db/schema";
 import { useConnections } from "@/hooks/use-connections";
 import { useConnectors } from "@/hooks/use-connectors";
+import { DatabaseSelector } from "@/components/widget-editor/database-selector";
 import { useWidgetTemplates } from "@/hooks/use-widget-templates";
 import {
   ToolFieldError,
@@ -49,6 +50,30 @@ interface ToolDialogProps {
   tool?: ToolListItem;
   onClose: () => void;
   onCloseAutoFocus?: () => void;
+}
+
+/** What an edit changed: the audit row and the template check follow what is sent. */
+function changedFields(
+  tool: ToolListItem,
+  next: {
+    connectionId: string;
+    database: string | null;
+    description: string;
+    params: Record<string, McpToolParam>;
+  },
+) {
+  const out: Partial<typeof next> = {};
+  if (next.connectionId !== tool.connectionId) {
+    out.connectionId = next.connectionId;
+  }
+  if (next.database !== tool.database) out.database = next.database;
+  if (next.description !== tool.description) {
+    out.description = next.description;
+  }
+  if (JSON.stringify(next.params) !== JSON.stringify(tool.params)) {
+    out.params = next.params;
+  }
+  return out;
 }
 
 export function ToolDialog({
@@ -91,8 +116,17 @@ export function ToolDialog({
   const usable = connections.filter(
     (c) => !template?.connectorType || c.type === template.connectorType,
   );
+  const picked = connections.find((c) => c.id === connectionId);
   const labelOf = (type: string) =>
     connectors.find((c) => c.type === type)?.label ?? type;
+
+  const pickConnection = (id: string) => {
+    setConnectionId(id);
+    // A database only means something where the connection allows one per query.
+    if (!connections.find((c) => c.id === id)?.allowPerCardDb) {
+      setDatabase(DEFAULT_DB);
+    }
+  };
 
   const pickTemplate = (id: string) => {
     setTemplateId(id);
@@ -125,13 +159,17 @@ export function ToolDialog({
     setFailure(null);
     const shared = {
       connectionId,
-      database: database.trim() || null,
+      database: picked?.allowPerCardDb ? database.trim() || null : null,
       description: description.trim(),
       params,
     };
     try {
-      if (tool) await update.mutateAsync({ id: tool.id, ...shared });
-      else await create.mutateAsync({ templateId, slug, ...shared });
+      if (tool) {
+        await update.mutateAsync({
+          id: tool.id,
+          ...changedFields(tool, shared),
+        });
+      } else await create.mutateAsync({ templateId, slug, ...shared });
       onClose();
     } catch (error) {
       if (error instanceof ToolFieldError) {
@@ -145,7 +183,7 @@ export function ToolDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !pending && onClose()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{editing ? "Edit tool" : "New tool"}</DialogTitle>
@@ -182,7 +220,7 @@ export function ToolDialog({
           </Field>
 
           <Field label="Connection" error={errors.connectionId}>
-            <Select value={connectionId} onValueChange={setConnectionId}>
+            <Select value={connectionId} onValueChange={pickConnection}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a connection" />
               </SelectTrigger>
@@ -196,13 +234,13 @@ export function ToolDialog({
             </Select>
           </Field>
 
-          <Field label="Database" optional error={errors.database}>
-            <Input
-              value={database}
-              placeholder="Connection default"
-              onChange={(e) => setDatabase(e.target.value)}
+          {picked?.allowPerCardDb && (
+            <DatabaseSelector
+              connectionId={picked.id}
+              database={database}
+              onDatabaseChange={setDatabase}
             />
-          </Field>
+          )}
 
           <Field
             label="Tool name"
@@ -283,7 +321,12 @@ export function ToolDialog({
 
           {failure && <p className="text-sm text-destructive">{failure}</p>}
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={onClose}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={pending}
+              onClick={onClose}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={!ready || pending}>

@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/api-utils";
 import { apiSuccess } from "@/lib/api/api-response";
 import { auditRequest } from "@/lib/audit/audit";
+import { auditTools, toolsOfCreator } from "@/lib/mcp/template-lock";
 
 const updateUserSchema = z
   .object({
@@ -75,7 +76,7 @@ function auditUserPatch(
     canManageTools?: boolean;
     disabled?: boolean;
   },
-  updated: { role: string; canWrite: boolean },
+  updated: { role: string; canWrite: boolean; canManageTools: boolean },
 ) {
   const entry = {
     tenantId,
@@ -83,13 +84,16 @@ function auditUserPatch(
     resourceType: "user" as const,
     resourceId: id,
   };
-  // The option's change is named, never implied by the bare action (#2419).
+  // The option's change is named, never implied by the bare action (#2419):
+  // as asked, or as a reader demotion took it away.
+  const optionChanged =
+    data.canManageTools !== undefined || data.role === "reader";
   auditRequest(request, {
     ...entry,
     action: "user.update",
-    ...(data.canManageTools === undefined
-      ? {}
-      : { details: { canManageTools: data.canManageTools } }),
+    ...(optionChanged
+      ? { details: { canManageTools: updated.canManageTools } }
+      : {}),
   });
 
   // A privilege change is the most audit-relevant event in the product —
@@ -114,6 +118,35 @@ function auditUserPatch(
   }
 }
 
+const ROLE_RANK: Record<string, number> = { admin: 3, creator: 2, reader: 1 };
+
+/** The request's fields, as columns; a reader loses the tool option (#2419). */
+function userUpdateFields(data: z.infer<typeof updateUserSchema>) {
+  const fields: {
+    role?: "admin" | "creator" | "reader";
+    canWrite?: boolean;
+    canManageTools?: boolean;
+    disabledAt?: Date | null;
+    passwordChangedAt?: Date;
+  } = {};
+  if (data.role !== undefined) fields.role = data.role;
+  if (data.canWrite !== undefined) fields.canWrite = data.canWrite;
+  if (data.canManageTools !== undefined)
+    fields.canManageTools = data.canManageTools;
+  if (data.disabled !== undefined)
+    fields.disabledAt = data.disabled ? new Date() : null;
+  if (data.role === "reader") fields.canManageTools = false;
+  return fields;
+}
+
+function isDemotion(current: string | undefined, next: string | undefined) {
+  return (
+    current !== undefined &&
+    next !== undefined &&
+    ROLE_RANK[next] < ROLE_RANK[current]
+  );
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -130,30 +163,10 @@ export async function PATCH(
     const result = validateBody(updateUserSchema, body);
     if (!result.success) return result.response;
 
-    const updateFields: {
-      role?: "admin" | "creator" | "reader";
-      canWrite?: boolean;
-      canManageTools?: boolean;
-      disabledAt?: Date | null;
-      passwordChangedAt?: Date;
-    } = {};
-    if (result.data.role !== undefined) updateFields.role = result.data.role;
-    if (result.data.canWrite !== undefined)
-      updateFields.canWrite = result.data.canWrite;
-    if (result.data.canManageTools !== undefined)
-      updateFields.canManageTools = result.data.canManageTools;
-    if (result.data.disabled !== undefined)
-      updateFields.disabledAt = result.data.disabled ? new Date() : null;
-    // A reader cannot manage tools: taken away when a user becomes one (#2419).
-    if (result.data.role === "reader") updateFields.canManageTools = false;
+    const updateFields = userUpdateFields(result.data);
 
     // Invalidate sessions on privilege reduction (demotion)
     if (result.data.role !== undefined || result.data.canManageTools) {
-      const roleRank: Record<string, number> = {
-        admin: 3,
-        creator: 2,
-        reader: 1,
-      };
       const [currentUser] = await db
         .select({ role: users.role })
         .from(users)
@@ -165,11 +178,7 @@ export async function PATCH(
       ) {
         return badRequest("A reader cannot manage tools");
       }
-      if (
-        currentUser &&
-        result.data.role !== undefined &&
-        roleRank[result.data.role] < roleRank[currentUser.role]
-      ) {
+      if (isDemotion(currentUser?.role, result.data.role)) {
         updateFields.passwordChangedAt = new Date();
       }
     }
@@ -214,6 +223,9 @@ export async function DELETE(
       return badRequest("You cannot delete your own account");
     }
 
+    // Their templates go with them, and the tools on those (the foreign keys
+    // cascade): read first, for one audit row each (#2419).
+    const tools = await toolsOfCreator(tenantId, id);
     const deleted = await db
       .delete(users)
       .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
@@ -222,6 +234,11 @@ export async function DELETE(
     if (!deleted.length) {
       return notFound("User not found");
     }
+
+    auditTools(request, { userId, tenantId }, tools, "tool.delete", {
+      cause: "user deleted",
+      userId: id,
+    });
 
     auditRequest(request, {
       tenantId,

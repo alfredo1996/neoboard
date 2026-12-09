@@ -92,6 +92,7 @@ export function makeSelectChain(rows: unknown[]) {
     limit: (...a: unknown[]) => (calls.limit.push(a), c),
     orderBy: (...a: unknown[]) => (calls.orderBy.push(a), c),
     offset: (...a: unknown[]) => (calls.offset.push(a), c),
+    for: () => c,
   });
   return c;
 }

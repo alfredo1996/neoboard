@@ -8,22 +8,28 @@ import {
 
 // The dialog's own behaviour (#2419): a row for each $param_ name, the name
 // proposed from the query's, a refusal shown beside its field.
-const { mockCreate, mockUpdate, ToolFieldError } = vi.hoisted(() => ({
-  mockCreate: vi.fn(),
-  mockUpdate: vi.fn(),
-  ToolFieldError: class extends Error {
-    constructor(
-      readonly field: string,
-      message: string,
-    ) {
-      super(message);
-    }
-  },
-}));
+const { mockCreate, mockUpdate, pendingState, ToolFieldError } = vi.hoisted(
+  () => ({
+    mockCreate: vi.fn(),
+    mockUpdate: vi.fn(),
+    pendingState: { value: false },
+    ToolFieldError: class extends Error {
+      constructor(
+        readonly field: string,
+        message: string,
+      ) {
+        super(message);
+      }
+    },
+  }),
+);
 
 vi.mock("@/hooks/use-tools", () => ({
   ToolFieldError,
-  useCreateTool: () => ({ mutateAsync: mockCreate, isPending: false }),
+  useCreateTool: () => ({
+    mutateAsync: mockCreate,
+    isPending: pendingState.value,
+  }),
   useUpdateTool: () => ({ mutateAsync: mockUpdate, isPending: false }),
 }));
 vi.mock("@/hooks/use-widget-templates", () => ({
@@ -45,10 +51,27 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 vi.mock("@/hooks/use-connections", () => ({
   useConnections: () => ({
     data: [
-      { id: "c1", name: "Movies", type: "kind-a" },
-      { id: "c2", name: "Orders", type: "kind-b" },
+      { id: "c1", name: "Movies", type: "kind-a", allowPerCardDb: true },
+      { id: "c2", name: "Orders", type: "kind-b", allowPerCardDb: true },
+      { id: "c3", name: "Plain", type: "kind-a", allowPerCardDb: false },
     ],
   }),
+}));
+// The widget editor's own picker, reused: a stand-in the test can type into.
+vi.mock("@/components/widget-editor/database-selector", () => ({
+  DatabaseSelector: ({
+    database,
+    onDatabaseChange,
+  }: {
+    database: string;
+    onDatabaseChange: (v: string) => void;
+  }) => (
+    <input
+      aria-label="Database"
+      value={database}
+      onChange={(e) => onDatabaseChange(e.target.value)}
+    />
+  ),
 }));
 vi.mock("@/hooks/use-connectors", () => ({
   useConnectors: () => ({
@@ -121,6 +144,7 @@ const pick = (select: HTMLElement, value: string) =>
 describe("ToolDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pendingState.value = false;
     mockCreate.mockResolvedValue({});
   });
 
@@ -153,7 +177,7 @@ describe("ToolDialog", () => {
     const names = Array.from(connection.querySelectorAll("option")).map(
       (o) => o.textContent,
     );
-    expect(names).toEqual(["", "Movies (Kind A)"]);
+    expect(names).toEqual(["", "Movies (Kind A)", "Plain (Kind A)"]);
   });
 
   it("sends the types and descriptions the person set, and only the parameter names of the query", async () => {
@@ -199,6 +223,75 @@ describe("ToolDialog", () => {
     expect(alert.parentElement).toHaveTextContent("Tool name");
     expect(alert.parentElement).not.toHaveTextContent("Description");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows the Database field only for a connection that allows one per query (V5)", () => {
+    const { template, connection } = open();
+    pick(template, "t1");
+    expect(screen.queryByLabelText("Database")).not.toBeInTheDocument();
+    pick(connection, "c1");
+    expect(screen.getByLabelText("Database")).toBeInTheDocument();
+    pick(connection, "c3");
+    expect(screen.queryByLabelText("Database")).not.toBeInTheDocument();
+  });
+
+  it("drops a database typed for a connection that is then swapped for one with none", async () => {
+    const { template, connection } = open();
+    pick(template, "t1");
+    pick(connection, "c1");
+    fireEvent.change(screen.getByLabelText("Database"), {
+      target: { value: "movies" },
+    });
+    pick(connection, "c3");
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "d" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create tool" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0][0].database).toBeNull();
+  });
+
+  it("cannot be cancelled while a save is pending, so the old save cannot close a newer dialog (C1)", () => {
+    pendingState.value = true;
+    open();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("sends only the fields an edit changed (F6)", async () => {
+    mockUpdate.mockResolvedValue({});
+    render(
+      <ToolDialog
+        open
+        onClose={vi.fn()}
+        tool={{
+          id: "tool1",
+          slug: "actors",
+          name: "saved_actors",
+          description: "Old.",
+          enabled: true,
+          templateId: "t1",
+          templateName: "Actors per movie",
+          connectionId: "c1",
+          connectionName: "Movies",
+          connectionType: "kind-a",
+          database: null,
+          params: {},
+          paramNames: [],
+          createdByName: null,
+          createdAt: null,
+          canChange: true,
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "New words." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save tool" }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0][0]).toEqual({
+      id: "tool1",
+      description: "New words.",
+    });
   });
 
   it("keeps Create off until a query, a connection and a description are set", () => {

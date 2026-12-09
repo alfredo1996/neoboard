@@ -17,6 +17,8 @@ const mockRequireAdmin =
   vi.fn<() => Promise<{ userId: string; tenantId: string }>>();
 
 const mockAuditRequest = vi.fn();
+const mockToolsOfCreator = vi.fn();
+const mockAuditTools = vi.fn();
 
 const mockDb = {
   select: vi.fn(),
@@ -44,6 +46,10 @@ vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/audit/audit", () => ({
   auditRequest: mockAuditRequest,
   auditLog: vi.fn(),
+}));
+vi.mock("@/lib/mcp/template-lock", () => ({
+  toolsOfCreator: mockToolsOfCreator,
+  auditTools: mockAuditTools,
 }));
 vi.mock("next/server", () => nextResponseMockFactory());
 
@@ -250,6 +256,19 @@ describe("PATCH /api/users/[id]", () => {
         "A reader cannot manage tools",
       );
       expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it("names the option a reader demotion took away in the audit row (C3)", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      mockDb.update.mockReturnValue(
+        makeUpdateChain([row({ role: "reader", canManageTools: false })]),
+      );
+      await PATCH(makeRequest({ role: "reader" }), makeParams("u2"));
+      expect(mockAuditRequest.mock.calls[0][1]).toMatchObject({
+        action: "user.update",
+        details: { canManageTools: false },
+      });
     });
 
     it("takes the option away when a user becomes a reader", async () => {
@@ -524,6 +543,7 @@ describe("DELETE /api/users/[id]", () => {
     vi.doMock("@/lib/db", () => ({ db: mockDb }));
     vi.doMock("next/server", () => nextResponseMockFactory());
     vi.mock("@/lib/auth/errors", () => ({ UnauthorizedError, ForbiddenError }));
+    mockToolsOfCreator.mockResolvedValue([]);
     const mod = await import("../route");
     DELETE = mod.DELETE;
   });
@@ -567,6 +587,32 @@ describe("DELETE /api/users/[id]", () => {
     expect(body.error).toBeNull();
     expect(chain.calls.where).toHaveLength(1);
     expectScopedToTenant(chain.calls.where[0][0], "u1");
+  });
+
+  it("audits one tool.delete row per tool that goes with the user's templates (F2)", async () => {
+    mockRequireAdmin.mockResolvedValue(ADMIN);
+    const tools = [{ id: "tool1", slug: "actors" }];
+    mockToolsOfCreator.mockResolvedValue(tools);
+    mockDb.delete.mockReturnValue(makeDeleteChain([{ id: "u1" }]));
+
+    await DELETE(makeRequest({}), makeParams("u1"));
+
+    expect(mockToolsOfCreator).toHaveBeenCalledWith("tenant-x", "u1");
+    expect(mockAuditTools).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN,
+      tools,
+      "tool.delete",
+      { cause: "user deleted", userId: "u1" },
+    );
+  });
+
+  it("audits no tool row when no user was deleted", async () => {
+    mockRequireAdmin.mockResolvedValue(ADMIN);
+    mockToolsOfCreator.mockResolvedValue([{ id: "tool1", slug: "a" }]);
+    mockDb.delete.mockReturnValue(makeDeleteChain([]));
+    await DELETE(makeRequest({}), makeParams("u1"));
+    expect(mockAuditTools).not.toHaveBeenCalled();
   });
 
   it("logs a hard delete as user.delete, not user.disable (#2006)", async () => {

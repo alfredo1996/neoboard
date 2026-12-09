@@ -17,9 +17,11 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   focusedMenuTrigger,
-  Status,
+  Panel,
+  Switch,
+  useToast,
 } from "@neoboard/components";
-import { List, ListRow, PageHeader } from "@neoboard/components/kit";
+import { PageHeader } from "@neoboard/components/kit";
 import { useConnectors } from "@/hooks/use-connectors";
 import {
   useCanManageTools,
@@ -33,9 +35,9 @@ import { SettingsTabs } from "../settings-tabs";
 import { useSettingsCrumb } from "../settings-crumb";
 import { ToolDialog } from "./tool-dialog";
 
-const COLUMNS = ["Tool", "Connection", "Parameters", "Created by", "State"];
-
 const countOf = (n: number) => `${n} ${n === 1 ? "parameter" : "parameters"}`;
+
+const REFUSAL = "On a connection you cannot use: ask someone who can.";
 
 function ToolRow({
   tool,
@@ -48,82 +50,88 @@ function ToolRow({
   heading: RefObject<HTMLHeadingElement | null>;
   onEdit: (tool: ToolListItem) => void;
 }>) {
+  const { toast } = useToast();
   const update = useUpdateTool();
   const remove = useDeleteTool();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
 
+  // A refusal is said, never swallowed: the row would keep looking as it did.
+  const fail = (title: string) => (err: unknown) =>
+    toast({
+      title,
+      description: err instanceof Error ? err.message : "Something went wrong.",
+      variant: "destructive",
+    });
+
   return (
-    <ListRow
-      title={tool.name}
-      description={
-        <>
-          {tool.description}
-          <span className="block text-xs text-muted-foreground">
-            Query: {tool.templateName}
-          </span>
-        </>
-      }
-      meta={[
-        `${tool.connectionName} (${connectionLabel})`,
-        countOf(tool.paramNames.length),
-        tool.createdByName ? `by ${tool.createdByName}` : "—",
-        <Status key="state" tone={tool.enabled ? "good" : "none"}>
-          {tool.enabled ? "On" : "Off"}
-        </Status>,
-      ]}
-      menu={
-        <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                aria-label={`Tool actions for ${tool.name}`}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onEdit(tool)}>
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  update.mutate({ id: tool.id, enabled: !tool.enabled })
-                }
-              >
-                {tool.enabled ? "Switch off" : "Switch on"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => {
-                  setReturnFocusTo(focusedMenuTrigger());
-                  setConfirmOpen(true);
-                }}
-              >
-                Delete…
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ConfirmDialog
-            open={confirmOpen}
-            onOpenChange={setConfirmOpen}
-            action="Delete"
-            object="tool"
-            name={tool.name}
-            consequences="Assistants can no longer call it. The saved query stays in the library."
-            returnFocusTo={returnFocusTo}
-            onConfirm={() => {
-              setReturnFocusTo(heading.current);
-              remove.mutate(tool.id);
-              setConfirmOpen(false);
+    <li className="flex items-center gap-4 px-4 py-3">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="break-all font-mono text-sm font-medium">{tool.name}</p>
+        <p className="text-sm text-foreground-2">{tool.description}</p>
+        <p className="text-xs text-muted-foreground">
+          {`Query: ${tool.templateName} · ${tool.connectionName} (${connectionLabel}) · ${countOf(tool.paramNames.length)}${tool.createdByName ? ` · by ${tool.createdByName}` : ""}`}
+        </p>
+        {!tool.canChange && (
+          <p className="text-xs text-muted-foreground">{REFUSAL}</p>
+        )}
+      </div>
+      <Switch
+        stateLabel
+        aria-label={tool.name}
+        checked={tool.enabled}
+        disabled={!tool.canChange}
+        onCheckedChange={(enabled) =>
+          update
+            .mutateAsync({ id: tool.id, enabled })
+            .catch(fail("Failed to switch the tool"))
+        }
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            aria-label={`Tool actions for ${tool.name}`}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            disabled={!tool.canChange}
+            onClick={() => onEdit(tool)}
+          >
+            Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!tool.canChange}
+            className="text-destructive focus:text-destructive"
+            onClick={() => {
+              setReturnFocusTo(focusedMenuTrigger());
+              setConfirmOpen(true);
             }}
-          />
-        </>
-      }
-    />
+          >
+            Delete…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action="Delete"
+        object="tool"
+        name={tool.name}
+        consequences="Assistants can no longer call it. The saved query stays in the library."
+        returnFocusTo={returnFocusTo}
+        onConfirm={() => {
+          setReturnFocusTo(heading.current);
+          remove.mutateAsync(tool.id).catch(fail("Failed to delete the tool"));
+          setConfirmOpen(false);
+        }}
+      />
+    </li>
   );
 }
 
@@ -191,17 +199,19 @@ export default function ToolsPage() {
         )}
 
         {canManage && !isLoading && tools.length > 0 && (
-          <List label="Tools" columns={COLUMNS}>
-            {tools.map((tool) => (
-              <ToolRow
-                key={tool.id}
-                tool={tool}
-                connectionLabel={labelOf(tool.connectionType)}
-                heading={headingRef}
-                onEdit={(t) => setDialog({ open: true, tool: t })}
-              />
-            ))}
-          </List>
+          <Panel>
+            <ul aria-label="Tools" className="divide-y divide-rule">
+              {tools.map((tool) => (
+                <ToolRow
+                  key={tool.id}
+                  tool={tool}
+                  connectionLabel={labelOf(tool.connectionType)}
+                  heading={headingRef}
+                  onEdit={(t) => setDialog({ open: true, tool: t })}
+                />
+              ))}
+            </ul>
+          </Panel>
         )}
       </div>
 

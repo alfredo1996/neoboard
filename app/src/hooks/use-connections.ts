@@ -106,6 +106,8 @@ export function useCreateConnection() {
 export interface ConnectionUsage {
   widgetCount: number;
   dashboards: Array<{ id: string; name: string; widgetCount: number }>;
+  /** `saved_*` tools on it: they go with the connection (#2419). */
+  tools: string[];
 }
 
 /**

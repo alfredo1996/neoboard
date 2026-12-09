@@ -1453,6 +1453,8 @@ const SPEC = {
     "/api/tools": {
       get: {
         tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
         summary: "List MCP tools",
         description:
           "Every tool of the workspace, on or off, by name. Never the query text. " +
@@ -1470,6 +1472,8 @@ const SPEC = {
       },
       post: {
         tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
         summary: "Publish a saved query as an MCP tool",
         description:
           "Makes a Widget Library template that has a query (not a form) callable as `saved_<slug>` at /api/mcp. " +
@@ -1495,6 +1499,8 @@ const SPEC = {
       parameters: [{ $ref: "#/components/parameters/IdPath" }],
       patch: {
         tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
         summary: "Change an MCP tool",
         description:
           "Changes the description, connection, database, parameter types or whether the tool is on. " +
@@ -1516,6 +1522,8 @@ const SPEC = {
       },
       delete: {
         tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
         summary: "Delete an MCP tool",
         description:
           "Removes the tool from the next `tools/list`. The saved query stays in the library. " +

@@ -64,6 +64,14 @@ import {
   templateListMeta,
 } from "./template-list";
 
+/** What Delete says: widgets keep working; a tool built on it goes (#2419). */
+function deleteConsequences(toolNames: readonly string[] | undefined) {
+  const base = "Widgets already made from it keep working.";
+  if (!toolNames?.length) return base;
+  const names = toolNames.join(", ");
+  return `${base} The ${toolNames.length === 1 ? "tool" : "tools"} ${names} ${toolNames.length === 1 ? "is" : "are"} deleted with it.`;
+}
+
 export default function WidgetLibraryPage() {
   const router = useRouter();
   const { data: session } = useSession();
@@ -497,7 +505,9 @@ export default function WidgetLibraryPage() {
         action="Delete"
         object="template"
         name={templates?.find((t) => t.id === deleteTarget)?.name}
-        consequences="Widgets already made from it keep working."
+        consequences={deleteConsequences(
+          templates?.find((t) => t.id === deleteTarget)?.toolNames,
+        )}
         returnFocusTo={returnFocusTo}
         onConfirm={() => {
           if (deleteTarget) {

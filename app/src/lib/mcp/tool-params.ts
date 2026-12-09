@@ -33,13 +33,13 @@ export function queryParamNames(query: string): string[] {
   return [...names];
 }
 
+const ARGUMENT_TYPES = new Map<string, () => z.ZodType>([
+  ["number", () => z.number()],
+  ["boolean", () => z.boolean()],
+]);
+
 function argumentSchema(spec: McpToolParam | undefined) {
-  const base =
-    spec?.type === "number"
-      ? z.number()
-      : spec?.type === "boolean"
-        ? z.boolean()
-        : z.string();
+  const base = (ARGUMENT_TYPES.get(spec?.type ?? "") ?? (() => z.string()))();
   return spec?.description ? base.describe(spec.description) : base;
 }
 

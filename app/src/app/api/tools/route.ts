@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { asc, eq, and } from "drizzle-orm";
+import { asc, eq, and, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { connections, mcpTools, users, widgetTemplates } from "@/lib/db/schema";
 import { requireToolManager } from "@/lib/auth/tool-manager";
+import { usableConnection } from "@/lib/db/connection-access";
 import { requireSession } from "@/lib/auth/session";
 import { auditRequest } from "@/lib/audit/audit";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -40,7 +41,7 @@ export async function GET() {
     await requireToolManager();
     // The tenant is read from the session itself, the source the tenant-scope
     // ratchet credits (#1226).
-    const { tenantId } = await requireSession();
+    const { tenantId, userId, role } = await requireSession();
     const rows = await db
       .select({
         id: mcpTools.id,
@@ -79,9 +80,30 @@ export async function GET() {
       )
       .orderBy(asc(mcpTools.slug));
 
+    // Every tool is listed, but only those on a connection this person can
+    // use are theirs to change: the routes refuse the rest, so the page
+    // says so beside the tool instead of failing silently (F3).
+    const usable = new Set(
+      (
+        await db
+          .select({ id: connections.id })
+          .from(connections)
+          .where(
+            and(
+              eq(connections.tenantId, tenantId),
+              inArray(connections.id, [
+                ...new Set(rows.map((r) => r.connectionId)),
+              ]),
+              usableConnection(userId, role),
+            ),
+          )
+      ).map((c) => c.id),
+    );
+
     return apiSuccess(
       rows.map(({ templateQuery, ...tool }) => ({
         ...tool,
+        canChange: usable.has(tool.connectionId),
         name: `${TOOL_PREFIX}${tool.slug}`,
         paramNames: queryParamNames(templateQuery),
       })),
@@ -100,34 +122,44 @@ export async function POST(request: Request) {
     const input = parsed.data;
 
     assertSlug(input.slug);
-    const template = await findToolTemplate(session.tenantId, input.templateId);
-    await findToolConnection(
-      session,
-      input.connectionId,
-      template.connectorType,
-    );
-
-    let created;
-    try {
-      [created] = await db
-        .insert(mcpTools)
-        .values({
-          tenantId: session.tenantId,
-          slug: input.slug,
-          description: input.description,
-          templateId: template.id,
-          connectionId: input.connectionId,
-          database: input.database || null,
-          params: pruneParams(template.query, input.params),
-          createdBy: session.userId,
-        })
-        .returning();
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new FieldError("slug", takenMessage(input.slug));
+    // The template is read under a share lock and the tool inserted in the
+    // same transaction: a template edit (an update lock) cannot slip between.
+    const { template, created } = await db.transaction(async (tx) => {
+      const template = await findToolTemplate(
+        session.tenantId,
+        input.templateId,
+        tx,
+        true,
+      );
+      await findToolConnection(
+        session,
+        input.connectionId,
+        template.connectorType,
+        tx,
+        input.database,
+      );
+      try {
+        const [created] = await tx
+          .insert(mcpTools)
+          .values({
+            tenantId: session.tenantId,
+            slug: input.slug,
+            description: input.description,
+            templateId: template.id,
+            connectionId: input.connectionId,
+            database: input.database || null,
+            params: pruneParams(template.query, input.params),
+            createdBy: session.userId,
+          })
+          .returning();
+        return { template, created };
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new FieldError("slug", takenMessage(input.slug));
+        }
+        throw error;
       }
-      throw error;
-    }
+    });
 
     auditRequest(request, {
       tenantId: session.tenantId,

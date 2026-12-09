@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -58,6 +59,68 @@ async function findManagedTool(
   return tool;
 }
 
+type ManagedTool = typeof mcpTools.$inferSelect;
+type Session = Awaited<ReturnType<typeof requireSession>>;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type UpdateInput = z.infer<typeof updateToolSchema>;
+
+/** What the audit row calls each stored field that can change. */
+const CHANGE_LABELS = {
+  description: "description",
+  enabled: "enabled",
+  database: "database",
+  connectionId: "connection",
+  params: "params",
+} as const;
+
+/**
+ * The row to write and the fields that really change. The template is read
+ * (under a share lock) only when what a tool runs could change: a new
+ * connection or database, new parameters, or a switch back on.
+ */
+async function planUpdate(
+  tx: Tx,
+  session: Session,
+  tool: ManagedTool,
+  input: UpdateInput,
+) {
+  const next = {
+    description: input.description ?? tool.description,
+    enabled: input.enabled ?? tool.enabled,
+    database:
+      input.database === undefined ? tool.database : input.database || null,
+    connectionId: input.connectionId ?? tool.connectionId,
+    params: input.params ?? tool.params,
+  };
+  const moves =
+    next.connectionId !== tool.connectionId || next.database !== tool.database;
+  if (moves || input.params !== undefined || (next.enabled && !tool.enabled)) {
+    const template = await findToolTemplate(
+      session.tenantId,
+      tool.templateId,
+      tx,
+      true,
+    );
+    if (moves) {
+      await findToolConnection(
+        session,
+        next.connectionId,
+        template.connectorType,
+        tx,
+        next.database,
+      );
+    }
+    next.params = pruneParams(template.query, next.params);
+  }
+  const keys = (
+    Object.keys(CHANGE_LABELS) as (keyof typeof CHANGE_LABELS)[]
+  ).filter((k) => !isDeepStrictEqual(next[k], tool[k]));
+  return {
+    set: Object.fromEntries(keys.map((k) => [k, next[k]])),
+    changed: keys.map((k) => CHANGE_LABELS[k]),
+  };
+}
+
 export async function PATCH(request: Request, { params }: Ctx) {
   try {
     await requireToolManager();
@@ -65,53 +128,22 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const { id } = await params;
     const parsed = validateBody(updateToolSchema, await readJsonBody(request));
     if (!parsed.success) return parsed.response;
-    const input = parsed.data;
 
     const tool = await findManagedTool(session, id);
     if (!tool) return notFound("Tool not found");
     if (tool === "forbidden") return forbidden();
 
-    const set: Partial<typeof mcpTools.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    const changed: string[] = [];
-    if (input.description !== undefined) {
-      set.description = input.description;
-      changed.push("description");
-    }
-    if (input.enabled !== undefined) {
-      set.enabled = input.enabled;
-      changed.push("enabled");
-    }
-    if (input.database !== undefined) {
-      set.database = input.database || null;
-      changed.push("database");
-    }
-    if (input.connectionId !== undefined || input.params !== undefined) {
-      const template = await findToolTemplate(
-        session.tenantId,
-        tool.templateId,
-      );
-      if (input.connectionId !== undefined) {
-        await findToolConnection(
-          session,
-          input.connectionId,
-          template.connectorType,
-        );
-        set.connectionId = input.connectionId;
-        changed.push("connection");
-      }
-      if (input.params !== undefined) {
-        set.params = pruneParams(template.query, input.params);
-        changed.push("params");
-      }
-    }
-
-    const [updated] = await db
-      .update(mcpTools)
-      .set(set)
-      .where(and(eq(mcpTools.id, id), eq(mcpTools.tenantId, session.tenantId)))
-      .returning();
+    const { updated, changed } = await db.transaction(async (tx) => {
+      const { set, changed } = await planUpdate(tx, session, tool, parsed.data);
+      const [updated] = await tx
+        .update(mcpTools)
+        .set({ ...set, updatedAt: new Date() })
+        .where(
+          and(eq(mcpTools.id, id), eq(mcpTools.tenantId, session.tenantId)),
+        )
+        .returning();
+      return { updated, changed };
+    });
     if (!updated) return notFound("Tool not found");
 
     auditRequest(request, {
@@ -120,13 +152,22 @@ export async function PATCH(request: Request, { params }: Ctx) {
       action: "tool.update",
       resourceType: "tool",
       resourceId: id,
-      details: { tool: `${TOOL_PREFIX}${tool.slug}`, changed },
+      details: { ...auditDetails(tool), changed },
     });
     return apiSuccess(updated);
   } catch (error) {
     if (error instanceof FieldError) return fieldErrorResponse(error);
     return handleRouteError(error);
   }
+}
+
+/** Who, which tool, which template, which connection: never query text or values. */
+function auditDetails(tool: ManagedTool) {
+  return {
+    tool: `${TOOL_PREFIX}${tool.slug}`,
+    templateId: tool.templateId,
+    connectionId: tool.connectionId,
+  };
 }
 
 export async function DELETE(request: Request, { params }: Ctx) {
@@ -148,7 +189,7 @@ export async function DELETE(request: Request, { params }: Ctx) {
       action: "tool.delete",
       resourceType: "tool",
       resourceId: id,
-      details: { tool: `${TOOL_PREFIX}${tool.slug}` },
+      details: auditDetails(tool),
     });
     return apiSuccess({ deleted: true });
   } catch (error) {

@@ -23,6 +23,8 @@ export interface ToolListItem {
   paramNames: string[];
   createdByName: string | null;
   createdAt: string | null;
+  /** False when the tool is on a connection this person cannot use: the routes refuse them. */
+  canChange: boolean;
 }
 
 export interface CreateToolInput {

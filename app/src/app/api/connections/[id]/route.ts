@@ -21,6 +21,8 @@ import {
 } from "@/lib/api/api-utils";
 import { apiSuccess, apiError } from "@/lib/api/api-response";
 import { getConnectionUsage } from "@/lib/db/connection-usage";
+import { auditTools, toolsOfConnection } from "@/lib/mcp/template-lock";
+import { TOOL_PREFIX } from "@/lib/mcp/tool-params";
 import { getConnector } from "@/lib/connector/connection-adapter";
 import {
   addressFor,
@@ -249,14 +251,19 @@ export async function PATCH(
 }
 
 /** The 409 a DELETE answers while widgets still use the connection. */
-function inUseConflict(usage: Awaited<ReturnType<typeof getConnectionUsage>>) {
+function inUseConflict(
+  usage: Awaited<ReturnType<typeof getConnectionUsage>> & { tools: string[] },
+) {
   const count = (n: number, word: string) =>
     `${n} ${word}${n === 1 ? "" : "s"}`;
-  return apiError(
-    "CONFLICT",
-    `Connection is in use by ${count(usage.widgetCount, "widget")} across ${count(usage.dashboards.length, "dashboard")}`,
-    { usage },
-  );
+  const uses = [
+    usage.widgetCount > 0 &&
+      `${count(usage.widgetCount, "widget")} across ${count(usage.dashboards.length, "dashboard")}`,
+    usage.tools.length > 0 && count(usage.tools.length, "tool"),
+  ].filter(Boolean);
+  return apiError("CONFLICT", `Connection is in use by ${uses.join(" and ")}`, {
+    usage,
+  });
 }
 
 export async function DELETE(
@@ -311,9 +318,17 @@ export async function DELETE(
     //
     // Tenant-scoped: creators see their own dashboards + shared +
     // public; admins see every dashboard in their tenant.
+    // The tools it backs go with it (the foreign key cascades): named in the
+    // 409, and one audit row each once it is gone (#2419).
+    const tools = await toolsOfConnection(tenantId, id);
     if (!force) {
       const usage = await getConnectionUsage(id, userId, isAdmin, tenantId);
-      if (usage.widgetCount > 0) return inUseConflict(usage);
+      if (usage.widgetCount > 0 || tools.length > 0) {
+        return inUseConflict({
+          ...usage,
+          tools: tools.map((t) => `${TOOL_PREFIX}${t.slug}`),
+        });
+      }
     }
 
     const deleted = await db
@@ -343,6 +358,11 @@ export async function DELETE(
       resourceType: "connection",
       resourceId: id,
       details: { name: toDelete.name, forced: force },
+    });
+
+    auditTools(request, { userId, tenantId }, tools, "tool.delete", {
+      cause: "connection deleted",
+      connectionId: id,
     });
 
     return apiSuccess({ deleted: true });

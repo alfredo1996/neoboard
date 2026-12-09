@@ -37,6 +37,7 @@ let mockUsage:
   | {
       widgetCount: number;
       dashboards: { id: string; name: string; widgetCount: number }[];
+      tools: string[];
     }
   | undefined;
 
@@ -861,6 +862,21 @@ describe("ConnectionsPage — connector facts come from the descriptors (#1899)"
   });
 });
 
+// #2419 (F2): a connection's tools go with it, so the dialog names them and
+// the delete is sent as confirmed (`force`), which the server refuses without.
+describe("ConnectionsPage — the delete dialog names the tools that go with the connection (F2)", () => {
+  it("lists them when no widget uses it, and sends the delete as forced", async () => {
+    mockConnections = rows(1, { name: "source" });
+    mockUsage = { widgetCount: 0, dashboards: [], tools: ["saved_actors"] };
+    render(<ConnectionsPage />);
+    pick("source", "Delete");
+    expect(screen.getByText("saved_actors")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete connection" }));
+    await flush();
+    expect(mockDeleteConn).toHaveBeenCalledWith({ id: "c1", force: true });
+  });
+});
+
 // #1905: the re-assign dialog used to interpolate the raw type, so a user was
 // asked to "Pick a acme-sheets connection". It names the connector by the
 // label its descriptor declares — the only place a label comes from.
@@ -869,6 +885,7 @@ describe("ConnectionsPage — re-assign names the connector by its label (#1905)
     mockUsage = {
       widgetCount: 2,
       dashboards: [{ id: "d1", name: "Budget", widgetCount: 2 }],
+      tools: [],
     };
     render(<ConnectionsPage />);
     pick("source", "Delete");
@@ -886,6 +903,7 @@ describe("ConnectionsPage — re-assign names the connector by its label (#1905)
     mockUsage = {
       widgetCount: 2,
       dashboards: [{ id: "d1", name: "Budget", widgetCount: 2 }],
+      tools: [],
     };
     render(<ConnectionsPage />);
     pick("source", "Delete");
@@ -1069,6 +1087,7 @@ describe("ConnectionsPage — success is confirmed (#2337)", () => {
     mockUsage = {
       widgetCount: 2,
       dashboards: [{ id: "d1", name: "Budget", widgetCount: 2 }],
+      tools: [],
     };
     render(<ConnectionsPage />);
     pick("source", "Delete");

@@ -48,9 +48,43 @@ export function takenMessage(slug: string) {
   return `A tool named ${TOOL_PREFIX}${slug} already exists.`;
 }
 
-/** A library template a tool can be made from: it has a query and is not a form. */
-export async function findToolTemplate(tenantId: string, templateId: string) {
-  const [template] = await db
+/** Why a template cannot back a tool, or null: shared by the tool routes and the template edit. */
+export function toolTemplateProblem(template: {
+  chartType: string;
+  query: string;
+}): string | null {
+  if (template.chartType === "form" || template.query.trim() === "") {
+    return "Only a saved query that reads can be a tool.";
+  }
+  if (queryParamNames(template.query).includes(RESERVED_PARAM)) {
+    return `The query uses $param_${RESERVED_PARAM}, which is the tool's own row-limit argument. Rename it in the library.`;
+  }
+  return null;
+}
+
+/** The template's connector type read against a connection's, as data. */
+export function connectorMismatch(
+  connectorType: string | null,
+  connectionType: string,
+) {
+  return connectorType !== null && connectorType !== connectionType;
+}
+
+type Executor = Pick<typeof db, "select">;
+
+/**
+ * A library template a tool can be made from: it has a query and is not a
+ * form. `lock` takes a share lock on its row, so a template edit (which locks
+ * the row for update) cannot interleave with the tool being made; use it
+ * inside a transaction.
+ */
+export async function findToolTemplate(
+  tenantId: string,
+  templateId: string,
+  executor: Executor = db,
+  lock = false,
+) {
+  const query = executor
     .select()
     .from(widgetTemplates)
     .where(
@@ -60,19 +94,10 @@ export async function findToolTemplate(tenantId: string, templateId: string) {
       ),
     )
     .limit(1);
+  const [template] = await (lock ? query.for("share") : query);
   if (!template) throw new FieldError("templateId", "Saved query not found");
-  if (template.chartType === "form" || template.query.trim() === "") {
-    throw new FieldError(
-      "templateId",
-      "Only a saved query that reads can be a tool.",
-    );
-  }
-  if (queryParamNames(template.query).includes(RESERVED_PARAM)) {
-    throw new FieldError(
-      "templateId",
-      `The query uses $param_${RESERVED_PARAM}, which is the tool's own row-limit argument. Rename it in the library.`,
-    );
-  }
+  const problem = toolTemplateProblem(template);
+  if (problem) throw new FieldError("templateId", problem);
   return template;
 }
 
@@ -84,12 +109,16 @@ export async function findToolConnection(
   session: { userId: string; tenantId: string; role: UserRole },
   connectionId: string,
   connectorType: string | null,
+  executor: Executor = db,
+  /** The database the tool would name; refused where the connection allows none per query. */
+  database?: string | null,
 ) {
-  const [connection] = await db
+  const [connection] = await executor
     .select({
       id: connections.id,
       type: connections.type,
       name: connections.name,
+      allowPerCardDb: connections.allowPerCardDb,
     })
     .from(connections)
     .where(
@@ -101,10 +130,16 @@ export async function findToolConnection(
     )
     .limit(1);
   if (!connection) throw new FieldError("connectionId", "Connection not found");
-  if (connectorType !== null && connectorType !== connection.type) {
+  if (connectorMismatch(connectorType, connection.type)) {
     throw new FieldError(
       "connectionId",
       "This query is written for another kind of connection.",
+    );
+  }
+  if (database && !connection.allowPerCardDb) {
+    throw new FieldError(
+      "database",
+      "This connection does not allow a database per query.",
     );
   }
   return connection;

@@ -176,16 +176,18 @@ vi.mock("@neoboard/components", () => {
       open,
       onOpenChange,
       onConfirm,
+      consequences,
       returnFocusTo,
     }: ConfirmDialogProps) {
       React.useEffect(() => {
         if (!open) returnFocusTo?.focus();
       }, [open, returnFocusTo]);
       return open ? (
-        <>
+        <div role="dialog">
+          <p>{consequences}</p>
           <button onClick={() => onOpenChange(false)}>Cancel</button>
           <button onClick={onConfirm}>Delete</button>
-        </>
+        </div>
       ) : null;
     },
     // The menu's items render in place: jsdom cannot open a Radix menu.
@@ -439,6 +441,16 @@ describe("WidgetLibraryPage — kit rows (#2254)", () => {
       expect(
         row.getByText(/Used by the tool saved_budget\./),
       ).toHaveTextContent("Someone who manages tools can change or delete it.");
+    });
+
+    it("names the tool in the Delete confirmation: it goes with the template (F2)", () => {
+      managesTools = true;
+      render(<WidgetLibraryPage />);
+      const row = within(rowOf("Budget rows"));
+      fireEvent.click(row.getByRole("menuitem", { name: "Delete…" }));
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "The tool saved_budget is deleted with it.",
+      );
     });
 
     it("gives Edit and Delete to a tool manager, whoever made the template", () => {

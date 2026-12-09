@@ -44,8 +44,7 @@ describe("use-widget-templates", () => {
       const result = await config.queryFn();
       expect(result).toEqual(templates);
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "/api/widget-templates",
-        undefined,
+        "/api/widget-templates?limit=1000&offset=0",
       );
     });
 
@@ -58,8 +57,7 @@ describe("use-widget-templates", () => {
       };
       await config.queryFn();
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "/api/widget-templates?chartType=bar",
-        undefined,
+        "/api/widget-templates?chartType=bar&limit=1000&offset=0",
       );
     });
 
@@ -72,8 +70,7 @@ describe("use-widget-templates", () => {
       };
       await config.queryFn();
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "/api/widget-templates?connectorType=neo4j",
-        undefined,
+        "/api/widget-templates?connectorType=neo4j&limit=1000&offset=0",
       );
     });
 
@@ -87,8 +84,7 @@ describe("use-widget-templates", () => {
       };
       await config.queryFn();
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        "/api/widget-templates?chartType=pie&connectorType=postgresql",
-        undefined,
+        "/api/widget-templates?chartType=pie&connectorType=postgresql&limit=1000&offset=0",
       );
     });
 
@@ -102,6 +98,29 @@ describe("use-widget-templates", () => {
       };
       const result = await config.queryFn();
       expect(result).toEqual(templates);
+    });
+
+    it("returns every template when the API serves them in several pages (#2648)", async () => {
+      const all = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}` }));
+      const page = (rows: unknown[]) =>
+        mockResponse({
+          data: rows,
+          error: null,
+          meta: { total: 30, limit: 25, offset: 0 },
+        });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+        String(url).includes("offset=25")
+          ? page(all.slice(25))
+          : page(all.slice(0, 25)),
+      );
+      const config = useWidgetTemplates() as unknown as {
+        queryFn: () => Promise<unknown[]>;
+      };
+      const result = await config.queryFn();
+      expect(result).toEqual(all);
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/widget-templates?limit=1000&offset=25",
+      );
     });
 
     it("throws on error response", async () => {

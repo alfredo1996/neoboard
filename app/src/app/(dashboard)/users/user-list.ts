@@ -86,8 +86,10 @@ export function userMenuActions(
   let tools: "grant" | "revoke" | null = null;
   if (u.role === "creator") {
     write = u.canWrite ? "revoke" : "grant";
-    // Admins always manage tools and a reader cannot (#2419).
-    tools = u.canManageTools ? "revoke" : "grant";
+    // Admins always manage tools and a reader cannot; a creator needs write
+    // too (#2419), so there is nothing to grant without it, only to clear.
+    if (u.canManageTools) tools = "revoke";
+    else if (effectiveCanWrite(u.role, u.canWrite)) tools = "grant";
   }
   return { roles, write, tools };
 }

@@ -8,6 +8,9 @@ const mockAuditRequest = vi.fn();
 const mockUsableConnection = vi.fn();
 const selectQueue: unknown[][] = [];
 const inserted: Record<string, unknown>[] = [];
+const locks: string[] = [];
+let txDepth = 0;
+let insertsOutsideTx = 0;
 let insertError: unknown;
 
 class ForbiddenError extends Error {}
@@ -37,22 +40,34 @@ vi.mock("@/lib/db", () => {
   ]) {
     chain[m] = () => chain;
   }
-  return {
-    db: {
-      select: () => chain,
-      insert: () => ({
-        values: (v: Record<string, unknown>) => {
-          inserted.push(v);
-          return {
-            returning: () =>
-              insertError
-                ? Promise.reject(insertError)
-                : Promise.resolve([{ id: "tool1", ...v }]),
-          };
-        },
-      }),
-    },
+  chain.for = (mode: string) => {
+    locks.push(mode);
+    return chain;
   };
+  const db = {
+    select: () => chain,
+    transaction: async (cb: (tx: unknown) => unknown) => {
+      txDepth += 1;
+      try {
+        return await cb(db);
+      } finally {
+        txDepth -= 1;
+      }
+    },
+    insert: () => ({
+      values: (v: Record<string, unknown>) => {
+        if (txDepth === 0) insertsOutsideTx += 1;
+        inserted.push(v);
+        return {
+          returning: () =>
+            insertError
+              ? Promise.reject(insertError)
+              : Promise.resolve([{ id: "tool1", ...v }]),
+        };
+      },
+    }),
+  };
+  return { db };
 });
 
 const admin = { userId: "a1", tenantId: "t1", role: "admin", canWrite: true };
@@ -97,6 +112,9 @@ describe("/api/tools", () => {
     vi.clearAllMocks();
     selectQueue.length = 0;
     inserted.length = 0;
+    locks.length = 0;
+    txDepth = 0;
+    insertsOutsideTx = 0;
     insertError = undefined;
     mockResolveApiKeyAuth.mockResolvedValue(null);
     mockRequireSession.mockResolvedValue(admin);
@@ -138,15 +156,50 @@ describe("/api/tools", () => {
       mockRequireSession.mockResolvedValue(creator);
       selectQueue.push([{ canManageTools: true, canWrite: true }]);
       selectQueue.push([template]);
-      selectQueue.push([{ id: "c1", type: "kind-a", name: "Movies" }]);
+      selectQueue.push([
+        { id: "c1", type: "kind-a", name: "Movies", allowPerCardDb: true },
+      ]);
       expect((await route.POST(post(body))).status).toBe(201);
+    });
+  });
+
+  describe("GET (F3)", () => {
+    const row = (id: string, connectionId: string) => ({
+      id,
+      slug: id,
+      connectionId,
+      templateQuery: "RETURN $param_year, $param_year",
+    });
+
+    it("lists every tool and says per tool whether this manager can change it", async () => {
+      mockRequireSession.mockResolvedValue(creator);
+      selectQueue.push(
+        [{ canManageTools: true, canWrite: true }],
+        [row("a", "c1"), row("b", "c2")],
+        [{ id: "c1" }], // the connections this person can use
+      );
+      const res = await route.GET();
+      const list = (await res.json()).data;
+      expect(list.map((t: { id: string }) => t.id)).toEqual(["a", "b"]);
+      expect(list.map((t: { canChange: boolean }) => t.canChange)).toEqual([
+        true,
+        false,
+      ]);
+      expect(mockUsableConnection).toHaveBeenCalledWith("u1", "creator");
+      expect(list[0].paramNames).toEqual(["year"]);
+      expect(JSON.stringify(list)).not.toContain("RETURN");
     });
   });
 
   describe("POST", () => {
     function queue(
       tpl: object = template,
-      conn: object | null = { id: "c1", type: "kind-a", name: "Movies" },
+      conn: object | null = {
+        id: "c1",
+        type: "kind-a",
+        name: "Movies",
+        allowPerCardDb: true,
+      },
     ) {
       selectQueue.push([tpl]);
       selectQueue.push(conn ? [conn] : []);
@@ -183,6 +236,14 @@ describe("/api/tools", () => {
       });
     });
 
+    it("reads the template under a share lock and inserts in the same transaction, so an edit cannot slip between (C4, C8)", async () => {
+      queue();
+      await route.POST(post(body));
+      expect(locks).toEqual(["share"]);
+      expect(inserted).toHaveLength(1);
+      expect(insertsOutsideTx).toBe(0);
+    });
+
     it.each([
       ["a name with a capital", { slug: "Top" }],
       ["a name starting with a digit", { slug: "1top" }],
@@ -217,6 +278,19 @@ describe("/api/tools", () => {
       expect(inserted).toHaveLength(0);
     });
 
+    it("refuses a database on a connection that does not allow one per query, beside its field (V5)", async () => {
+      queue(template, {
+        id: "c1",
+        type: "kind-a",
+        name: "Movies",
+        allowPerCardDb: false,
+      });
+      const res = await route.POST(post(body));
+      expect(res.status).toBe(400);
+      expect((await errorOf(res)).details).toEqual({ field: "database" });
+      expect(inserted).toHaveLength(0);
+    });
+
     it("refuses a connection of another kind than the query is written for", async () => {
       queue(template, { id: "c1", type: "kind-b", name: "Other" });
       const res = await route.POST(post(body));
@@ -226,7 +300,7 @@ describe("/api/tools", () => {
     it("accepts any connection for a query written for none", async () => {
       queue(
         { ...template, connectorType: null },
-        { id: "c1", type: "kind-b", name: "Other" },
+        { id: "c1", type: "kind-b", name: "Other", allowPerCardDb: true },
       );
       expect((await route.POST(post(body))).status).toBe(201);
     });

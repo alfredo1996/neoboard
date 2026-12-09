@@ -135,6 +135,11 @@ describe("userMenuActions", () => {
     expect(tools(user({ id: "c" }))).toBe("grant");
     expect(tools(user({ id: "c", canManageTools: true }))).toBe("revoke");
     expect(tools(user({ id: "r", role: "reader" }))).toBeNull();
+    // The option needs write permission (F8): none to grant, one to clear.
+    expect(tools(user({ id: "w", canWrite: false }))).toBeNull();
+    expect(
+      tools(user({ id: "w", canWrite: false, canManageTools: true })),
+    ).toBe("revoke");
     expect(tools(ALICE)).toBeNull();
   });
 

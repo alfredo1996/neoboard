@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { eq } from "drizzle-orm";
+import { connections } from "@/lib/db/schema";
+import { sqlColumns, sqlValues } from "@/__tests__/helpers/drizzle-mocks";
 
 // Saved tools through the real SDK server and real JSON-RPC (#2419). Seams:
 // the session, the rows the loader reads, what reaches the read pipeline, and
@@ -8,6 +11,7 @@ const mockAuditRequest = vi.fn();
 const mockRunReadQuery = vi.fn();
 const mockUsableConnection = vi.fn();
 const mockLimit = vi.fn();
+const wheres: unknown[] = [];
 let rows: unknown[] = [];
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: mockRequireSession }));
@@ -26,9 +30,13 @@ vi.mock("@/lib/db", () => {
       return chain;
     },
   };
-  for (const m of ["select", "from", "where", "innerJoin", "orderBy"]) {
+  for (const m of ["select", "from", "innerJoin", "orderBy"]) {
     chain[m] = () => chain;
   }
+  chain.where = (w: unknown) => {
+    wheres.push(w);
+    return chain;
+  };
   return { db: { select: () => chain } };
 });
 vi.mock("@/lib/logger", () => {
@@ -167,6 +175,19 @@ describe("saved tools at /api/mcp", () => {
     await route.POST(post(rpc("tools/list")));
     expect(mockUsableConnection).toHaveBeenCalledWith("u1", "creator");
     expect(mockLimit).toHaveBeenCalledWith(200);
+  });
+
+  it("puts the tenant, the switch and the usable-connection rule in the query's own WHERE (F9)", async () => {
+    // The mock database ignores WHERE, so the filter itself is what is read.
+    mockUsableConnection.mockReturnValue(eq(connections.name, "USABLE-RULE"));
+    await route.POST(post(rpc("tools/list")));
+    const where = wheres.at(-1);
+    expect(sqlColumns(where)).toEqual(
+      expect.arrayContaining(["tenant_id", "enabled"]),
+    );
+    expect(sqlValues(where)).toEqual(
+      expect.arrayContaining(["t1", true, "USABLE-RULE"]),
+    );
   });
 
   it("lists no saved tool when there is none to show", async () => {

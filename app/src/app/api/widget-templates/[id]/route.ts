@@ -11,9 +11,8 @@ import {
   handleRouteError,
   readJsonBody,
 } from "@/lib/api/api-utils";
-import { auditRequest } from "@/lib/audit/audit";
-import { templateTools } from "@/lib/mcp/template-lock";
-import { TOOL_PREFIX } from "@/lib/mcp/tool-params";
+import { auditTools, templateTools } from "@/lib/mcp/template-lock";
+import { connectorMismatch, toolTemplateProblem } from "@/lib/mcp/tool-admin";
 import { previewImageUrlSchema } from "../shared";
 import { connectorTypeSchema } from "@/lib/shared/schemas";
 
@@ -30,22 +29,30 @@ const updateTemplateSchema = z.object({
   previewImageUrl: previewImageUrlSchema,
 });
 
-/** Require a writable session and verify the caller owns the template (or is admin). */
-async function requireOwnedTemplate(id: string) {
-  const session = await requireSession();
-  const { userId, role, canWrite, tenantId } = session;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-  if (!canWrite) {
-    return { error: forbidden() } as const;
-  }
-
-  const [existing] = await db
+/**
+ * Inside the caller's transaction: lock the template's row, then decide. The
+ * lock is what keeps a tool from being attached between the check and the
+ * write (a tool insert takes a share lock on this row), so the two cannot
+ * interleave (#2419).
+ */
+async function lockOwnedTemplate(
+  tx: Tx,
+  session: Awaited<ReturnType<typeof requireSession>>,
+  id: string,
+) {
+  const [existing] = await tx
     .select()
     .from(widgetTemplates)
     .where(
-      and(eq(widgetTemplates.id, id), eq(widgetTemplates.tenantId, tenantId)),
+      and(
+        eq(widgetTemplates.id, id),
+        eq(widgetTemplates.tenantId, session.tenantId),
+      ),
     )
-    .limit(1);
+    .limit(1)
+    .for("update");
 
   if (!existing) {
     return { error: notFound() } as const;
@@ -53,34 +60,17 @@ async function requireOwnedTemplate(id: string) {
 
   // A template a tool uses is a tool manager's, whoever made it: its query is
   // what an assistant runs (#2419). Any other template keeps the owner rule.
-  const { tools, manager } = await templateTools(session, existing.id);
-  if (tools.length > 0) {
-    if (!manager) return { error: forbidden() } as const;
-  } else if (existing.createdBy !== userId && role !== "admin") {
+  const locked = await templateTools(tx, session, existing.id);
+  if (locked.tools.length > 0) {
+    if (!locked.mayChange) return { error: forbidden() } as const;
+  } else if (
+    existing.createdBy !== session.userId &&
+    session.role !== "admin"
+  ) {
     return { error: forbidden() } as const;
   }
 
-  return { template: existing, session, tools } as const;
-}
-
-/** One audit row per tool a change reaches: the name, never the query text. */
-function auditTools(
-  request: Request,
-  session: { userId: string; tenantId: string },
-  tools: { id: string; slug: string }[],
-  action: "tool.update" | "tool.delete",
-  details: Record<string, unknown>,
-) {
-  for (const tool of tools) {
-    auditRequest(request, {
-      tenantId: session.tenantId,
-      userId: session.userId,
-      action,
-      resourceType: "tool",
-      resourceId: tool.id,
-      details: { tool: `${TOOL_PREFIX}${tool.slug}`, ...details },
-    });
-  }
+  return { template: existing, session, ...locked } as const;
 }
 
 export async function GET(
@@ -115,42 +105,75 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
-    const result = await requireOwnedTemplate(id);
-    if ("error" in result) return result.error;
-    const { tenantId } = result.session;
+    const session = await requireSession();
+    if (!session.canWrite) return forbidden();
 
-    const body = await readJsonBody(request);
-    const parsed = updateTemplateSchema.safeParse(body);
-
+    const parsed = updateTemplateSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
       return badRequest(parsed.error.issues[0].message);
     }
-
     const data = parsed.data;
     const settings = data.settings
       ? { ...data.settings, connectionId: undefined }
       : data.settings;
 
-    const [updated] = await db
-      .update(widgetTemplates)
-      .set({ ...data, settings, updatedAt: new Date() })
-      .where(
-        and(eq(widgetTemplates.id, id), eq(widgetTemplates.tenantId, tenantId)),
-      )
-      .returning();
+    return await db.transaction(async (tx) => {
+      const result = await lockOwnedTemplate(tx, session, id);
+      if ("error" in result) return result.error;
 
-    // Deleted since requireOwnedTemplate read it (#2012).
-    if (!updated) return notFound();
+      // A template a tool uses stays something a tool can run.
+      const problem = result.tools.length > 0 && editProblem(result, data);
+      if (problem) return badRequest(problem);
 
-    if (data.query !== undefined && data.query !== result.template.query) {
-      auditTools(request, result.session, result.tools, "tool.update", {
-        changed: ["query"],
-      });
-    }
-    return apiSuccess(updated);
+      const [updated] = await tx
+        .update(widgetTemplates)
+        .set({ ...data, settings, updatedAt: new Date() })
+        .where(
+          and(
+            eq(widgetTemplates.id, id),
+            eq(widgetTemplates.tenantId, session.tenantId),
+          ),
+        )
+        .returning();
+
+      // Deleted since the lock was taken (#2012).
+      if (!updated) return notFound();
+
+      if (data.query !== undefined && data.query !== result.template.query) {
+        auditTools(request, session, result.tools, "tool.update", {
+          changed: ["query"],
+        });
+      }
+      return apiSuccess(updated);
+    });
   } catch (err) {
     return handleRouteError(err);
   }
+}
+
+/** Why the edited template could no longer back its tools, or null. */
+function editProblem(
+  result: {
+    template: {
+      chartType: string;
+      query: string;
+      connectorType: string | null;
+    };
+    connectionTypes: string[];
+  },
+  data: { chartType?: string; query?: string; connectorType?: string },
+): string | null {
+  const next = {
+    chartType: data.chartType ?? result.template.chartType,
+    query: data.query ?? result.template.query,
+  };
+  const connectorType = data.connectorType ?? result.template.connectorType;
+  return (
+    toolTemplateProblem(next) ??
+    (result.connectionTypes.some((t) => connectorMismatch(connectorType, t))
+      ? "A tool runs this query on another kind of connection."
+      : null)
+  );
 }
 
 export async function DELETE(
@@ -159,21 +182,28 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const result = await requireOwnedTemplate(id);
-    if ("error" in result) return result.error;
-    const { tenantId } = result.session;
+    const session = await requireSession();
+    if (!session.canWrite) return forbidden();
 
-    await db
-      .delete(widgetTemplates)
-      .where(
-        and(eq(widgetTemplates.id, id), eq(widgetTemplates.tenantId, tenantId)),
-      );
+    return await db.transaction(async (tx) => {
+      const result = await lockOwnedTemplate(tx, session, id);
+      if ("error" in result) return result.error;
 
-    // The tools it backed went with it (the foreign key cascades).
-    auditTools(request, result.session, result.tools, "tool.delete", {
-      cause: "template deleted",
+      await tx
+        .delete(widgetTemplates)
+        .where(
+          and(
+            eq(widgetTemplates.id, id),
+            eq(widgetTemplates.tenantId, session.tenantId),
+          ),
+        );
+
+      // The tools it backed went with it (the foreign key cascades).
+      auditTools(request, session, result.tools, "tool.delete", {
+        cause: "template deleted",
+      });
+      return apiSuccess({ deleted: true });
     });
-    return apiSuccess({ deleted: true });
   } catch (err) {
     return handleRouteError(err);
   }

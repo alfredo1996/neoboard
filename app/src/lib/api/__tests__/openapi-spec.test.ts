@@ -2150,3 +2150,20 @@ describe("the MCP operation (#1694)", () => {
     expect(post.security).toEqual([{ BearerAuth: [] }]);
   });
 });
+
+describe("the tool operations (#2419)", () => {
+  it("offer the browser session only: a key, a tool manager's too, is refused", () => {
+    const paths = SPEC.paths as unknown as Record<
+      string,
+      Record<string, { security?: unknown }>
+    >;
+    const ops = [
+      paths["/api/tools"].get,
+      paths["/api/tools"].post,
+      paths["/api/tools/{id}"].patch,
+      paths["/api/tools/{id}"].delete,
+    ];
+    expect(ops).toHaveLength(4);
+    for (const op of ops) expect(op.security).toEqual([{ CookieAuth: [] }]);
+  });
+});

@@ -6,6 +6,7 @@ const mockAuditRequest = vi.fn();
 const mockUsableConnection = vi.fn();
 const selectQueue: unknown[][] = [];
 const updates: Record<string, unknown>[] = [];
+const locks: string[] = [];
 let deleted = 0;
 
 class ForbiddenError extends Error {}
@@ -25,27 +26,31 @@ vi.mock("@/lib/db", () => {
     then: (resolve: (v: unknown) => void) => resolve(selectQueue.shift() ?? []),
   };
   for (const m of ["select", "from", "where", "limit"]) chain[m] = () => chain;
-  return {
-    db: {
-      select: () => chain,
-      update: () => ({
-        set: (v: Record<string, unknown>) => {
-          updates.push(v);
-          return {
-            where: () => ({
-              returning: () => Promise.resolve([{ id: "tool1", ...v }]),
-            }),
-          };
-        },
-      }),
-      delete: () => ({
-        where: () => {
-          deleted += 1;
-          return Promise.resolve();
-        },
-      }),
-    },
+  chain.for = (mode: string) => {
+    locks.push(mode);
+    return chain;
   };
+  const db = {
+    select: () => chain,
+    transaction: (cb: (tx: unknown) => unknown) => cb(db),
+    update: () => ({
+      set: (v: Record<string, unknown>) => {
+        updates.push(v);
+        return {
+          where: () => ({
+            returning: () => Promise.resolve([{ id: "tool1", ...v }]),
+          }),
+        };
+      },
+    }),
+    delete: () => ({
+      where: () => {
+        deleted += 1;
+        return Promise.resolve();
+      },
+    }),
+  };
+  return { db };
 });
 
 const admin = { userId: "a1", tenantId: "t1", role: "admin", canWrite: true };
@@ -68,7 +73,12 @@ const template = {
   connectorType: "kind-a",
   query: "RETURN $param_year",
 };
-const connection = { id: "c1", type: "kind-a", name: "Movies" };
+const connection = {
+  id: "c1",
+  type: "kind-a",
+  name: "Movies",
+  allowPerCardDb: true,
+};
 
 const ctx = { params: Promise.resolve({ id: "tool1" }) };
 const patch = (payload: unknown) =>
@@ -88,6 +98,7 @@ describe("/api/tools/[id]", () => {
     vi.clearAllMocks();
     selectQueue.length = 0;
     updates.length = 0;
+    locks.length = 0;
     deleted = 0;
     mockResolveApiKeyAuth.mockResolvedValue(null);
     mockRequireSession.mockResolvedValue(admin);
@@ -138,7 +149,12 @@ describe("/api/tools/[id]", () => {
       action: "tool.update",
       resourceType: "tool",
       resourceId: "tool1",
-      details: { tool: "saved_actors_per_movie", changed: ["enabled"] },
+      details: {
+        tool: "saved_actors_per_movie",
+        templateId: "tpl1",
+        connectionId: "c1",
+        changed: ["enabled"],
+      },
     });
   });
 
@@ -181,7 +197,55 @@ describe("/api/tools/[id]", () => {
       action: "tool.delete",
       resourceType: "tool",
       resourceId: "tool1",
-      details: { tool: "saved_actors_per_movie" },
+      details: {
+        tool: "saved_actors_per_movie",
+        templateId: "tpl1",
+        connectionId: "c1",
+      },
+    });
+  });
+
+  describe("review round (F5, F6, V5)", () => {
+    it("audits only what changed: a description sent with the connection it already has is a description change", async () => {
+      selectQueue.push([tool], [connection]);
+      await route.PATCH(
+        patch({ description: "New words.", connectionId: "c1" }),
+        ctx,
+      );
+      expect(mockAuditRequest.mock.calls[0][1].details).toEqual({
+        tool: "saved_actors_per_movie",
+        templateId: "tpl1",
+        connectionId: "c1",
+        changed: ["description"],
+      });
+    });
+
+    it("switching a tool back on re-checks its template under a share lock", async () => {
+      selectQueue.push(
+        [{ ...tool, enabled: false }],
+        [connection],
+        [{ ...template, query: "RETURN $param_limit" }],
+      );
+      const res = await route.PATCH(patch({ enabled: true }), ctx);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.details).toEqual({
+        field: "templateId",
+      });
+      expect(locks).toEqual(["share"]);
+      expect(updates).toHaveLength(0);
+    });
+
+    it("refuses a database on a connection that does not allow one per query, beside its field", async () => {
+      selectQueue.push(
+        [tool],
+        [connection],
+        [template],
+        [{ ...connection, allowPerCardDb: false }],
+      );
+      const res = await route.PATCH(patch({ database: "movies" }), ctx);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.details).toEqual({ field: "database" });
+      expect(updates).toHaveLength(0);
     });
   });
 });

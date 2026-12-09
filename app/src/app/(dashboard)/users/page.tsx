@@ -2,6 +2,7 @@
 
 import { DOCS_LINKS } from "@/lib/docs-links";
 import { returnFocus } from "@/lib/return-focus";
+import { effectiveCanManageTools } from "@/lib/auth/can-write";
 import {
   useState,
   useMemo,
@@ -290,16 +291,23 @@ export default function UsersPage() {
   /** The line under the name: the email, and a tag for a tool manager (#2419). */
   function describeUser(u: UserListItem) {
     const email = u.name && u.email ? u.email : undefined;
-    if (u.role !== "creator" || !u.canManageTools) return email;
+    // Admins always manage tools: a tag on every admin row would say nothing.
+    if (
+      u.role !== "creator" ||
+      !effectiveCanManageTools(u.role, u.canManageTools, u.canWrite)
+    ) {
+      return email;
+    }
+    // Before the email: the line truncates at its end, which would clip the tag.
     return (
       <>
+        <Tag>Manages tools</Tag>
         {email && (
           <>
-            <span>{email}</span>
             {" · "}
+            <span>{email}</span>
           </>
         )}
-        <Tag>Manages tools</Tag>
       </>
     );
   }
@@ -565,7 +573,7 @@ export default function UsersPage() {
         action="Delete"
         object="user"
         name={dialogNameOf(users?.find((u) => u.id === deleteTarget) ?? null)}
-        consequences="Their dashboards, connections, widget templates and API keys are deleted with them. This can't be undone."
+        consequences="Their dashboards, connections, widget templates (and any tool built on one) and API keys are deleted with them. This can't be undone."
         returnFocusTo={returnFocusTo}
         onConfirm={() => {
           if (deleteTarget) {
