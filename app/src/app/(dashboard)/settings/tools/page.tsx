@@ -33,7 +33,7 @@ import { SettingsTabs } from "../settings-tabs";
 import { useSettingsCrumb } from "../settings-crumb";
 import { ToolDialog } from "./tool-dialog";
 
-const COLUMNS = ["Connection", "Parameters", "Created by", "State"];
+const COLUMNS = ["Tool", "Connection", "Parameters", "Created by", "State"];
 
 const countOf = (n: number) => `${n} ${n === 1 ? "parameter" : "parameters"}`;
 
