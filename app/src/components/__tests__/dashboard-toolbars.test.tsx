@@ -55,13 +55,7 @@ const crumbs = () => screen.getByRole("navigation", { name: "breadcrumb" });
 describe("DashboardViewToolbar", () => {
   it("shows breadcrumb, title, meta and the view actions in the kit header", async () => {
     const onEdit = vi.fn();
-    render(
-      <DashboardViewToolbar
-        {...viewProps}
-        onEdit={onEdit}
-        tabs={<div data-testid="tabs" />}
-      />,
-    );
+    render(<DashboardViewToolbar {...viewProps} onEdit={onEdit} />);
 
     expect(
       within(crumbs()).getByRole("link", { name: "Dashboards" }),
@@ -74,7 +68,6 @@ describe("DashboardViewToolbar", () => {
       /Updated .* by Alice Demo · 12 widgets/,
     );
     expect(screen.getByTestId("auto-refresh-trigger")).toBeInTheDocument();
-    expect(screen.getByTestId("tabs")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Back/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Filters/ })).toBeNull();
 
@@ -348,7 +341,6 @@ describe("DashboardEditToolbar", () => {
         {...editProps}
         onSave={onSave}
         onAddWidget={onAddWidget}
-        tabs={<div data-testid="tabs" />}
       />,
     );
 
@@ -359,7 +351,6 @@ describe("DashboardEditToolbar", () => {
     expect(current).toHaveTextContent("Editing");
     expect(screen.getByText(/Updated/)).toHaveTextContent("· 1 widget");
     expect(screen.getByRole("button", { name: /Sharing/ })).toBeInTheDocument();
-    expect(screen.getByTestId("tabs")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Back/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Filters/ })).toBeNull();
 

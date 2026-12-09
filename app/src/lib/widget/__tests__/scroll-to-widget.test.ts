@@ -83,7 +83,6 @@ describe("scrollToWidgetWhenReady", () => {
       cb();
     }
 
-    // Should have queried 3 times (2 misses + 1 hit)
     expect(qsa).toHaveBeenCalledTimes(3);
     expect(el.scrollIntoView).toHaveBeenCalled();
   });

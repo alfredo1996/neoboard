@@ -2,6 +2,7 @@ import * as React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FiltersButton, type FiltersButtonItem } from "../filters-button";
+import { FilterStrip } from "../filter-strip";
 
 const item = (
   i: number,
@@ -72,7 +73,7 @@ describe("FiltersButton", () => {
     expect(screen.queryByLabelText(/ set$/)).toBeNull();
   });
 
-  it("lists set filters first, then unset ones as Any, with where each is set", () => {
+  it("lists set filters first, then unset ones as Not set, with where each is set", () => {
     open([item(1), item(2, "x"), item(3), item(4, "y")]);
     const rows = within(
       screen.getByRole("dialog", { name: "Filters" }),
@@ -82,7 +83,8 @@ describe("FiltersButton", () => {
     );
     expect(rows[0]).toHaveTextContent("x");
     expect(rows[0]).toHaveTextContent("on Page 2");
-    expect(rows[2]).toHaveTextContent("Any");
+    expect(rows[2]).toHaveTextContent("Not set");
+    expect(rows[2]).not.toHaveTextContent("Any");
   });
 
   it("has no search box at 8 filters", () => {
@@ -147,6 +149,11 @@ describe("FiltersButton", () => {
     expect(defaults.getByText("default")).toBeInTheDocument();
     const set = within(screen.getByRole("list", { name: "Set" }));
     expect(set.queryByText("default")).toBeNull();
+    // Clearing a default re-seeds it: no × on a row that holds one.
+    expect(screen.queryByRole("button", { name: "Clear Filter 2" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Clear Filter 1" }),
+    ).toBeInTheDocument();
   });
 
   it("shows no badge when only defaults are in place", () => {
@@ -157,7 +164,7 @@ describe("FiltersButton", () => {
   it("heads the list with Set and Not set, only for groups that have rows", () => {
     open([item(1), item(2, "x")]);
     expect(screen.getByText("Set")).toBeInTheDocument();
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Not set" })).toBeInTheDocument();
   });
 
   it("makes each group a list named by its heading", () => {
@@ -179,7 +186,7 @@ describe("FiltersButton", () => {
   it("has no Set heading when nothing is set", () => {
     open([item(1)]);
     expect(screen.queryByText("Set")).toBeNull();
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Not set" })).toBeInTheDocument();
   });
 
   it("finds a filter by its value as well as its name, and says when nothing matches", () => {
@@ -193,7 +200,7 @@ describe("FiltersButton", () => {
     expect(screen.getByText("No filter matches")).toBeInTheDocument();
   });
 
-  it("keeps focus on the row after its × is pressed, since the row turns into Any", () => {
+  it("keeps focus on the row after its × is pressed, since the row turns into Not set", () => {
     open([item(1, "a"), item(2, "b")]);
     fireEvent.click(screen.getByRole("button", { name: "Clear Filter 2" }));
     expect(
@@ -210,6 +217,27 @@ describe("FiltersButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear Filter 1" }));
     // The app sorts set filters first, so the cleared row changes group.
     rerender(<FiltersButton items={[item(2, "b"), item(1)]} {...props} />);
+    expect(
+      screen.getByRole("button", { name: "Go to Filter 1 selector" }),
+    ).toHaveFocus();
+  });
+
+  it("keeps focus on the menu's row when the filter bar, earlier on the page, shows a chip for the same filter (#2625)", () => {
+    const props = { onClear: vi.fn(), onClearAll: vi.fn() };
+    const page = (items: FiltersButtonItem[]) => (
+      <>
+        <FilterStrip
+          filters={[{ id: "p1", label: "Filter 1", value: "a" }]}
+          onRemove={() => {}}
+          onClearAll={() => {}}
+        />
+        <FiltersButton items={items} {...props} />
+      </>
+    );
+    const { rerender } = render(page([item(1, "a"), item(2, "b")]));
+    fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear Filter 1" }));
+    rerender(page([item(2, "b"), item(1)]));
     expect(
       screen.getByRole("button", { name: "Go to Filter 1 selector" }),
     ).toHaveFocus();
@@ -284,7 +312,7 @@ describe("FiltersButton", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
     fireEvent.click(screen.getByRole("button", { name: "Change Filter 1" }));
     fireEvent.click(screen.getByRole("button", { name: "tick" }));
-    // The row now reads "EU" (it was "Any"): its editor is still there.
+    // The row now reads "EU" (it was "Not set"): its editor is still there.
     expect(screen.getByRole("button", { name: "tick" })).toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Filter 1" }),

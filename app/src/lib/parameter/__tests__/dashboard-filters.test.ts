@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { buildDashboardFilters, filterClearNames } from "../dashboard-filters";
+import {
+  buildDashboardFilters,
+  buildFilterBar,
+  filterClearNames,
+} from "../dashboard-filters";
 import type { ParameterSourceMap } from "../collect-parameter-names";
 import type { ParameterEntry } from "@/stores/parameter-store";
 
@@ -142,7 +146,10 @@ describe("buildDashboardFilters", () => {
   describe("selector", () => {
     const sel = (id: string, page = "Overview") => ({
       ...src(id, "Region", page),
-      selector: { chartOptions: { parameterName: "region" } },
+      selector: {
+        chartOptions: { parameterName: "region" },
+        position: [0, 0, 0] as [number, number, number],
+      },
     });
     const chart = src("chart");
     it.each([
@@ -191,6 +198,7 @@ describe("buildDashboardFilters", () => {
         ...src("b", "Country"),
         selector: {
           chartOptions: { parentParameterName: "continent" },
+          position: [0, 0, 0] as [number, number, number],
         },
       };
       const [f] = buildDashboardFilters(
@@ -207,5 +215,79 @@ describe("buildDashboardFilters", () => {
 
   it("is empty for a dashboard with no filters", () => {
     expect(buildDashboardFilters({}, {})).toEqual([]);
+  });
+});
+
+describe("buildFilterBar (#2625)", () => {
+  const sel = (id: string, position: [number, number, number], label = id) => ({
+    ...src(id, label),
+    selector: { chartOptions: {}, position },
+  });
+  const barMap: ParameterSourceMap = {
+    // Declared out of order on purpose: the bar goes by position.
+    c: [sel("wc", [1, 0, 0], "Charlie")],
+    b: [sel("wb", [0, 2, 0], "Bravo")],
+    a: [sel("wa", [0, 0, 3], "Alpha")],
+    clicked: [src("wx", undefined)],
+  };
+  const ids = (p: Record<string, ParameterEntry> = {}) =>
+    buildFilterBar(barMap, p).map((f) => f.id);
+
+  it("gives every selector a chip in page, row, column order, set or not", () => {
+    expect(ids()).toEqual(["a", "b", "c"]);
+  });
+
+  it("never moves a chip when its filter is set", () => {
+    const set = {
+      c: { ...entry("x", "wc"), sourceType: "selector-widget" as const },
+    };
+    expect(ids(set)).toEqual(["a", "b", "c"]);
+  });
+
+  it("adds a click-action filter only while it is set, after the selector chips", () => {
+    const set = {
+      clicked: { ...entry("v", "wx"), sourceType: "click-action" as const },
+    };
+    expect(ids(set)).toEqual(["a", "b", "c", "clicked"]);
+  });
+
+  it("gives two selectors on one parameter one chip, placed by the earlier", () => {
+    const twice: ParameterSourceMap = {
+      shared: [sel("w1", [2, 0, 0]), sel("w2", [0, 0, 0])],
+      other: [sel("w3", [1, 0, 0])],
+    };
+    expect(buildFilterBar(twice, {}).map((f) => f.id)).toEqual([
+      "shared",
+      "other",
+    ]);
+  });
+  it("keeps a chip when selectors on equal positions swap nothing as one is set (tie by name)", () => {
+    const tied: ParameterSourceMap = {
+      b: [sel("w1", [0, 0, 0])],
+      a: [sel("w2", [0, 0, 0])],
+    };
+    const set = {
+      b: { ...entry("x", "w1"), sourceType: "selector-widget" as const },
+    };
+    expect(buildFilterBar(tied, {}).map((f) => f.id)).toEqual(["a", "b"]);
+    expect(buildFilterBar(tied, set).map((f) => f.id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps the chip of a selector whose name looks like a range companion", () => {
+    const own: ParameterSourceMap = {
+      price: [sel("w1", [0, 0, 0])],
+      price_min: [sel("w2", [0, 0, 1])],
+    };
+    const both = {
+      price: { ...entry("1", "w1"), sourceType: "selector-widget" as const },
+      price_min: {
+        ...entry("2", "w2"),
+        sourceType: "selector-widget" as const,
+      },
+    };
+    expect(buildFilterBar(own, both).map((f) => f.id)).toEqual([
+      "price",
+      "price_min",
+    ]);
   });
 });

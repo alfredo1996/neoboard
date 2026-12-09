@@ -658,8 +658,12 @@ describe("buildParameterSourceMap", () => {
           // So a gated widget can tell whether the selector feeding it sits
           // on a connection a sibling has found dead (#1678).
           connectionId: "c1",
-          // A selector carries what a filter's popover needs to render it (#2626).
-          selector: { chartOptions: { parameterName: "region" } },
+          selector: {
+            chartOptions: { parameterName: "region" },
+            database: undefined,
+            // Page, row, column: where the chip goes on the filter bar (#2625).
+            position: [0, 0, 0],
+          },
         },
       ],
     });
@@ -746,6 +750,45 @@ describe("buildParameterSourceMap", () => {
     expect(map.ruleParam[0].widgetId).toBe("w1");
   });
 
+  it("places a selector by its page, then its row, then its column, whatever the widget order", () => {
+    const sel = (id: string, name: string) => ({
+      id,
+      chartType: "parameter-select",
+      connectionId: "c1",
+      query: "",
+      settings: { chartOptions: { parameterName: name } },
+    });
+    const layout = makeLayout([
+      {
+        id: "p1",
+        title: "A",
+        widgets: [
+          sel("late", "late"),
+          sel("right", "right"),
+          sel("left", "left"),
+        ],
+        gridLayout: [
+          { i: "late", x: 0, y: 5, w: 4, h: 3 },
+          { i: "right", x: 6, y: 0, w: 4, h: 3 },
+          { i: "left", x: 0, y: 0, w: 4, h: 3 },
+        ],
+      },
+      {
+        id: "p2",
+        title: "B",
+        widgets: [sel("other", "other")],
+        gridLayout: [],
+      },
+    ] as DashboardLayoutV2["pages"]);
+    const map = buildParameterSourceMap(layout);
+    const at = (n: string) => map[n][0].selector?.position;
+    expect(at("left")).toEqual([0, 0, 0]);
+    expect(at("right")).toEqual([0, 0, 6]);
+    expect(at("late")).toEqual([0, 5, 0]);
+    // No grid item: after everything placed on its page.
+    expect(at("other")).toEqual([1, Infinity, Infinity]);
+  });
+
   it("collects multiple sources from different pages for the same param", () => {
     const layout = makeLayout([
       {
@@ -795,7 +838,11 @@ describe("buildParameterSourceMap", () => {
       pageTitle: "Page A",
       connectionId: "c1",
       label: "Selector A",
-      selector: { chartOptions: { parameterName: "region" } },
+      selector: {
+        chartOptions: { parameterName: "region" },
+        database: undefined,
+        position: [0, 0, 0],
+      },
     });
     // A click action is not a selector: no `selector` on its source.
     expect(map.region[1]).toEqual({

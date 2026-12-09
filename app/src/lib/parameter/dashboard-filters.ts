@@ -64,7 +64,9 @@ export function buildDashboardFilters(
   parameters: Record<string, ParameterEntry>,
 ): DashboardFilter[] {
   const setNames = new Set(Object.keys(parameters));
+  // A name a selector of its own defines is a filter, whatever it ends in.
   const isCompanion = (name: string) =>
+    !sourceMap[name]?.some((s) => s.selector) &&
     COMPANION_SUFFIXES.some(
       (s) => name.endsWith(s) && setNames.has(name.slice(0, -s.length)),
     );
@@ -118,4 +120,33 @@ export function buildDashboardFilters(
     .map((name) => make(name))
     .sort(byLabel);
   return [...set, ...unset];
+}
+
+const byPosition = (a: number[], b: number[]) =>
+  a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || 0;
+
+/**
+ * What the pinned filter bar shows (#2625): one chip per selector parameter,
+ * set or not, in the order the page lays them out (page, row, column; two
+ * selectors on one parameter sit where the earlier is), so a chip never moves
+ * when it is set. A filter only a click action or a URL sets follows them,
+ * while it is set.
+ */
+export function buildFilterBar(
+  sourceMap: ParameterSourceMap,
+  parameters: Record<string, ParameterEntry>,
+): DashboardFilter[] {
+  const all = buildDashboardFilters(sourceMap, parameters);
+  const placed = all
+    .filter((f) => f.selector)
+    .map((f) => ({
+      f,
+      at: (sourceMap[f.id] ?? [])
+        .flatMap((s) => (s.selector ? [s.selector.position] : []))
+        .sort(byPosition)[0],
+    }))
+    // Equal positions fall back to the name, which setting a filter cannot change.
+    .sort((a, b) => byPosition(a.at, b.at) || a.f.id.localeCompare(b.f.id));
+  const rest = all.filter((f) => !f.selector && f.value !== undefined);
+  return [...placed.map((p) => p.f), ...rest];
 }

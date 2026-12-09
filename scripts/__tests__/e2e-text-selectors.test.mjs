@@ -114,7 +114,7 @@ const BASELINE = {
   "dashboard-connection-reassign.spec.ts": { role: 11, text: 2 },
   "dashboard-editor.spec.ts": { role: 12 },
   "dashboard-export-error.spec.ts": { role: 2 },
-  "dashboard-filters.spec.ts": { role: 4 },
+  "dashboard-filters.spec.ts": { role: 3 },
   "dashboard-header.spec.ts": { role: 1, text: 1 },
   "dashboard-metadata.spec.ts": { role: 5, text: 1 },
   "dashboard-portability.spec.ts": { role: 13, text: 6 },

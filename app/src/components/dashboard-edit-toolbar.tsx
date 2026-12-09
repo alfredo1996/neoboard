@@ -16,8 +16,6 @@ interface DashboardEditToolbarProps {
   updatedAt: string | Date;
   updatedByName?: string | null;
   widgetCount: number;
-  /** The page tabs, under the title: only when there are 2+ pages. */
-  tabs?: React.ReactNode;
   /** The Filters button; beside Sharing, absent on a dashboard with no filters (#2297). */
   filters?: React.ReactNode;
   /** Given while the dashboard has one page and so no tabs row. */
@@ -56,7 +54,6 @@ export function DashboardEditToolbar({
   updatedAt,
   updatedByName,
   widgetCount,
-  tabs,
   filters,
   onAddPage,
   isAdmin,
@@ -99,7 +96,6 @@ export function DashboardEditToolbar({
           isPublic={isPublic}
         />
       }
-      tabs={tabs}
       actions={
         <>
           <Button

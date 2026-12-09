@@ -143,7 +143,12 @@ export interface ParameterSource {
   /** Title of the parameter-select widget that sets it: the parameter's name on the page (#2232). */
   label?: string;
   /** Present when the source is a parameter-select widget: what its popover needs (#2626). */
-  selector?: { chartOptions: Record<string, unknown>; database?: string };
+  selector?: {
+    chartOptions: Record<string, unknown>;
+    database?: string;
+    /** Page index, row, column: where its chip sits on the filter bar (#2625). */
+    position: [number, number, number];
+  };
 }
 
 export type ParameterSourceMap = Record<string, ParameterSource[]>;
@@ -152,6 +157,43 @@ function selectorTitle(widget: DashboardWidget): string | undefined {
   const t = widget.settings?.title;
   if (widget.chartType !== "parameter-select") return undefined;
   return typeof t === "string" && t.trim() ? t.trim() : undefined;
+}
+
+/** One widget as the source of the parameters it sets. */
+function parameterSource(
+  widget: DashboardWidget,
+  page: DashboardPage,
+  pageIndex: number,
+): ParameterSource {
+  const cell = page.gridLayout.find((g) => g.i === widget.id);
+
+  const titleSetting = widget.settings?.title;
+  const widgetTitle =
+    titleSetting && typeof titleSetting === "string"
+      ? titleSetting
+      : widget.chartType;
+
+  return {
+    widgetId: widget.id,
+    widgetTitle,
+    untitled:
+      widgetTitle === widget.chartType && !titleSetting ? true : undefined,
+    pageId: page.id,
+    pageTitle: page.title,
+    connectionId: widget.connectionId,
+    label: selectorTitle(widget),
+    selector:
+      widget.chartType === "parameter-select"
+        ? {
+            chartOptions: (widget.settings?.chartOptions ?? {}) as Record<
+              string,
+              unknown
+            >,
+            database: widget.database,
+            position: [pageIndex, cell?.y ?? Infinity, cell?.x ?? Infinity],
+          }
+        : undefined,
+  };
 }
 
 /**
@@ -166,37 +208,11 @@ export function buildParameterSourceMap(
 ): ParameterSourceMap {
   const map: ParameterSourceMap = {};
 
-  for (const page of layout.pages) {
+  layout.pages.forEach((page, pageIndex) => {
     for (const widget of page.widgets) {
       const paramNames = getWidgetParameterNames(widget);
       if (paramNames.length === 0) continue;
-
-      const titleSetting = widget.settings?.title;
-      const widgetTitle =
-        titleSetting && typeof titleSetting === "string"
-          ? titleSetting
-          : widget.chartType;
-
-      const source: ParameterSource = {
-        widgetId: widget.id,
-        widgetTitle,
-        untitled:
-          widgetTitle === widget.chartType && !titleSetting ? true : undefined,
-        pageId: page.id,
-        pageTitle: page.title,
-        connectionId: widget.connectionId,
-        label: selectorTitle(widget),
-        selector:
-          widget.chartType === "parameter-select"
-            ? {
-                chartOptions: (widget.settings?.chartOptions ?? {}) as Record<
-                  string,
-                  unknown
-                >,
-                database: widget.database,
-              }
-            : undefined,
-      };
+      const source = parameterSource(widget, page, pageIndex);
 
       for (const name of paramNames) {
         if (!map[name]) {
@@ -209,7 +225,7 @@ export function buildParameterSourceMap(
         }
       }
     }
-  }
+  });
 
   return map;
 }

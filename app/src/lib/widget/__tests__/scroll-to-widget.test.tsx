@@ -32,6 +32,40 @@ describe("scrollAndHighlight", () => {
     expect(el.scrollIntoView).toHaveBeenCalled();
   });
 
+  // #2625: the pinned block covers the top of the scroller (the scroller's
+  // scroll-padding-top keeps what we jump to below it). A card taller than the
+  // room left cannot be centred without its top going under the block.
+  it.each([
+    ["a card that fits the room left is centred", 300, "center"],
+    ["a card taller than the room left starts below the block", 750, "start"],
+  ])("%s", (_n, cardHeight, block) => {
+    const scroller = document.createElement("main");
+    scroller.style.overflowY = "scroll";
+    scroller.style.scrollPaddingTop = "100px";
+    Object.defineProperty(scroller, "clientHeight", { value: 800 });
+    document.body.appendChild(scroller);
+    const el = document.createElement("div");
+    el.setAttribute("data-widget-id", "w-1");
+    el.getBoundingClientRect = () => ({ height: cardHeight }) as DOMRect;
+    scroller.appendChild(el);
+
+    scrollAndHighlight("w-1");
+
+    expect(el.scrollIntoView).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block,
+    });
+  });
+
+  it("centres when no ancestor scrolls", () => {
+    const el = mountWidget();
+    scrollAndHighlight("w-1");
+    expect(el.scrollIntoView).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block: "center",
+    });
+  });
+
   it("clears the highlight when the animation ends", () => {
     const el = mountWidget();
     scrollAndHighlight("w-1");

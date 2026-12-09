@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CardContainer } from "./card-container";
 import { CardRefreshContext, useRefreshHold } from "./card-refresh-context";
@@ -9,11 +9,6 @@ import {
   useDrivenLabel,
   useSetLit,
 } from "./filter-lit-context";
-import { FilterStrip } from "@neoboard/components/kit";
-import { scrollAndHighlight } from "@/lib/widget/scroll-to-widget";
-import { filterSelectorEditor } from "@/components/filter-selector-editor";
-import { buildDashboardFilters } from "@/lib/parameter/dashboard-filters";
-import { useFilterBarShown } from "@/hooks/use-filter-bar-shown";
 import { useFilterLit } from "@/hooks/use-filter-lit";
 import { useWidgetSourceLine } from "@/hooks/use-widget-source-line";
 import { interpolateTitle } from "@/lib/widget/interpolate-title";
@@ -315,31 +310,6 @@ export function DashboardContainer({
   } | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
   const parameters = useParameterStore((s) => s.parameters);
-  const resetFilter = useParameterStore((s) => s.resetFilter);
-  const clearAll = useParameterStore((s) => s.clearAll);
-  const [barShown] = useFilterBarShown();
-  const stripFilters = useMemo(() => {
-    // The selector may sit on another page: the workspace switches to it.
-    const jump = (pageId: string | undefined, widgetId: string) => {
-      if (onNavigateToPage) onNavigateToPage(pageId ?? page.id, widgetId);
-      else scrollAndHighlight(widgetId);
-    };
-    return (
-      buildDashboardFilters(parameterSourceMap ?? {}, parameters)
-        // A chip means "differs from the dashboard as designed" (#1851).
-        .filter((f) => f.value !== undefined && !f.isDefault)
-        .map((f) => ({
-          id: f.id,
-          label: f.label,
-          value: f.value ?? "",
-          title: f.title,
-          editor: filterSelectorEditor(f.selector, jump),
-          onSelect: f.sourceWidgetId
-            ? () => jump(f.pageId, f.sourceWidgetId!)
-            : undefined,
-        }))
-    );
-  }, [parameterSourceMap, parameters, onNavigateToPage, page.id]);
   const labelOf = (n: string) => paramLabel(n, parameterSourceMap);
   const displayTitle = (widget: DashboardWidget) =>
     interpolateTitle(getWidgetDisplayTitle(widget), parameters, labelOf);
@@ -478,14 +448,6 @@ export function DashboardContainer({
   return (
     <ConnectionNamesProvider value={connectionNames}>
       <GraphExpansionAccessProvider value={canExpandGraph}>
-        {barShown && (
-          <FilterStrip
-            className="mb-3"
-            filters={stripFilters}
-            onRemove={resetFilter}
-            onClearAll={clearAll}
-          />
-        )}
         <div className="w-full min-w-0">
           <FilterLitProvider
             page={page}

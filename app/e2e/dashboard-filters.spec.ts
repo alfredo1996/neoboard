@@ -78,14 +78,14 @@ test("the header lists every filter, clears one and jumps to a selector", async 
 
     await button.click();
     const list = page.getByRole("dialog", { name: "Filters" });
-    // 12 filters is over the search threshold, and the unset one reads Any.
+    // 12 filters is over the search threshold, and the unset one reads Not set.
     await expect(
       list.getByRole("searchbox", { name: "Find a filter" }),
     ).toBeVisible();
     const rows = list.getByRole("listitem");
     await expect(rows).toHaveCount(SET + 1);
     await expect(rows.last()).toContainText("Filter 12");
-    await expect(rows.last()).toContainText("Any");
+    await expect(rows.last()).toContainText("Not set");
 
     // Clear one: the count drops and that row is back on its default.
     await list
@@ -140,9 +140,15 @@ test("the strip stays one 44px line with 11 filters set, and scrolls", async ({
     await strip(page).getByLabel("More filters").click();
     await expect(strip(page).getByLabel("Earlier filters")).toBeVisible();
 
-    await strip(page).getByRole("button", { name: "Clear all" }).click();
-    await expect(strip(page)).toHaveCount(0);
-    // The button stays: every filter is still listed, now as Any.
+    await strip(page)
+      .getByRole("button", { name: "Clear all", exact: true })
+      .click();
+    // Every selector keeps its chip, back on its default, with nothing to clear.
+    await expect(strip(page).getByRole("listitem")).toHaveCount(SET);
+    await expect(
+      strip(page).getByRole("button", { name: "Clear all", exact: true }),
+    ).toHaveCount(0);
+    // The button stays: every filter is still listed.
     await expect(page.getByRole("button", { name: /^Filters/ })).toBeVisible();
   } finally {
     await cleanup();
@@ -166,7 +172,7 @@ test("a dashboard with no filters has no Filters button", async ({
   }
 });
 
-test("the filter bar can be hidden from the Filters menu, and stays hidden", async ({
+test("the filter bar folds to a thin line from the Filters menu, and stays folded (#2625)", async ({
   authPage,
   page,
 }) => {
@@ -176,7 +182,7 @@ test("the filter bar can be hidden from the Filters menu, and stays hidden", asy
   const { id, cleanup } = await seed(page.request, 3, 3);
   try {
     await page.goto(`/${id}${linked(3)}`);
-    const button = page.getByRole("button", { name: /^Filters/ });
+    const button = page.getByRole("button", { name: /^Filters(?! ·)/ });
     await expect(strip(page)).toBeVisible({ timeout: 15_000 });
 
     await button.click();
@@ -185,26 +191,32 @@ test("the filter bar can be hidden from the Filters menu, and stays hidden", asy
       .getByRole("switch", { name: "Show filter bar", exact: true });
     await expect(sw).toBeChecked();
     await sw.click();
-    await expect(strip(page)).toHaveCount(0);
+    await expect(strip(page).getByRole("list")).toHaveCount(0);
+    await expect(
+      strip(page).getByRole("button", { name: /^Filters · 3 set/ }),
+    ).toBeVisible();
     await expect(button.getByLabel("3 set")).toBeVisible();
 
     // The link is stripped of what it brought: arrive by it again.
     await page.goto(`/${id}${linked(3)}`);
     await expect(button.getByLabel("3 set")).toBeVisible({ timeout: 15_000 });
-    await expect(strip(page)).toHaveCount(0);
+    await expect(
+      strip(page).getByRole("button", { name: /^Filters · 3 set/ }),
+    ).toBeVisible();
+    await expect(strip(page).getByRole("list")).toHaveCount(0);
 
     await button.click();
     await page
       .getByRole("dialog", { name: "Filters", exact: true })
       .getByRole("switch", { name: "Show filter bar", exact: true })
       .click();
-    await expect(strip(page)).toBeVisible();
+    await expect(strip(page).getByRole("list")).toBeVisible();
   } finally {
     await cleanup();
   }
 });
 
-test("defaults leave the bar empty until a filter is changed (#1851)", async ({
+test("defaults are chips with no ×, until a filter is changed (#1851, #2625)", async ({
   authPage,
   page,
 }) => {
@@ -218,8 +230,11 @@ test("defaults leave the bar empty until a filter is changed (#1851)", async ({
     await expect(page.locator("#param-text-f1")).toHaveValue("value 1", {
       timeout: 15_000,
     });
-    // Five defaults are in force, and none of them is a chip or a count.
-    await expect(strip(page)).toHaveCount(0);
+    // Five defaults are in force: five chips, none with a ×, no count.
+    await expect(strip(page).getByRole("listitem")).toHaveCount(5);
+    await expect(
+      strip(page).getByRole("button", { name: /^Remove / }),
+    ).toHaveCount(0);
     await expect(button.getByLabel(/ set$/)).toHaveCount(0);
     await button.click();
     const list = page.getByRole("dialog", { name: "Filters", exact: true });
@@ -230,7 +245,8 @@ test("defaults leave the bar empty until a filter is changed (#1851)", async ({
     await page.locator("#param-text-f2").fill("changed");
     await expect(strip(page)).toBeVisible();
     await expect(strip(page)).toContainText("changed");
-    await expect(strip(page)).not.toContainText("value 1");
+    await expect(strip(page)).toContainText("Filter 1: value 1");
+    await expect(strip(page)).not.toContainText("Filter 2: value 2");
     await expect(button.getByLabel("1 set")).toBeVisible();
   } finally {
     await cleanup();
@@ -260,9 +276,12 @@ test("Clear all resets to the defaults: bar empty, a changed default back (#1851
       .getByRole("button", { name: "Clear all", exact: true })
       .click();
 
-    // The bar is empty, the changed default is back, the hand-set one is gone,
-    // and the untouched default stays applied.
-    await expect(strip(page)).toHaveCount(0);
+    // Nothing differs from the defaults now, so no chip has a ×, the changed
+    // default is back, the hand-set one is gone, and the untouched default
+    // stays applied.
+    await expect(
+      strip(page).getByRole("button", { name: /^Remove / }),
+    ).toHaveCount(0);
     await expect(page.locator("#param-text-f2")).toHaveValue("value 2");
     await expect(page.locator("#param-text-f1")).toHaveValue("value 1");
     await expect(page.locator("#param-text-f3")).toHaveValue("");
