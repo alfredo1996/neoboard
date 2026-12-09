@@ -15,15 +15,21 @@ export function isValidSlug(slug: string): boolean {
   return SLUG.test(slug);
 }
 
+/** Without its leading and trailing underscores; a loop, so no regex backtracks. */
+function trimUnderscores(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === "_") start++;
+  while (end > start && text[end - 1] === "_") end--;
+  return text.slice(start, end);
+}
+
 /** A slug proposed from a template's name; "" when nothing usable is left. */
 export function proposeSlug(name: string): string {
-  let slug = name
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "_")
-    .replaceAll(/^_+|_+$/g, "");
+  let slug = trimUnderscores(name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "_"));
   if (slug === "") return "";
   if (!/^[a-z]/.test(slug)) slug = `q_${slug}`;
-  return slug.slice(0, 48).replace(/_+$/, "");
+  return trimUnderscores(slug.slice(0, 48));
 }
 
 /** The `$param_` names of one query, once each, in order of appearance. */

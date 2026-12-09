@@ -29,6 +29,9 @@ describe("proposeSlug", () => {
   it.each([
     ["Actors per movie", "actors_per_movie"],
     ["  Orders -- by Month!! ", "orders_by_month"],
+    ["__ underscores __", "underscores"],
+    // The cut at 48 lands on the separator, which must not end the slug.
+    [`${"a".repeat(47)} b`, "a".repeat(47)],
     ["2024 sales", "q_2024_sales"],
     ["Über Café", "ber_caf"],
     ["", ""],

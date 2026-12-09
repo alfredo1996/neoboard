@@ -11,6 +11,8 @@ export interface UserSort {
   direction: "ascending" | "descending";
 }
 export type UserStatusFilter = "all" | "active" | "disabled";
+/** What a row's menu offers for one permission; null offers nothing. */
+export type PermissionAction = "grant" | "revoke" | null;
 
 /** "N people · M disabled" (the mock's page meta). */
 export function userListMeta(users: readonly UserListItem[]): string {
@@ -75,15 +77,15 @@ export function userMenuActions(
   isSelf: boolean,
 ): {
   roles: UserRole[];
-  write: "grant" | "revoke" | null;
-  tools: "grant" | "revoke" | null;
+  write: PermissionAction;
+  tools: PermissionAction;
 } {
   if (isSelf) return { roles: [], write: null, tools: null };
   const roles = (Object.keys(ROLE_LABELS) as UserRole[]).filter(
     (r) => r !== u.role,
   );
-  let write: "grant" | "revoke" | null = null;
-  let tools: "grant" | "revoke" | null = null;
+  let write: PermissionAction = null;
+  let tools: PermissionAction = null;
   if (u.role === "creator") {
     write = u.canWrite ? "revoke" : "grant";
     // Admins always manage tools and a reader cannot; a creator needs write

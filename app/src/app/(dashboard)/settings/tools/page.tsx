@@ -64,14 +64,21 @@ function ToolRow({
       variant: "destructive",
     });
 
+  const meta = [
+    `Query: ${tool.templateName}`,
+    `${tool.connectionName} (${connectionLabel})`,
+    countOf(tool.paramNames.length),
+    tool.createdByName ? `by ${tool.createdByName}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <li className="flex items-center gap-4 px-4 py-3">
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="break-all font-mono text-sm font-medium">{tool.name}</p>
         <p className="text-sm text-foreground-2">{tool.description}</p>
-        <p className="text-xs text-muted-foreground">
-          {`Query: ${tool.templateName} · ${tool.connectionName} (${connectionLabel}) · ${countOf(tool.paramNames.length)}${tool.createdByName ? ` · by ${tool.createdByName}` : ""}`}
-        </p>
+        <p className="text-xs text-muted-foreground">{meta}</p>
         {!tool.canChange && (
           <p className="text-xs text-muted-foreground">{REFUSAL}</p>
         )}

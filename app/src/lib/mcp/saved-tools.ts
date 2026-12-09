@@ -26,7 +26,7 @@ const MAX_SAVED_TOOLS = 200;
  * unlisted and a call by name answers "unknown tool". Tenant and user come
  * from the key's session only.
  */
-async function loadSavedTools(session: McpSession) {
+function loadSavedTools(session: McpSession) {
   return db
     .select({
       slug: mcpTools.slug,

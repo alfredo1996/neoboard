@@ -88,10 +88,7 @@ export async function templateTools(
 }
 
 /** The tools on one connection, for the usage answer and the cascade audit. */
-export async function toolsOfConnection(
-  tenantId: string,
-  connectionId: string,
-) {
+export function toolsOfConnection(tenantId: string, connectionId: string) {
   return db
     .select({ id: mcpTools.id, slug: mcpTools.slug })
     .from(mcpTools)
@@ -127,7 +124,7 @@ export function auditTools(
  * The tools that go when a user does: their templates' tools, by the foreign
  * key cascade. Read before the delete, for one audit row each.
  */
-export async function toolsOfCreator(tenantId: string, userId: string) {
+export function toolsOfCreator(tenantId: string, userId: string) {
   return db
     .select({ id: mcpTools.id, slug: mcpTools.slug })
     .from(mcpTools)
