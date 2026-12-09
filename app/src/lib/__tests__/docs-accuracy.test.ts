@@ -422,6 +422,20 @@ describe("documentation accuracy", () => {
     expect(skill).toContain("MIGRATE_ON_START");
     expect(skill).toContain("there is no `--skip-migrations` CLI flag");
   });
+
+  it("the NeoDash guide says what the import does with a report's extra action rules (#882)", () => {
+    // #882 closed in June with the gap kept: the first rule is imported and
+    // the "Import notes" on the result name each widget that lost the others.
+    // The guide went on "tracking" the closed issue, and called the rules
+    // value-conditional, which they are not: a rule's `value` is a column of
+    // the clicked row (#2631).
+    const guide = readDoc(
+      "docs/src/content/docs/start-here/migration-from-neodash.mdx",
+    );
+    expect(guide).not.toContain("issues/882");
+    expect(guide).not.toMatch(/value-conditional/i);
+    expect(guide).toContain("**Import notes**");
+  });
 });
 
 describe("README.md works verbatim for a first-time reader (#1217)", () => {

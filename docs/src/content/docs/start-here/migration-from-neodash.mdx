@@ -200,11 +200,11 @@ You can override this from the **Auto-refresh** dropdown on the dashboard toolba
 
 ## Known limitations
 
-### Only the first click action rule per widget is converted
+### Only the first action rule of a report is imported
 
-NeoDash supports multiple value-conditional rules per widget — for example, clicking a row where the cell value is `"A"` sets one parameter, clicking a row where the value is `"B"` sets a different one. NeoBoard's click-action model represents a single rule per widget, so secondary rules are dropped on import.
+A NeoDash report can carry several action rules. A table can have two on the same column, for example, so that one click sets two parameters, each from its own column of the row. NeoBoard imports the first rule and drops the others. The **Import notes** shown when the import finishes name each widget that lost rules, and how many. In the source JSON, such a report has an `actionsRules` array with more than one entry.
 
-If your dashboards rely on multi-rule actions, you'll see fewer click bindings after import than in the original. Tracking this in [issue #882](https://github.com/alfredo1996/neoboard/issues/882) — affected widgets typically have an `actionsRules` array of length > 1 in the source JSON.
+Add what is missing by hand after the import: open the widget and, in Behavior, under Interaction, add a rule to its Click action. On a table each cell runs the first rule on its column, so one click still sets one parameter. To carry several columns in one click, build one value from them in the query, as the table's [click actions](/charts/table#click-actions) describe.
 
 ### Queries that referenced NeoDash-only built-ins
 
@@ -277,8 +277,8 @@ done
 - NeoBoard parameters need a parameter widget on the same dashboard page to provide values
 
 **Click actions on tables don't update parameters**
-- Confirm the imported widget has a `clickAction` configured (visible in the widget editor → Click Action tab)
-- If the source widget had multiple `actionsRules`, only the first one is imported — see [Known limitations](#known-limitations)
+- Confirm the imported widget has a click action: open it and look in Behavior, under Interaction
+- If the source report had more than one entry in `actionsRules`, only the first one is imported, and the **Import notes** said so — see [Known limitations](#known-limitations)
 
 **Layout looks wrong**
 - Grid positions are preserved from NeoDash, but NeoBoard uses a 12-column grid
