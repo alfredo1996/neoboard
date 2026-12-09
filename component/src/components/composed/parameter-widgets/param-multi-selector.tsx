@@ -1,10 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
-import { ParamLabel, useInlineScope, useParentLabelScope } from "./param-label";
+import {
+  ParamLabel,
+  useCardTitle,
+  useInlineScope,
+  useParentLabelScope,
+  useTitledName,
+} from "./param-label";
 import { humanizeParamName } from "@/lib/humanize-param-name";
-import { Button } from "@/components/ui/button";
 import { MultiSelectField } from "../multi-select-field";
 import {
   Command,
@@ -17,7 +21,11 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { joinIds, type ExternalLabelProps } from "./external-label";
+import {
+  joinIds,
+  qualifiedName,
+  type ExternalLabelProps,
+} from "./external-label";
 import { ParamWidgetSkeleton } from "./param-widget-skeleton";
 import { MultiSelectItem } from "../multi-select-item";
 
@@ -89,6 +97,9 @@ function ParamMultiSelector({
   const [open, setOpen] = React.useState(false);
   const listId = React.useId();
   const labelId = labelledBy ?? `param-multi-label-${parameterName}`;
+  const clearId = React.useId();
+  const titled = useCardTitle() !== undefined;
+  const { name, nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   // Closing unmounts the search box without cmdk reporting its value going
   // empty, so the caller would keep filtering on a term nobody can see (#1743).
@@ -196,32 +207,24 @@ function ParamMultiSelector({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      <div className="flex items-center justify-between">
-        <div>
-          {!labelledBy && (
-            <ParamLabel parameterName={parameterName} id={labelId} />
-          )}
+      {/* A block row keeps the untitled label line at its own height (#2645) */}
+      {!labelledBy && !titled && (
+        <div className="flex items-center">
+          <ParamLabel parameterName={parameterName} id={labelId} />
         </div>
-        {values.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-5 px-1 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => onChange([])}
-          >
-            <X className="h-3 w-3 mr-0.5" />
-            Clear
-          </Button>
-        )}
-      </div>
+      )}
+      {labelledBy && (
+        <span id={clearId} hidden>
+          Clear
+        </span>
+      )}
       <Popover open={open} onOpenChange={handleOpenChange}>
         <MultiSelectField
           id={id}
           aria-expanded={open}
           aria-controls={listId}
           aria-required={required || undefined}
-          aria-labelledby={labelId}
+          {...nameProps}
           aria-describedby={joinIds(hintId, describedBy)}
           aria-invalid={invalid || undefined}
           disabled={isWaitingForParent}
@@ -229,6 +232,8 @@ function ParamMultiSelector({
           maxDisplay={maxDisplay}
           placeholder={resolvedPlaceholder}
           onRemove={handleRemove}
+          onClear={() => onChange([])}
+          clearProps={qualifiedName(labelledBy, clearId, `Clear ${name}`, true)}
           padX="px-2.5"
           className="w-full border-input hover:border-input-hover has-[[role=combobox]:disabled]:hover:border-input has-[[role=combobox]:focus-visible]:border-ring has-[[role=combobox]:focus-visible]:ring-offset-1"
         />

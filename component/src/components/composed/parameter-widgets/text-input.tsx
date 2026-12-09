@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { ParamLabel, useParamLabelScope } from "./param-label";
+import { ParamLabel, useParamLabelScope, useTitledName } from "./param-label";
 import { humanizeParamName, typePrompt } from "@/lib/humanize-param-name";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ function TextInputParameter({
   const inputId = id ?? `param-text-${parameterName}`;
   const clearId = useId();
   const scopedLabel = useParamLabelScope();
+  const { name, nameProps } = useTitledName(parameterName, labelledBy);
 
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -47,7 +48,7 @@ function TextInputParameter({
       <div className="relative flex items-center">
         <Input
           id={inputId}
-          aria-labelledby={labelledBy}
+          {...nameProps}
           aria-required={required || undefined}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
@@ -66,12 +67,7 @@ function TextInputParameter({
             size="icon"
             className="absolute right-1 h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => onChange("")}
-            {...qualifiedName(
-              labelledBy,
-              clearId,
-              `Clear ${humanizeParamName(parameterName)}`,
-              true,
-            )}
+            {...qualifiedName(labelledBy, clearId, `Clear ${name}`, true)}
           >
             <X className="h-3 w-3" />
           </Button>

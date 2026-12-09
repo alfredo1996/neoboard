@@ -1,6 +1,6 @@
 "use client";
 
-import { ParamLabel } from "./param-label";
+import { ParamLabel, useTitledName } from "./param-label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 import type { ExternalLabelProps } from "./external-label";
@@ -50,13 +50,14 @@ function DateRelativePicker({
   describedBy,
 }: DateRelativePickerProps) {
   const labelId = labelledBy ?? `param-daterel-label-${parameterName}`;
+  const { nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   return (
     <div className={cn("space-y-1.5", className)}>
       {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
       <SegmentedControl
         id={id}
-        aria-labelledby={labelId}
+        {...nameProps}
         aria-describedby={describedBy}
         options={RELATIVE_DATE_PRESETS.map(({ key, label }) => ({
           value: key,

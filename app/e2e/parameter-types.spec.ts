@@ -119,7 +119,7 @@ test.describe("Parameter widget types", () => {
 
     try {
       await page.goto(`/${id}`);
-      const textInput = page.getByLabel("Q", { exact: true });
+      const textInput = page.getByLabel("Search", { exact: true });
       await textInput.waitFor({ state: "visible", timeout: 15_000 });
       await textInput.fill("matrix");
 
@@ -1099,6 +1099,101 @@ test.describe("Parameter widget types", () => {
       const edit = await measure();
       expect(edit.length).toBeGreaterThanOrEqual(3);
       for (const slack of edit) expect(slack).toBeGreaterThanOrEqual(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  // #2645: a titled card's header already names the selector, so no selector
+  // draws a label line of its own and the fields of one row share one top.
+  test("titled selectors of one row start at the same height, with and without a value (#2645)", async ({
+    page,
+  }) => {
+    const seedQuery =
+      "MATCH (p:Person) RETURN DISTINCT p.name AS value ORDER BY value LIMIT 5";
+    const mk = (id: string, type: string, name: string, extra = {}) => ({
+      id,
+      chartType: "parameter-select",
+      connectionId: "conn-neo4j-001",
+      query: "",
+      settings: {
+        title: name,
+        chartOptions: { parameterType: type, parameterName: id, ...extra },
+      },
+    });
+    const widgets = [
+      mk("m", "multi-select", "Actors", { seedQuery }),
+      mk("s1", "select", "Pick one", { seedQuery, searchable: true }),
+      mk("s2", "select", "Pick two", { seedQuery, searchable: true }),
+      mk("s3", "select", "Pick plain", { seedQuery, searchable: false }),
+      mk("d", "date", "Day"),
+      mk("t", "text", "Search"),
+    ];
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-titled-row ${uid()}`,
+      {
+        widgets,
+        gridLayout: widgets.map((w, k) => ({
+          i: w.id,
+          x: (k % 4) * 3,
+          y: Math.floor(k / 4) * 2,
+          w: 3,
+          h: 2,
+        })),
+      },
+    );
+    try {
+      await page.goto(`/${id}`);
+      const field = (role: "combobox" | "button" | "textbox", name: string) =>
+        page.getByRole(role, { name, exact: true });
+      const topOf = async (loc: ReturnType<typeof field>) =>
+        (await loc.boundingBox())!.y;
+      await expect(field("combobox", "Actors")).toBeVisible({
+        timeout: 15_000,
+      });
+      // Every card: the gap from its heading's bottom to its field's top.
+      const cards: [string, ReturnType<typeof field>][] = [
+        ["Actors", field("combobox", "Actors").locator("xpath=..")],
+        ["Pick one", field("combobox", "Pick one")],
+        ["Pick two", field("combobox", "Pick two")],
+        ["Pick plain", field("combobox", "Pick plain")],
+        ["Day", field("button", "Day")],
+        ["Search", field("textbox", "Search")],
+      ];
+      const gaps = async () =>
+        Promise.all(
+          cards.map(async ([title, loc]) => {
+            const head = (await page
+              .getByText(title, { exact: true })
+              .first()
+              .boundingBox())!;
+            return Math.round((await topOf(loc)) - (head.y + head.height));
+          }),
+        );
+      const tops = async (names: string[]) =>
+        Promise.all(
+          cards.filter(([t]) => names.includes(t)).map(([, l]) => topOf(l)),
+        );
+
+      const g0 = await gaps();
+      expect(g0).toEqual(g0.map(() => g0[0]));
+      const row1 = await tops(["Actors", "Pick one", "Pick two", "Pick plain"]);
+      expect(row1).toEqual(row1.map(() => row1[0]));
+      const row2 = await tops(["Day", "Search"]);
+      expect(row2[0]).toBe(row2[1]);
+
+      // With values: the multi-select shows a chip and ×, the text a value.
+      await field("combobox", "Actors").click();
+      await page.getByRole("option").first().click();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Clear Actors", exact: true }),
+      ).toBeVisible();
+      await field("textbox", "Search").fill("matrix");
+      await expect(field("button", "Clear Search")).toBeVisible();
+      const g1 = await gaps();
+      expect(g1).toEqual(g0);
     } finally {
       await cleanup();
     }
