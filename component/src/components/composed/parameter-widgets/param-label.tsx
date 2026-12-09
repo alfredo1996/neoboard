@@ -73,16 +73,20 @@ export function useOnPick(): (() => void) | undefined {
  * label) and not form-labelled (`labelledBy`). `name` is what a secondary
  * control ("Clear <name>", "<name> minimum") is named after.
  */
+export function useCardTitle(): string | undefined {
+  const label = useParamLabelScope();
+  // `||`: an empty title names nothing, so the parameter name stays (CR2).
+  return useInlineScope() ? undefined : label || undefined;
+}
+
 export function useTitledName(
   parameterName: string,
   labelledBy?: string,
   labelId = labelledBy,
 ) {
-  const label = useParamLabelScope();
-  const inline = useInlineScope();
-  const title = inline || labelledBy ? undefined : label;
+  const cardTitle = useCardTitle();
+  const title = labelledBy ? undefined : cardTitle;
   return {
-    title,
     name: title ?? humanizeParamName(parameterName),
     /** The control's own name: the title, else the label it points at. */
     nameProps: title ? { "aria-label": title } : { "aria-labelledby": labelId },
@@ -103,7 +107,7 @@ export function ParamLabel({
   >
 >) {
   const inline = useInlineScope();
-  if (useParamLabelScope() && !inline) return null; // titled card (#2645)
+  if (useCardTitle()) return null; // titled card (#2645)
   return (
     <Label
       {...props}

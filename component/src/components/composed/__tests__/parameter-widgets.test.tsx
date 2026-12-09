@@ -21,6 +21,7 @@ import {
 import { Field } from "../../ui/field";
 import { PARAM_SELECTOR_EMPTY_SENTINEL } from "../parameter-widgets/param-selector";
 import { ParamLabelScope } from "../parameter-widgets/param-label";
+import { ParamWidgetSkeleton } from "../parameter-widgets/param-widget-skeleton";
 
 // ─── TextInputParameter ───────────────────────────────────────────────────────
 
@@ -2508,16 +2509,25 @@ describe("selectors in a titled card (#2645)", () => {
     ],
   ];
 
+  const EXACT_NAMES: Record<string, string[]> = {
+    "number range (inputs)": ["Sales region minimum", "Sales region maximum"],
+    "number range (no inputs)": [
+      "Sales region minimum",
+      "Sales region maximum",
+    ],
+  };
+
   it.each(widgets)(
     "%s: no label line, the control is named by the title",
-    (_n, el, role) => {
+    (kind, el, role) => {
       const { container } = render(
         <ParamLabelScope label="Sales region">{el}</ParamLabelScope>,
       );
       expect(container.querySelector("label")).toBeNull();
-      expect(
-        screen.getAllByRole(role, { name: /Sales region/ }).length,
-      ).toBeGreaterThan(0);
+      const names = EXACT_NAMES[kind] ?? ["Sales region"];
+      for (const name of names) {
+        expect(screen.getAllByRole(role, { name }).length).toBeGreaterThan(0);
+      }
     },
   );
 
@@ -2566,4 +2576,120 @@ describe("selectors in a titled card (#2645)", () => {
     fireEvent.click(clear);
     expect(onChange).toHaveBeenCalledWith([]);
   });
+
+  it("multi-select in a form: the × is named after the form label, not the key", () => {
+    render(
+      <>
+        <span id="f-label">Region</span>
+        <ParamMultiSelector
+          parameterName="tags"
+          labelledBy="f-label"
+          options={[{ label: "Alpha", value: "a" }]}
+          values={["a"]}
+          onChange={noop}
+        />
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "Clear Region" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /tags/i })).toBeNull();
+  });
+
+  it("multi-select: the × is disabled with the field", () => {
+    render(
+      <ParamMultiSelector
+        parameterName="tags"
+        options={[{ label: "Alpha", value: "a" }]}
+        values={["a"]}
+        parentParameterName="parent"
+        onChange={noop}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Clear Tags" })).toBeDisabled();
+  });
+
+  it("multi-select: focus returns to the field after the × clears", () => {
+    function Harness() {
+      const [v, setV] = React.useState(["a"]);
+      return (
+        <ParamMultiSelector
+          parameterName="tags"
+          options={[{ label: "Alpha", value: "a" }]}
+          values={v}
+          onChange={setV}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear Tags" }));
+    expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
+  it("an empty title falls back to the parameter name", () => {
+    render(
+      <ParamLabelScope label="">
+        <NumberRangeSlider
+          parameterName="score"
+          min={0}
+          max={10}
+          value={null}
+          onChange={noop}
+          onClear={noop}
+        />
+      </ParamLabelScope>,
+    );
+    expect(
+      screen.getByRole("spinbutton", { name: "Score minimum" }),
+    ).toBeVisible();
+  });
+
+  it("the loading skeleton draws no label bar under a title, one without", () => {
+    const { container, rerender } = render(
+      <ParamLabelScope label="Sales region">
+        <ParamWidgetSkeleton />
+      </ParamLabelScope>,
+    );
+    expect(container.firstElementChild!.children).toHaveLength(1);
+    rerender(<ParamWidgetSkeleton />);
+    expect(container.firstElementChild!.children).toHaveLength(2);
+  });
+});
+
+describe("selectors in the filter popover scope (#2645)", () => {
+  it.each([
+    [
+      "text input",
+      <TextInputParameter
+        key="t"
+        parameterName="city"
+        value=""
+        onChange={vi.fn()}
+      />,
+      "textbox",
+    ],
+    [
+      "date picker",
+      <DatePickerParameter
+        key="d"
+        parameterName="day"
+        value=""
+        onChange={vi.fn()}
+      />,
+      "button",
+    ],
+  ])(
+    "%s keeps its screen-reader label and is named through it",
+    (_n, el, role) => {
+      const { container } = render(
+        <ParamLabelScope inline label="X">
+          {el}
+        </ParamLabelScope>,
+      );
+      const label = container.querySelector("label");
+      expect(label).toHaveClass("sr-only");
+      const control = screen
+        .getAllByRole(role)
+        .find((e) => e.hasAttribute("aria-labelledby") || role === "textbox")!;
+      expect(control).toHaveAccessibleName(label!.textContent!);
+    },
+  );
 });

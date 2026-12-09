@@ -163,7 +163,7 @@ test.describe("Parameter URL sync opt-in", () => {
       await page.getByRole("option", { name: "Hugo, Jr." }).click();
       await page.getByRole("option", { name: "Keanu" }).click();
       await page.keyboard.press("Escape");
-      const period = page.getByRole("button", { name: "Period", exact: true });
+      const period = page.getByRole("button", { name: "period", exact: true });
       await period.click();
       await page.getByRole("button", { name: /last 7 days/i }).click();
 

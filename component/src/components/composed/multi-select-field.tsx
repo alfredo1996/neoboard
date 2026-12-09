@@ -24,8 +24,9 @@ export interface MultiSelectFieldProps extends Omit<
    * something is selected (#2645). Only the parameter multi-select passes it.
    */
   readonly onClear?: () => void;
-  /** Accessible name of the clear control. */
-  readonly clearLabel?: string;
+  /** Naming props of the clear control, from `qualifiedName`. */
+  readonly clearProps?:
+    { "aria-label": string } | { "aria-labelledby": string };
   /** Horizontal padding of the field, shared by the shell and the trigger. */
   readonly padX: string;
   /** Border, width, hover and ring classes of the field. */
@@ -47,13 +48,14 @@ function MultiSelectField({
   placeholder,
   onRemove,
   onClear,
-  clearLabel,
+  clearProps,
   padX,
   className,
   disabled,
   ...triggerProps
 }: MultiSelectFieldProps) {
   const describedId = React.useId();
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const summary =
     selected.length > 0
       ? `${selected.length} selected: ${selected.map((o) => o.label).join(", ")}`
@@ -75,6 +77,7 @@ function MultiSelectField({
     >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           // NOSONAR: S6819 prefers <select multiple>, which cannot hold chips
           // with their own remove buttons; a combobox button is the pattern.
@@ -125,8 +128,12 @@ function MultiSelectField({
       {onClear && selected.length > 0 && (
         <button
           type="button"
-          aria-label={clearLabel}
-          onClick={onClear}
+          disabled={disabled}
+          {...clearProps}
+          onClick={() => {
+            onClear();
+            triggerRef.current?.focus(); // the × unmounts with the chips
+          }}
           className="absolute right-8 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />

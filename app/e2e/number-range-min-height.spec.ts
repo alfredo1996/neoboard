@@ -83,7 +83,9 @@ test.describe("Number-range selector minimum height (#2374)", () => {
       expect(put.ok()).toBe(true);
 
       await page.goto(`/${id}`);
-      await expect(page.getByLabel("P two minimum")).toBeVisible({
+      await expect(
+        page.getByRole("spinbutton", { name: "Range two minimum" }),
+      ).toBeVisible({
         timeout: 15_000,
       });
 

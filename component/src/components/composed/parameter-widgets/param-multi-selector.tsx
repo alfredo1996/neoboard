@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { joinIds, type ExternalLabelProps } from "./external-label";
+import {
+  joinIds,
+  qualifiedName,
+  type ExternalLabelProps,
+} from "./external-label";
 import { ParamWidgetSkeleton } from "./param-widget-skeleton";
 import { MultiSelectItem } from "../multi-select-item";
 
@@ -92,6 +96,7 @@ function ParamMultiSelector({
   const [open, setOpen] = React.useState(false);
   const listId = React.useId();
   const labelId = labelledBy ?? `param-multi-label-${parameterName}`;
+  const clearId = React.useId();
   const { name, nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   // Closing unmounts the search box without cmdk reporting its value going
@@ -201,6 +206,11 @@ function ParamMultiSelector({
   return (
     <div className={cn("space-y-1.5", className)}>
       {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
+      {labelledBy && (
+        <span id={clearId} hidden>
+          Clear
+        </span>
+      )}
       <Popover open={open} onOpenChange={handleOpenChange}>
         <MultiSelectField
           id={id}
@@ -216,7 +226,7 @@ function ParamMultiSelector({
           placeholder={resolvedPlaceholder}
           onRemove={handleRemove}
           onClear={() => onChange([])}
-          clearLabel={`Clear ${name}`}
+          clearProps={qualifiedName(labelledBy, clearId, `Clear ${name}`, true)}
           padX="px-2.5"
           className="w-full border-input hover:border-input-hover has-[[role=combobox]:disabled]:hover:border-input has-[[role=combobox]:focus-visible]:border-ring has-[[role=combobox]:focus-visible]:ring-offset-1"
         />

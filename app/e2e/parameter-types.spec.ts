@@ -119,7 +119,7 @@ test.describe("Parameter widget types", () => {
 
     try {
       await page.goto(`/${id}`);
-      const textInput = page.getByLabel("Q", { exact: true });
+      const textInput = page.getByLabel("Search", { exact: true });
       await textInput.waitFor({ state: "visible", timeout: 15_000 });
       await textInput.fill("matrix");
 
@@ -1152,35 +1152,48 @@ test.describe("Parameter widget types", () => {
       await expect(field("combobox", "Actors")).toBeVisible({
         timeout: 15_000,
       });
-      const firstRow = async () =>
-        Promise.all([
-          // The field's shell: its trigger is laid inside the 1px border.
-          topOf(field("combobox", "Actors").locator("xpath=..")),
-          topOf(field("combobox", "Pick one")),
-          topOf(field("combobox", "Pick two")),
-          topOf(field("combobox", "Pick plain")),
-        ]);
-      const secondRow = async () =>
-        Promise.all([
-          topOf(field("button", "Day")),
-          topOf(field("textbox", "Search")),
-        ]);
+      // Every card: the gap from its heading's bottom to its field's top.
+      const cards: [string, ReturnType<typeof field>][] = [
+        ["Actors", field("combobox", "Actors").locator("xpath=..")],
+        ["Pick one", field("combobox", "Pick one")],
+        ["Pick two", field("combobox", "Pick two")],
+        ["Pick plain", field("combobox", "Pick plain")],
+        ["Day", field("button", "Day")],
+        ["Search", field("textbox", "Search")],
+      ];
+      const gaps = async () =>
+        Promise.all(
+          cards.map(async ([title, loc]) => {
+            const head = (await page
+              .getByText(title, { exact: true })
+              .first()
+              .boundingBox())!;
+            return Math.round((await topOf(loc)) - (head.y + head.height));
+          }),
+        );
+      const tops = async (names: string[]) =>
+        Promise.all(
+          cards.filter(([t]) => names.includes(t)).map(([, l]) => topOf(l)),
+        );
 
-      const row0 = await firstRow();
-      const m0 = row0[0];
-      expect(row0).toEqual([m0, m0, m0, m0]);
-      const [d0, t0] = await secondRow();
-      expect(d0).toBe(t0);
+      const g0 = await gaps();
+      expect(g0).toEqual(g0.map(() => g0[0]));
+      const row1 = await tops(["Actors", "Pick one", "Pick two", "Pick plain"]);
+      expect(row1).toEqual(row1.map(() => row1[0]));
+      const row2 = await tops(["Day", "Search"]);
+      expect(row2[0]).toBe(row2[1]);
 
+      // With values: the multi-select shows a chip and ×, the text a value.
       await field("combobox", "Actors").click();
       await page.getByRole("option").first().click();
       await page.keyboard.press("Escape");
       await expect(
         page.getByRole("button", { name: "Clear Actors", exact: true }),
       ).toBeVisible();
-      const [m1, ...rest] = await firstRow();
-      for (const y of rest) expect(y).toBe(m1);
-      expect(m1).toBe(m0);
+      await field("textbox", "Search").fill("matrix");
+      await expect(field("button", "Clear Search")).toBeVisible();
+      const g1 = await gaps();
+      expect(g1).toEqual(g0);
     } finally {
       await cleanup();
     }
