@@ -8,21 +8,26 @@ import {
 
 // The dialog's own behaviour (#2419): a row for each $param_ name, the name
 // proposed from the query's, a refusal shown beside its field.
-const { mockCreate, mockUpdate, pendingState, ToolFieldError } = vi.hoisted(
-  () => ({
-    mockCreate: vi.fn(),
-    mockUpdate: vi.fn(),
-    pendingState: { value: false },
-    ToolFieldError: class extends Error {
-      constructor(
-        readonly field: string,
-        message: string,
-      ) {
-        super(message);
-      }
-    },
-  }),
-);
+const {
+  mockCreate,
+  mockUpdate,
+  pendingState,
+  connectionsState,
+  ToolFieldError,
+} = vi.hoisted(() => ({
+  connectionsState: { loaded: true },
+  mockCreate: vi.fn(),
+  mockUpdate: vi.fn(),
+  pendingState: { value: false },
+  ToolFieldError: class extends Error {
+    constructor(
+      readonly field: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
+}));
 
 vi.mock("@/hooks/use-tools", () => ({
   ToolFieldError,
@@ -50,11 +55,13 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 }));
 vi.mock("@/hooks/use-connections", () => ({
   useConnections: () => ({
-    data: [
-      { id: "c1", name: "Movies", type: "kind-a", allowPerCardDb: true },
-      { id: "c2", name: "Orders", type: "kind-b", allowPerCardDb: true },
-      { id: "c3", name: "Plain", type: "kind-a", allowPerCardDb: false },
-    ],
+    data: !connectionsState.loaded
+      ? undefined
+      : [
+          { id: "c1", name: "Movies", type: "kind-a", allowPerCardDb: true },
+          { id: "c2", name: "Orders", type: "kind-b", allowPerCardDb: true },
+          { id: "c3", name: "Plain", type: "kind-a", allowPerCardDb: false },
+        ],
   }),
 }));
 // The widget editor's own picker, reused: a stand-in the test can type into.
@@ -145,6 +152,7 @@ describe("ToolDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     pendingState.value = false;
+    connectionsState.loaded = true;
     mockCreate.mockResolvedValue({});
   });
 
@@ -286,6 +294,48 @@ describe("ToolDialog", () => {
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: "New words." },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Save tool" }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0][0]).toEqual({
+      id: "tool1",
+      description: "New words.",
+    });
+  });
+
+  it("cannot save an edit until the tool's connection is known, so a loading list never clears its database (D1)", async () => {
+    mockUpdate.mockResolvedValue({});
+    connectionsState.loaded = false;
+    const props = {
+      open: true,
+      onClose: vi.fn(),
+      tool: {
+        id: "tool1",
+        slug: "actors",
+        name: "saved_actors",
+        description: "Old.",
+        enabled: true,
+        templateId: "t1",
+        templateName: "Actors per movie",
+        connectionId: "c1",
+        connectionName: "Movies",
+        connectionType: "kind-a",
+        database: "analytics",
+        params: {},
+        paramNames: [],
+        createdByName: null,
+        createdAt: null,
+        canChange: true,
+      },
+    };
+    const { rerender } = render(<ToolDialog {...props} />);
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "New words." },
+    });
+    expect(screen.getByRole("button", { name: "Save tool" })).toBeDisabled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    connectionsState.loaded = true;
+    rerender(<ToolDialog {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Save tool" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
     expect(mockUpdate.mock.calls[0][0]).toEqual({

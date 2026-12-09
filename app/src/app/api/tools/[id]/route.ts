@@ -34,6 +34,7 @@ const updateToolSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
@@ -43,15 +44,18 @@ type Ctx = { params: Promise<{ id: string }> };
 async function findManagedTool(
   session: Awaited<ReturnType<typeof requireSession>>,
   id: string,
+  /** In a transaction, the row is read under the update lock. */
+  tx?: Tx,
 ) {
-  const [tool] = await db
+  const query = (tx ?? db)
     .select()
     .from(mcpTools)
     .where(and(eq(mcpTools.id, id), eq(mcpTools.tenantId, session.tenantId)))
     .limit(1);
+  const [tool] = await (tx ? query.for("update") : query);
   if (!tool) return null;
   try {
-    await findToolConnection(session, tool.connectionId, null);
+    await findToolConnection(session, tool.connectionId, null, tx);
   } catch (error) {
     if (error instanceof FieldError) return "forbidden" as const;
     throw error;
@@ -61,7 +65,6 @@ async function findManagedTool(
 
 type ManagedTool = typeof mcpTools.$inferSelect;
 type Session = Awaited<ReturnType<typeof requireSession>>;
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type UpdateInput = z.infer<typeof updateToolSchema>;
 
 /** What the audit row calls each stored field that can change. */
@@ -129,11 +132,11 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const parsed = validateBody(updateToolSchema, await readJsonBody(request));
     if (!parsed.success) return parsed.response;
 
-    const tool = await findManagedTool(session, id);
-    if (!tool) return notFound("Tool not found");
-    if (tool === "forbidden") return forbidden();
-
-    const { updated, changed } = await db.transaction(async (tx) => {
+    // Read under the lock: a concurrent change cannot slip between the row
+    // this plan diffs against and the write.
+    const result = await db.transaction(async (tx) => {
+      const tool = await findManagedTool(session, id, tx);
+      if (!tool || tool === "forbidden") return tool;
       const { set, changed } = await planUpdate(tx, session, tool, parsed.data);
       const [updated] = await tx
         .update(mcpTools)
@@ -142,9 +145,11 @@ export async function PATCH(request: Request, { params }: Ctx) {
           and(eq(mcpTools.id, id), eq(mcpTools.tenantId, session.tenantId)),
         )
         .returning();
-      return { updated, changed };
+      return { tool, updated, changed };
     });
-    if (!updated) return notFound("Tool not found");
+    if (result === "forbidden") return forbidden();
+    if (!result?.updated) return notFound("Tool not found");
+    const { tool, updated, changed } = result;
 
     auditRequest(request, {
       tenantId: session.tenantId,

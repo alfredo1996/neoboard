@@ -151,6 +151,8 @@ export function ToolDialog({
   const ready =
     description.trim() !== "" &&
     connectionId !== "" &&
+    // Until the connection is known its database setting is too: saving now would clear it.
+    picked !== undefined &&
     (editing || (templateId !== "" && slug !== ""));
 
   const submit = async (e: React.SubmitEvent<HTMLFormElement>) => {

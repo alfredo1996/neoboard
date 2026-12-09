@@ -231,7 +231,7 @@ describe("/api/tools/[id]", () => {
       expect((await res.json()).error.details).toEqual({
         field: "templateId",
       });
-      expect(locks).toEqual(["share"]);
+      expect(locks).toEqual(["update", "share"]);
       expect(updates).toHaveLength(0);
     });
 
@@ -245,6 +245,34 @@ describe("/api/tools/[id]", () => {
       const res = await route.PATCH(patch({ database: "movies" }), ctx);
       expect(res.status).toBe(400);
       expect((await res.json()).error.details).toEqual({ field: "database" });
+      expect(updates).toHaveLength(0);
+    });
+
+    it("plans from the row it locked, not the one read first: a tool moved meanwhile still takes the explicit connection (D2)", async () => {
+      // The tool sits on c2 by the time the lock is taken; the request names c1.
+      selectQueue.push(
+        [{ ...tool, connectionId: "c2", params: {} }],
+        [{ ...connection, id: "c2" }],
+        [template],
+        [connection],
+      );
+      const res = await route.PATCH(
+        patch({ connectionId: "c1", database: "movies" }),
+        ctx,
+      );
+      expect(res.status).toBe(200);
+      expect(locks[0]).toBe("update");
+      expect(updates[0]).toMatchObject({
+        connectionId: "c1",
+        database: "movies",
+      });
+    });
+
+    it("answers 404 when the tool is gone by the time the lock is taken (D2)", async () => {
+      selectQueue.push([]);
+      expect((await route.PATCH(patch({ enabled: false }), ctx)).status).toBe(
+        404,
+      );
       expect(updates).toHaveLength(0);
     });
   });
