@@ -9,7 +9,7 @@ NeoBoard runs a [Model Context Protocol](https://modelcontextprotocol.io) server
 
 ## 1. Create an API key
 
-Create a key under **Settings > API keys**. Give each assistant its own key and an expiry date, so you can revoke one without touching the others. An admin cuts an assistant off by revoking its key.
+Create a key under **Settings > API keys**. Only a user who can write can create one. Give each assistant its own key and an expiry date, so you can revoke one without touching the others. Revoking a key is done by the user who owns it, under the same page. An admin cannot revoke another user's key; to stop an assistant at once, an admin disables its user, and the key stops working with the sign-in.
 
 The assistant acts as you. A key carries its user's whole role, and the server has no per-key scope yet. If you are an admin, it can read every connection in the workspace.
 
@@ -68,4 +68,4 @@ There is no tool that creates or changes dashboards or data.
 
 ## Audit
 
-Every tool call writes one audit entry, `mcp.tool.call`: the tool, the connection, the number of rows and whether it worked. The query text and its parameters are never recorded.
+Every tool call that reaches a tool writes one audit entry, `mcp.tool.call`: the tool, the connection, the number of rows and whether it worked. The query text and its parameters are never recorded. A call the protocol layer refuses before any tool runs (an unknown tool name, arguments that do not match the tool's schema) writes no entry.

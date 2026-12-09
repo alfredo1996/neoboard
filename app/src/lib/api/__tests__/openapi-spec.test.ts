@@ -2131,3 +2131,12 @@ describe("ontology file schemas (#2510)", () => {
     );
   });
 });
+
+describe("the MCP operation (#1694)", () => {
+  it("offers the key only: a session cookie is refused with 401", () => {
+    const post = (
+      SPEC.paths as unknown as Record<string, { post?: { security?: unknown } }>
+    )["/api/mcp"].post!;
+    expect(post.security).toEqual([{ BearerAuth: [] }]);
+  });
+});

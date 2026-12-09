@@ -20,6 +20,12 @@ async function handle(request: Request): Promise<Response> {
   try {
     const session = await requireSession();
     // One server and transport per request: nothing is kept between calls.
+    // ponytail: a client cancelling a call sends `notifications/cancelled` in a
+    // separate POST (SDK client, protocol.js) and does not abort the call's own
+    // HTTP request, so only a dropped connection reaches `request.signal`. A
+    // cancelled query can hold one scheduler slot until the driver's timeout;
+    // the per-user caps bound it. Upgrade: a request-id registry shared across
+    // requests, if that ever matters.
     const server = createMcpServer(session, request);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

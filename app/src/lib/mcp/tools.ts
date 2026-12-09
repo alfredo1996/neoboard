@@ -9,6 +9,8 @@ import type { UserRole } from "@/lib/db/schema";
 import { usableConnection } from "@/lib/db/connection-access";
 import { auditRequest } from "@/lib/audit/audit";
 import { sanitizeErrorMessage } from "@/lib/api/api-utils";
+import { apiLogger } from "@/lib/logger";
+import { classificationOf } from "@/lib/connector/connection-error-classifier";
 import { listDashboards } from "@/lib/dashboard/list-dashboards";
 import { listVisibleConnections } from "@/lib/connector/visible-connections";
 import {
@@ -32,6 +34,8 @@ const DEFAULT_ROW_LIMIT = 100;
 /** `list_connections` is one page: a tenant rarely has more (same cap as REST). */
 const CONNECTION_PAGE = 1000;
 const NOT_FOUND = "Connection not found";
+/** Connection ids are UUIDs; the bound keeps agent-chosen text out of the audit row. */
+const connectionIdSchema = z.string().min(1).max(64);
 
 /** An error whose message is meant for the agent as it stands. */
 class ToolError extends Error {}
@@ -39,6 +43,22 @@ class ToolError extends Error {}
 interface Outcome {
   value: unknown;
   rowCount?: number;
+}
+
+/** What the agent is told to retry or fix: not the server's to log as a fault. */
+function isExpected(error: unknown): boolean {
+  if (
+    error instanceof ToolError ||
+    isQueueRejected(error) ||
+    isQueueTimeout(error) ||
+    error instanceof GroundingStructureUnavailableError
+  ) {
+    return true;
+  }
+  // The caller's own statement at fault (a typo, a refused write): the
+  // query's `query_failed` record already carries it.
+  const c = classificationOf(error);
+  return c?.statementFault === true || c?.blockedWrite === true;
 }
 
 function messageOf(error: unknown, connectionId?: string): string {
@@ -85,6 +105,19 @@ async function audited(
     return { content: [{ type: "text", text: JSON.stringify(value) }] };
   } catch (error) {
     auditRequest(request, { ...entry, details: { tool, outcome: "error" } });
+    if (!isExpected(error)) {
+      // Like the REST routes' `api_error`: the error and the request, never the
+      // arguments (the query text, its parameters) or the key.
+      apiLogger.error(
+        {
+          event: "mcp_tool_error",
+          tool,
+          requestId: request.headers.get("x-request-id") ?? undefined,
+          err: error instanceof Error ? error : String(error),
+        },
+        "mcp_tool_error",
+      );
+    }
     return {
       isError: true,
       content: [{ type: "text", text: messageOf(error, connectionId) }],
@@ -199,7 +232,7 @@ export function createMcpServer(
     {
       description:
         "A connection's model: its entities, properties, joins and the concepts that span connections.",
-      inputSchema: { connectionId: z.string().min(1) },
+      inputSchema: { connectionId: connectionIdSchema },
       annotations: readOnly,
     },
     ({ connectionId }) =>
@@ -216,7 +249,7 @@ export function createMcpServer(
       description:
         "Run a read-only query on a connection, in the connection's own query language. Writes are refused by the database.",
       inputSchema: {
-        connectionId: z.string().min(1),
+        connectionId: connectionIdSchema,
         query: z.string().min(1),
         params: z.record(z.string(), z.unknown()).optional(),
         database: z.string().optional(),
@@ -240,14 +273,17 @@ export function createMcpServer(
           requestId: request.headers.get("x-request-id") ?? undefined,
           signal: request.signal,
         });
-        const rows = Array.isArray(result.data) ? result.data : [];
+        // A connector may answer with something that is not a list; it goes
+        // back as it came, and only a list has a row count.
+        const { data } = result;
+        const rowCount = Array.isArray(data) ? data.length : undefined;
         return {
           value: {
-            rows,
-            rowCount: rows.length,
+            rows: data,
+            ...(rowCount === undefined ? {} : { rowCount }),
             truncated: result.truncated === true,
           },
-          rowCount: rows.length,
+          rowCount,
         };
       }),
   );

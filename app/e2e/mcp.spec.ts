@@ -29,22 +29,30 @@ test.describe("MCP route /api/mcp (#1694)", () => {
     expect(minted.status()).toBe(201);
     const { id: keyId, key } = (await minted.json()).data;
 
-    const connections = (
-      await (await page.request.get("/api/connections")).json()
-    ).data as Array<{ id: string; name: string }>;
-    const idOf = (name: string) => connections.find((c) => c.name === name)!.id;
-    const neo4jId = idOf("Movies Graph (Neo4j)");
-    const pgId = idOf("Movies DB (PostgreSQL)");
-
-    const client = new Client({ name: "e2e", version: "1.0.0" });
+    // The cleanup scope opens right after the key exists: a failed lookup below
+    // must not leave it active.
+    let client: Client | undefined;
     try {
+      const connections = (
+        await (await page.request.get("/api/connections")).json()
+      ).data as Array<{ id: string; name: string }>;
+      const idOf = (name: string) => {
+        const found = connections.find((c) => c.name === name);
+        expect(found, `seeded connection ${name}`).toBeDefined();
+        return found!.id;
+      };
+      const neo4jId = idOf("Movies Graph (Neo4j)");
+      const pgId = idOf("Movies DB (PostgreSQL)");
+
+      client = new Client({ name: "e2e", version: "1.0.0" });
+      const mcp = client;
       // AC10: the SDK's own client completes initialize and tools/list.
-      await client.connect(
+      await mcp.connect(
         new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), {
           requestInit: { headers: { Authorization: `Bearer ${key}` } },
         }),
       );
-      const { tools } = await client.listTools();
+      const { tools } = await mcp.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
         "get_schema",
         "list_connections",
@@ -54,7 +62,7 @@ test.describe("MCP route /api/mcp (#1694)", () => {
       ]);
 
       const listed = parsed(
-        await client.callTool({ name: "list_connections", arguments: {} }),
+        await mcp.callTool({ name: "list_connections", arguments: {} }),
       );
       const seen = JSON.parse(listed.text).connections as Array<{
         id: string;
@@ -65,7 +73,7 @@ test.describe("MCP route /api/mcp (#1694)", () => {
 
       for (const connectionId of [neo4jId, pgId]) {
         const schema = parsed(
-          await client.callTool({
+          await mcp.callTool({
             name: "get_schema",
             arguments: { connectionId },
           }),
@@ -76,40 +84,45 @@ test.describe("MCP route /api/mcp (#1694)", () => {
 
       const count = async (connectionId: string, query: string) =>
         parsed(
-          await client.callTool({
+          await mcp.callTool({
             name: "run_query",
             arguments: { connectionId, query },
           }),
         );
 
-      // AC8: a write is refused by the database, and nothing changed.
+      // AC8: a write is refused by the database's read-only mode, and nothing
+      // changed. The seeded users can write (Postgres `neoboard` is the
+      // container's superuser, Neo4j `neo4j` its admin), the Postgres insert
+      // satisfies its NOT NULL and UNIQUE columns, so only the read-only
+      // transaction or session can be what refuses it. The counts are scoped to
+      // the marker: other specs write to the same databases while this runs.
       const marker = `McpE2E_${uid()}`;
       const cases = [
         {
           id: neo4jId,
-          countQuery: "MATCH (n) RETURN count(n) AS c",
+          countQuery: `MATCH (n:${marker}) RETURN count(n) AS c`,
           write: `CREATE (n:${marker})`,
+          refusal: /read access mode/i,
         },
         {
           id: pgId,
-          countQuery: "SELECT count(*) AS c FROM movies",
+          countQuery: `SELECT count(*) AS c FROM movies WHERE title = '${marker}'`,
           write: `INSERT INTO movies (title) VALUES ('${marker}')`,
+          refusal: /read-only transaction/i,
         },
       ];
       for (const c of cases) {
-        const before = await count(c.id, c.countQuery);
-        expect(before.isError).toBe(false);
         const refused = await count(c.id, c.write);
         expect(refused.isError).toBe(true);
+        expect(refused.text).toMatch(c.refusal);
         const after = await count(c.id, c.countQuery);
-        expect(JSON.parse(after.text).rows).toEqual(
-          JSON.parse(before.text).rows,
-        );
+        expect(after.isError).toBe(false);
+        expect(Number(JSON.parse(after.text).rows[0].c)).toBe(0);
       }
 
       // The default of 100 rows applies, and `limit` lowers it.
       const limited = parsed(
-        await client.callTool({
+        await mcp.callTool({
           name: "run_query",
           arguments: {
             connectionId: pgId,
@@ -123,8 +136,12 @@ test.describe("MCP route /api/mcp (#1694)", () => {
         truncated: true,
       });
     } finally {
-      await client.close();
-      await page.request.delete(`/api/keys/${keyId}`);
+      try {
+        await client?.close();
+      } finally {
+        const revoked = await page.request.delete(`/api/keys/${keyId}`);
+        expect(revoked.status()).toBe(200);
+      }
     }
   });
 

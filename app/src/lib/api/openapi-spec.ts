@@ -1366,6 +1366,8 @@ const SPEC = {
       post: {
         tags: ["MCP"],
         summary: "MCP server (JSON-RPC)",
+        // Key only: the global default also offers CookieAuth, which this refuses.
+        security: [{ BearerAuth: [] }],
         description:
           "Model Context Protocol, stateless Streamable HTTP with JSON answers. Five read-only tools: `ping`, `list_dashboards`, " +
           "`list_connections`, `get_schema`, `run_query`. Key only: send `Authorization: Bearer nb_…`; a session cookie answers 401. " +

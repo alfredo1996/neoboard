@@ -9,7 +9,10 @@ const mockExecuteQuery = vi.fn();
 const mockGrounding = vi.fn();
 const mockListDashboards = vi.fn();
 const mockListConnections = vi.fn();
+const mockLogError = vi.fn();
+let connectorKnown = true;
 const pipelineCtxs: Array<Record<string, unknown>> = [];
+const whereConditions: unknown[] = [];
 let pipelineError: Error | undefined;
 
 class UnauthorizedError extends Error {}
@@ -20,10 +23,17 @@ vi.mock("@/lib/auth/errors", () => ({
   UnauthorizedError,
   ForbiddenError: class extends Error {},
 }));
+vi.mock("@/lib/db/connection-access", async () => {
+  const { sql } = await import("drizzle-orm");
+  return { usableConnection: () => sql`usable_marker` };
+});
 vi.mock("@/lib/db", () => {
   const chain = {
     from: () => chain,
-    where: () => chain,
+    where: (condition: unknown) => {
+      whereConditions.push(condition);
+      return chain;
+    },
     limit: () => Promise.resolve(mockSelectRows()),
   };
   return { db: { select: () => chain } };
@@ -31,6 +41,16 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/crypto/crypto", () => ({
   decryptJson: () => ({ host: "h", database: "default-db" }),
 }));
+vi.mock("@/lib/logger", () => {
+  const stub: Record<string, unknown> = {
+    info: vi.fn(),
+    warn: vi.fn(),
+    debug: vi.fn(),
+    error: mockLogError,
+    child: () => stub,
+  };
+  return { logger: stub, queryLogger: stub, authLogger: stub, apiLogger: stub };
+});
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: mockAuditRequest }));
 vi.mock("@/lib/query/query-executor", () => ({
   executeQuery: mockExecuteQuery,
@@ -58,7 +78,8 @@ vi.mock("@/lib/connector/visible-connections", () => ({
 }));
 vi.mock("@neoboard/connection", async (orig) => ({
   ...(await orig<object>()),
-  getConnector: (t: string) => ({ queryLanguage: `lang-of-${t}` }),
+  getConnector: (t: string) =>
+    connectorKnown ? { queryLanguage: `lang-of-${t}` } : undefined,
 }));
 
 const session = {
@@ -113,6 +134,8 @@ describe("/api/mcp", () => {
     vi.resetModules();
     vi.clearAllMocks();
     pipelineCtxs.length = 0;
+    whereConditions.length = 0;
+    connectorKnown = true;
     pipelineError = undefined;
     mockRequireSession.mockResolvedValue(session);
     mockSelectRows.mockReturnValue([connectionRow]);
@@ -129,6 +152,9 @@ describe("/api/mcp", () => {
       ["no header", null],
       ["a non-nb_ bearer token", "Bearer abc"],
       ["basic auth", "Basic nb_abc"],
+      // The key parser behind requireSession() is case-sensitive too: a gate
+      // that let this through would fall back to the cookie session.
+      ["a lower-case scheme", "bearer nb_abc"],
     ])(
       "answers 401 for %s, even with a valid session cookie",
       async (_n, h) => {
@@ -141,8 +167,12 @@ describe("/api/mcp", () => {
 
     it("answers 401 when the key is wrong, expired or the user disabled", async () => {
       mockRequireSession.mockRejectedValue(new UnauthorizedError());
-      const res = await route.POST(post(rpc("tools/list")));
+      const res = await route.POST(
+        post(rpc("tools/call", { name: "ping", arguments: {} })),
+      );
       expect(res.status).toBe(401);
+      // No tool ran for the refused key, whatever other credentials came along.
+      expect(mockAuditRequest).not.toHaveBeenCalled();
     });
 
     it.each(["GET", "DELETE"] as const)("answers 405 to %s", async (method) => {
@@ -339,6 +369,18 @@ describe("/api/mcp", () => {
       expect(pipelineCtxs).toHaveLength(0);
     });
 
+    it("looks the connection up by id, tenant and usableConnection", async () => {
+      await callTool("run_query", { connectionId: "c1", query: "q" });
+      const { PgDialect } = await import("drizzle-orm/pg-core");
+      const { sql, params } = new PgDialect().sqlToQuery(
+        whereConditions[0] as never,
+      );
+      // Dropping the usable rule would let a key reach another user's private
+      // connection in the same tenant.
+      expect(sql).toContain("usable_marker");
+      expect(params).toEqual(expect.arrayContaining(["c1", "t1"]));
+    });
+
     it.each(["QueueRejectedError", "QueueTimeoutError"])(
       "tells the agent to retry on %s",
       async (name) => {
@@ -352,6 +394,23 @@ describe("/api/mcp", () => {
       },
     );
 
+    it("returns a result that is not a list as the connector gave it", async () => {
+      const object = { columns: ["n"], rows: [[1]] };
+      mockExecuteQuery.mockResolvedValue({ data: object, truncated: false });
+      const r = await callTool("run_query", { connectionId: "c1", query: "q" });
+      expect(r.data).toEqual({ rows: object, truncated: false });
+      expect(mockAuditRequest.mock.calls[0][1].details).toEqual({
+        tool: "run_query",
+        outcome: "ok",
+      });
+    });
+
+    it("says 'Query failed' for a rejection that is not an Error", async () => {
+      mockExecuteQuery.mockRejectedValue("boom");
+      const r = await callTool("run_query", { connectionId: "c1", query: "q" });
+      expect(r.text).toBe("Query failed");
+    });
+
     it("returns the database's own error for a refused write", async () => {
       mockExecuteQuery.mockRejectedValue(
         new Error("Writing in read access mode not allowed"),
@@ -362,6 +421,55 @@ describe("/api/mcp", () => {
       });
       expect(r.isError).toBe(true);
       expect(r.text).toBe("Writing in read access mode not allowed");
+    });
+  });
+
+  describe("error logging", () => {
+    it("logs an unexpected failure with its error, tool and request id, never the query", async () => {
+      mockListDashboards.mockRejectedValue(new Error("Failed query: db down"));
+      const r = await callTool("list_dashboards");
+      expect(r.isError).toBe(true);
+      expect(mockLogError).toHaveBeenCalledTimes(1);
+      const [fields] = mockLogError.mock.calls[0];
+      expect(fields).toMatchObject({
+        event: "mcp_tool_error",
+        tool: "list_dashboards",
+        err: expect.objectContaining({ message: "Failed query: db down" }),
+      });
+    });
+
+    it("does not log what the agent is told to retry or fix", async () => {
+      await callTool("run_query", { connectionId: "c1", query: "SECRET" }); // ok
+      mockSelectRows.mockReturnValue([]);
+      await callTool("run_query", { connectionId: "c9", query: "q" }); // not found
+      pipelineError = Object.assign(new Error("x"), {
+        name: "QueueRejectedError",
+      });
+      mockSelectRows.mockReturnValue([connectionRow]);
+      await callTool("run_query", { connectionId: "c1", query: "q" });
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it("does not log the caller's own statement fault", async () => {
+      mockExecuteQuery.mockRejectedValue(
+        Object.assign(new Error("syntax error"), {
+          name: "ConnectorError",
+          classification: { type: "QUERY", statementFault: true },
+        }),
+      );
+      const r = await callTool("run_query", { connectionId: "c1", query: "q" });
+      expect(r.text).toBe("syntax error");
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it("answers an empty query language when the connector is not installed", async () => {
+      connectorKnown = false;
+      mockListConnections.mockResolvedValue({
+        rows: [{ id: "c1", name: "Main", type: "gone" }],
+        total: 1,
+      });
+      const { data } = await callTool("list_connections");
+      expect(data.connections[0].queryLanguage).toBe("");
     });
   });
 
@@ -392,6 +500,18 @@ describe("/api/mcp", () => {
         tool: "run_query",
         outcome: "error",
       });
+    });
+
+    it("rejects a connection id over 64 characters before any audit row is written", async () => {
+      const r = await callTool("run_query", {
+        connectionId: "x".repeat(65),
+        query: "q",
+      });
+      expect(r.isError).toBe(true);
+      expect(mockAuditRequest).not.toHaveBeenCalled();
+      const s = await callTool("get_schema", { connectionId: "x".repeat(65) });
+      expect(s.isError).toBe(true);
+      expect(mockAuditRequest).not.toHaveBeenCalled();
     });
 
     it("writes a row for ping too", async () => {
