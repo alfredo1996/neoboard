@@ -271,6 +271,68 @@ test.describe("Parameter widget types", () => {
     }
   });
 
+  // #2646: month and year menus reach a past year without 90 arrow clicks.
+  test("date parameter reaches March 2019 from the calendar menus", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-date-menus ${uid()}`,
+      {
+        widgets: [
+          {
+            id: "p-date",
+            chartType: "parameter-select",
+            connectionId: "conn-neo4j-001",
+            query: "",
+            settings: {
+              // Titled with the humanized parameter name: the control is
+              // named by the card title (#2645) or the parameter label.
+              title: "Order date",
+              chartOptions: {
+                parameterType: "date",
+                parameterName: "order_date",
+              },
+            },
+          },
+          {
+            id: "t-date",
+            chartType: "single-value",
+            connectionId: "conn-neo4j-001",
+            query: "RETURN $param_order_date AS picked",
+            settings: { title: "Picked" },
+          },
+        ],
+        gridLayout: [
+          { i: "p-date", x: 0, y: 0, w: 4, h: 3 },
+          { i: "t-date", x: 4, y: 0, w: 4, h: 3 },
+        ],
+      },
+    );
+
+    try {
+      await page.goto(`/${id}`);
+      // Scoped to the card: the filter strip has a chip of the same name.
+      const trigger = page
+        .locator('[data-widget-id="p-date"]')
+        .getByRole("button", { name: "Order date", exact: true });
+      await expect(trigger).toBeVisible({ timeout: 15_000 });
+      await trigger.click();
+
+      await page.getByRole("combobox", { name: /year/i }).selectOption("2019");
+      await page.getByRole("combobox", { name: /month/i }).selectOption("2");
+      await page.getByRole("button", { name: /March 15th, 2019/ }).click();
+
+      await expect(trigger).toContainText("Mar 15, 2019");
+      await expect(page.locator('[data-widget-id="t-date"]')).toContainText(
+        "2019-03-15",
+        { timeout: 10_000 },
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+
   // ─────────────────────────────────────────────────────────────────────────
   // 4. date-range — picker sets _from and _to companions
   // ─────────────────────────────────────────────────────────────────────────

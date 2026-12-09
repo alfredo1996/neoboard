@@ -11,6 +11,35 @@ import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 
+const YEARS_BACK = 30;
+const YEARS_AHEAD = 5;
+
+type CalendarProps = React.ComponentProps<typeof DayPicker>;
+
+/** Every date the caller already shows, so a stored value stays reachable. */
+function shownDates(props: CalendarProps): Date[] {
+  const { selected, defaultMonth } = props as {
+    selected?: Date | Date[] | { from?: Date; to?: Date };
+    defaultMonth?: Date;
+  };
+  let picked: (Date | undefined)[] = [];
+  if (selected instanceof Date) picked = [selected];
+  else if (Array.isArray(selected)) picked = selected;
+  else if (selected) picked = [selected.from, selected.to];
+  return [...picked, defaultMonth].filter((d): d is Date => d instanceof Date);
+}
+
+/** Year menu window: 30 years back to 5 ahead of today, widened to shown dates. */
+function menuWindow(props: CalendarProps) {
+  const year = new Date().getFullYear();
+  const years = [year - YEARS_BACK, year + YEARS_AHEAD];
+  for (const d of shownDates(props)) years.push(d.getFullYear());
+  return {
+    startMonth: new Date(Math.min(...years), 0, 1),
+    endMonth: new Date(Math.max(...years), 11, 31),
+  };
+}
+
 /**
  * Themed react-day-picker month grid supporting single-date and range
  * selection, dropdown caption layouts, and week numbers.
@@ -23,7 +52,7 @@ function Calendar({
   className,
   classNames,
   showOutsideDays = true,
-  captionLayout = "label",
+  captionLayout = "dropdown",
   buttonVariant = "ghost",
   formatters,
   components,
@@ -32,6 +61,7 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const defaultClassNames = getDefaultClassNames();
+  const menus = captionLayout === "label" ? {} : menuWindow(props);
 
   return (
     <DayPicker
@@ -179,6 +209,7 @@ function Calendar({
         },
         ...components,
       }}
+      {...menus}
       {...props}
     />
   );
