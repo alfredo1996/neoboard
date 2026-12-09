@@ -173,10 +173,9 @@ function FoldedStrip({
   onOpen: () => void;
   className?: string;
 }>) {
+  const values = setFilters.map((f) => `${f.label}: ${f.value}`).join(", ");
   const summary =
-    setFilters.length > 0
-      ? `${setFilters.length} set · ${setFilters.map((f) => `${f.label}: ${f.value}`).join(", ")}`
-      : "none set";
+    setFilters.length > 0 ? `${setFilters.length} set · ${values}` : "none set";
   return (
     <section
       aria-label="Active filters"
