@@ -41,6 +41,7 @@ vi.mock("@/lib/db/schema", () => ({
     email: "email",
     role: "role",
     canWrite: "canWrite",
+    canManageTools: "canManageTools",
     createdAt: "createdAt",
   },
 }));
@@ -89,6 +90,30 @@ describe("GET /api/users/me", () => {
     expect(body.error).toBeNull();
     expect(body.meta).toBeNull();
   });
+
+  it.each([
+    ["an admin", "admin", false, true, true],
+    ["a creator allowed to manage tools", "creator", true, true, true],
+    ["a creator not allowed", "creator", false, true, false],
+    ["a creator allowed but read-only", "creator", true, false, false],
+    ["a reader", "reader", true, false, false],
+  ])(
+    "says whether %s manages tools, the way the routes decide it (#2419)",
+    async (_n, role, flag, canWrite, expected) => {
+      mockSelect.mockReturnValue({
+        from: () => ({
+          where: () => ({
+            limit: () =>
+              Promise.resolve([
+                { ...mockUser, role, canManageTools: flag, canWrite },
+              ]),
+          }),
+        }),
+      });
+      const res = await GET(new Request("http://localhost/api/users/me"));
+      expect((await res.json()).data.canManageTools).toBe(expected);
+    },
+  );
 
   it("answers 404 in the envelope when the user row is gone (#2011)", async () => {
     mockSelect.mockReturnValue({

@@ -99,6 +99,13 @@
       "when": 1795887639581,
       "tag": "0013_model_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796828656108,
+      "tag": "0014_mcp_tools",
+      "breakpoints": true
     }
   ]
 }

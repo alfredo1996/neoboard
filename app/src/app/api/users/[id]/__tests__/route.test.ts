@@ -200,6 +200,75 @@ describe("PATCH /api/users/[id]", () => {
     expectScopedToTenant(update.calls.where[0][0], "u2");
   });
 
+  describe("Can manage tools (#2419, AC1)", () => {
+    const row = (over: object) => ({
+      id: "u2",
+      name: "Bob",
+      email: "bob@example.com",
+      role: "creator",
+      canWrite: true,
+      canManageTools: true,
+      createdAt: new Date(),
+      ...over,
+    });
+
+    it("turns the option on for a creator and audits it as a change of that option", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      const update = makeUpdateChain([row({})]);
+      mockDb.update.mockReturnValue(update);
+
+      const res = await PATCH(
+        makeRequest({ canManageTools: true }),
+        makeParams("u2"),
+      );
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.canManageTools).toBe(true);
+      expectScopedToTenant(update.calls.where[0][0], "u2");
+      const [, entry] = mockAuditRequest.mock.calls[0];
+      expect(entry).toMatchObject({
+        action: "user.update",
+        resourceId: "u2",
+        details: { canManageTools: true },
+      });
+    });
+
+    it("refuses the option for a reader, and writes nothing", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "reader" }]));
+      const update = makeUpdateChain([row({ role: "reader" })]);
+      mockDb.update.mockReturnValue(update);
+
+      const res = await PATCH(
+        makeRequest({ canManageTools: true }),
+        makeParams("u2"),
+      );
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe(
+        "A reader cannot manage tools",
+      );
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it("takes the option away when a user becomes a reader", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      const update = makeUpdateChain([
+        row({ role: "reader", canManageTools: false }),
+      ]);
+      mockDb.update.mockReturnValue(update);
+
+      await PATCH(makeRequest({ role: "reader" }), makeParams("u2"));
+
+      expect(update.calls.set[0][0]).toMatchObject({
+        role: "reader",
+        canManageTools: false,
+      });
+    });
+  });
+
   it("emits both user.update and user.role.change on a privilege change (#1234)", async () => {
     mockRequireAdmin.mockResolvedValue(ADMIN);
     // The demotion check reads the current role first (route.ts:100-105).

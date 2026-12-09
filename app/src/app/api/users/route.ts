@@ -45,6 +45,7 @@ export async function GET(request: Request) {
         email: users.email,
         role: users.role,
         canWrite: users.canWrite,
+        canManageTools: users.canManageTools,
         disabledAt: users.disabledAt,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,

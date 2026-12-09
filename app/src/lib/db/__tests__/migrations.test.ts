@@ -162,6 +162,7 @@ describe("Database migrations", () => {
       "ontology_concept_side",
       "settings",
       "model_provider",
+      "mcp_tool",
     ];
 
     const columns = await client`
@@ -198,6 +199,7 @@ describe("Database migrations", () => {
     "ontology_concept_side",
     "settings",
     "model_provider",
+    "mcp_tool",
   ];
 
   it("indexes tenant_id as the LEADING column on every tenant-scoped table (#1646)", async () => {
@@ -396,7 +398,7 @@ describe("Database migrations", () => {
       SELECT count(*)::int AS n FROM pg_constraint
       WHERE contype = 'f' AND array_length(conkey, 1) = 2 AND connamespace = 'public'::regnamespace
     `;
-    expect(fks[0].n).toBe(9); // the six of #1646, ontology_term's (#2415) and the concept side's two (#2484)
+    expect(fks[0].n).toBe(10); // the six of #1646, ontology_term's (#2415), the concept side's two (#2484) and the tool's connection (#2419)
     for (const t of ["dashboard", "connection", "dashboard_share", "api_key"]) {
       const rows = await client.unsafe(`SELECT count(*)::int AS n FROM "${t}"`);
       expect(rows[0].n, `${t} lost rows across the upgrade`).toBe(1);
@@ -852,5 +854,31 @@ describe("Database migrations", () => {
     ).toHaveLength(1);
     await t2.end();
     await t1.end();
+  }, 60_000);
+
+  it("gives a database at 0013 the tools table and the option, and re-running the SQL changes nothing (#2419)", async () => {
+    const client = await emptyDatabase("upgrade_2419");
+    const at0013 = journal.entries.findIndex(
+      (e) => e.tag === "0013_model_provider",
+    );
+    await migrate(drizzle(client), {
+      migrationsFolder: migrationsThrough(at0013 + 1),
+    });
+    await client`INSERT INTO "user" (id, email) VALUES ('u1', 'a@b.c')`;
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    const [user] = await client`SELECT can_manage_tools FROM "user"`;
+    expect(user.can_manage_tools).toBe(false);
+    // The SQL itself, a second time on top of the first: no error, no change.
+    const sql = readFileSync(
+      path.join(MIGRATIONS_FOLDER, "0014_mcp_tools.sql"),
+      "utf8",
+    );
+    for (const statement of sql.split("--> statement-breakpoint")) {
+      await client.unsafe(statement);
+    }
+    const tables = await client`SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = 'mcp_tool'`;
+    expect(tables).toHaveLength(1);
+    await client.end();
   }, 60_000);
 });

@@ -32,6 +32,8 @@ export const users = pgTable(
     passwordHash: text("passwordHash"),
     role: userRoleEnum("role").default("creator").notNull(),
     canWrite: boolean("can_write").notNull().default(true),
+    /** Admins always manage MCP tools; a creator only when an admin allows it (#2419). */
+    canManageTools: boolean("can_manage_tools").notNull().default(false),
     forcePasswordChange: boolean("force_password_change")
       .notNull()
       .default(false),
@@ -292,6 +294,55 @@ export const widgetTemplates = pgTable(
     index("widget_template_tenant_id_idx").on(table.tenantId, table.id),
   ],
 );
+
+/** What one `$param_` name of a tool is: its type and the line the agent reads. */
+export interface McpToolParam {
+  type: "text" | "number" | "boolean";
+  description?: string;
+}
+
+/**
+ * A saved query published as an MCP tool `saved_<slug>` (#2419). Its own
+ * record: one template can back several tools. The query text is always the
+ * template's; the tool stores only where it runs and how its parameters read.
+ */
+export const mcpTools = pgTable(
+  "mcp_tool",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    tenantId: text("tenant_id").notNull().default("default"),
+    /** The tool's name without the `saved_` prefix. */
+    slug: text("slug").notNull(),
+    description: text("description").notNull(),
+    templateId: text("template_id")
+      .notNull()
+      .references(() => widgetTemplates.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id").notNull(),
+    /** NULL: the connection's own default database. */
+    database: text("database"),
+    /** Keyed by `$param_` name; a name missing here is a text parameter. */
+    params: jsonb("params")
+      .$type<Record<string, McpToolParam>>()
+      .notNull()
+      .default({}),
+    enabled: boolean("enabled").notNull().default(true),
+    createdBy: text("created_by"),
+    createdAt: timestamp("createdAt", { mode: "date" }).defaultNow(),
+    updatedAt: timestamp("updatedAt", { mode: "date" }).defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenantId, table.connectionId],
+      foreignColumns: [connections.tenantId, connections.id],
+      name: "mcp_tool_tenant_connection_fk",
+    }).onDelete("cascade"),
+    unique("mcp_tool_tenant_slug_unique").on(table.tenantId, table.slug),
+    index("mcp_tool_template_idx").on(table.templateId),
+  ],
+);
+export type McpTool = typeof mcpTools.$inferSelect;
 
 export type WidgetTemplate = typeof widgetTemplates.$inferSelect;
 export type NewWidgetTemplate = typeof widgetTemplates.$inferInsert;

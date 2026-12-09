@@ -44,6 +44,11 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("next/server", () => nextResponseMockFactory());
+// The owner rule is under test here; tool-lock.test.ts has the tool lock.
+vi.mock("@/lib/mcp/template-lock", () => ({
+  templateTools: async () => ({ tools: [], manager: false }),
+}));
+vi.mock("@/lib/audit/audit", () => ({ auditRequest: vi.fn() }));
 vi.mock("@/lib/auth/errors", () => ({ UnauthorizedError, ForbiddenError }));
 
 /**

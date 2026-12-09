@@ -17,12 +17,14 @@ const updateUserSchema = z
   .object({
     role: z.enum(["admin", "creator", "reader"]).optional(),
     canWrite: z.boolean().optional(),
+    canManageTools: z.boolean().optional(),
     disabled: z.boolean().optional(),
   })
   .refine(
     (d) =>
       d.role !== undefined ||
       d.canWrite !== undefined ||
+      d.canManageTools !== undefined ||
       d.disabled !== undefined,
     {
       message: "At least one field must be provided",
@@ -44,6 +46,7 @@ export async function GET(
         email: users.email,
         role: users.role,
         canWrite: users.canWrite,
+        canManageTools: users.canManageTools,
         disabledAt: users.disabledAt,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,
@@ -66,7 +69,12 @@ export async function GET(
 function auditUserPatch(
   request: Request,
   { tenantId, userId, id }: { tenantId: string; userId: string; id: string },
-  data: { role?: string; canWrite?: boolean; disabled?: boolean },
+  data: {
+    role?: string;
+    canWrite?: boolean;
+    canManageTools?: boolean;
+    disabled?: boolean;
+  },
   updated: { role: string; canWrite: boolean },
 ) {
   const entry = {
@@ -75,7 +83,14 @@ function auditUserPatch(
     resourceType: "user" as const,
     resourceId: id,
   };
-  auditRequest(request, { ...entry, action: "user.update" });
+  // The option's change is named, never implied by the bare action (#2419).
+  auditRequest(request, {
+    ...entry,
+    action: "user.update",
+    ...(data.canManageTools === undefined
+      ? {}
+      : { details: { canManageTools: data.canManageTools } }),
+  });
 
   // A privilege change is the most audit-relevant event in the product —
   // emit it as its own action so it stays greppable instead of being buried
@@ -118,17 +133,22 @@ export async function PATCH(
     const updateFields: {
       role?: "admin" | "creator" | "reader";
       canWrite?: boolean;
+      canManageTools?: boolean;
       disabledAt?: Date | null;
       passwordChangedAt?: Date;
     } = {};
     if (result.data.role !== undefined) updateFields.role = result.data.role;
     if (result.data.canWrite !== undefined)
       updateFields.canWrite = result.data.canWrite;
+    if (result.data.canManageTools !== undefined)
+      updateFields.canManageTools = result.data.canManageTools;
     if (result.data.disabled !== undefined)
       updateFields.disabledAt = result.data.disabled ? new Date() : null;
+    // A reader cannot manage tools: taken away when a user becomes one (#2419).
+    if (result.data.role === "reader") updateFields.canManageTools = false;
 
     // Invalidate sessions on privilege reduction (demotion)
-    if (result.data.role !== undefined) {
+    if (result.data.role !== undefined || result.data.canManageTools) {
       const roleRank: Record<string, number> = {
         admin: 3,
         creator: 2,
@@ -140,7 +160,14 @@ export async function PATCH(
         .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
         .limit(1);
       if (
+        result.data.canManageTools &&
+        (result.data.role ?? currentUser?.role) === "reader"
+      ) {
+        return badRequest("A reader cannot manage tools");
+      }
+      if (
         currentUser &&
+        result.data.role !== undefined &&
         roleRank[result.data.role] < roleRank[currentUser.role]
       ) {
         updateFields.passwordChangedAt = new Date();
@@ -157,6 +184,7 @@ export async function PATCH(
         email: users.email,
         role: users.role,
         canWrite: users.canWrite,
+        canManageTools: users.canManageTools,
         disabledAt: users.disabledAt,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,

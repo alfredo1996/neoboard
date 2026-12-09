@@ -11,6 +11,9 @@ import {
   handleRouteError,
   readJsonBody,
 } from "@/lib/api/api-utils";
+import { auditRequest } from "@/lib/audit/audit";
+import { templateTools } from "@/lib/mcp/template-lock";
+import { TOOL_PREFIX } from "@/lib/mcp/tool-params";
 import { previewImageUrlSchema } from "../shared";
 import { connectorTypeSchema } from "@/lib/shared/schemas";
 
@@ -48,11 +51,36 @@ async function requireOwnedTemplate(id: string) {
     return { error: notFound() } as const;
   }
 
-  if (existing.createdBy !== userId && role !== "admin") {
+  // A template a tool uses is a tool manager's, whoever made it: its query is
+  // what an assistant runs (#2419). Any other template keeps the owner rule.
+  const { tools, manager } = await templateTools(session, existing.id);
+  if (tools.length > 0) {
+    if (!manager) return { error: forbidden() } as const;
+  } else if (existing.createdBy !== userId && role !== "admin") {
     return { error: forbidden() } as const;
   }
 
-  return { template: existing, session } as const;
+  return { template: existing, session, tools } as const;
+}
+
+/** One audit row per tool a change reaches: the name, never the query text. */
+function auditTools(
+  request: Request,
+  session: { userId: string; tenantId: string },
+  tools: { id: string; slug: string }[],
+  action: "tool.update" | "tool.delete",
+  details: Record<string, unknown>,
+) {
+  for (const tool of tools) {
+    auditRequest(request, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      action,
+      resourceType: "tool",
+      resourceId: tool.id,
+      details: { tool: `${TOOL_PREFIX}${tool.slug}`, ...details },
+    });
+  }
 }
 
 export async function GET(
@@ -114,6 +142,11 @@ export async function PUT(
     // Deleted since requireOwnedTemplate read it (#2012).
     if (!updated) return notFound();
 
+    if (data.query !== undefined && data.query !== result.template.query) {
+      auditTools(request, result.session, result.tools, "tool.update", {
+        changed: ["query"],
+      });
+    }
     return apiSuccess(updated);
   } catch (err) {
     return handleRouteError(err);
@@ -121,7 +154,7 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -136,6 +169,10 @@ export async function DELETE(
         and(eq(widgetTemplates.id, id), eq(widgetTemplates.tenantId, tenantId)),
       );
 
+    // The tools it backed went with it (the foreign key cascades).
+    auditTools(request, result.session, result.tools, "tool.delete", {
+      cause: "template deleted",
+    });
     return apiSuccess({ deleted: true });
   } catch (err) {
     return handleRouteError(err);

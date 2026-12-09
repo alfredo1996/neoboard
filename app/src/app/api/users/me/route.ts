@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { auditRequest } from "@/lib/audit/audit";
+import { effectiveCanManageTools } from "@/lib/auth/can-write";
 import {
   handleRouteError,
   notFound,
@@ -24,6 +25,7 @@ export async function GET() {
         email: users.email,
         role: users.role,
         canWrite: users.canWrite,
+        canManageTools: users.canManageTools,
         createdAt: users.createdAt,
       })
       .from(users)
@@ -33,7 +35,15 @@ export async function GET() {
 
     if (!user) return notFound("User not found");
 
-    return apiSuccess(user);
+    // What the routes will decide, not the raw flag: the Tools tab shows on it.
+    return apiSuccess({
+      ...user,
+      canManageTools: effectiveCanManageTools(
+        user.role,
+        user.canManageTools,
+        user.canWrite,
+      ),
+    });
   } catch (e) {
     return handleRouteError(e);
   }

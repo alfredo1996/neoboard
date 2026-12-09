@@ -40,7 +40,7 @@ const connectionIdSchema = z.string().min(1).max(64);
 /** An error whose message is meant for the agent as it stands. */
 class ToolError extends Error {}
 
-interface Outcome {
+export interface Outcome {
   value: unknown;
   rowCount?: number;
 }
@@ -77,7 +77,7 @@ function messageOf(error: unknown, connectionId?: string): string {
  * Run one tool call and write its audit row: tool, connection id, row count,
  * outcome. Never the query text or its parameters (owner, 2026-12-09).
  */
-async function audited(
+export async function audited(
   request: Request,
   session: McpSession,
   tool: string,
@@ -123,6 +123,28 @@ async function audited(
       content: [{ type: "text", text: messageOf(error, connectionId) }],
     };
   }
+}
+
+/**
+ * What a read tool answers: the rows, their count and whether the cap cut
+ * them. Shared by `run_query` and the saved tools (#2419), so their answers
+ * have one shape. A connector may answer with something that is not a list; it
+ * goes back as it came, and only a list has a row count.
+ */
+export function rowsOutcome(result: {
+  data: unknown;
+  truncated?: boolean;
+}): Outcome {
+  const { data } = result;
+  const rowCount = Array.isArray(data) ? data.length : undefined;
+  return {
+    value: {
+      rows: data,
+      ...(rowCount === undefined ? {} : { rowCount }),
+      truncated: result.truncated === true,
+    },
+    rowCount,
+  };
 }
 
 /** The direct rule of `POST /api/query`: same tenant, and usable by the caller. */
@@ -273,18 +295,7 @@ export function createMcpServer(
           requestId: request.headers.get("x-request-id") ?? undefined,
           signal: request.signal,
         });
-        // A connector may answer with something that is not a list; it goes
-        // back as it came, and only a list has a row count.
-        const { data } = result;
-        const rowCount = Array.isArray(data) ? data.length : undefined;
-        return {
-          value: {
-            rows: data,
-            ...(rowCount === undefined ? {} : { rowCount }),
-            truncated: result.truncated === true,
-          },
-          rowCount,
-        };
+        return rowsOutcome(result);
       }),
   );
 
