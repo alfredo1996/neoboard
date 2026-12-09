@@ -2414,3 +2414,156 @@ describe.each([
     expect(screen.queryByText(/Filtered by/)).toBeNull();
   });
 });
+
+// ─── A titled card draws no label line of its own (#2645) ────────────────────
+
+describe("selectors in a titled card (#2645)", () => {
+  const noop = vi.fn();
+  const widgets: [string, React.ReactElement, string, string][] = [
+    [
+      "multi-select",
+      <ParamMultiSelector
+        key="m"
+        parameterName="tags"
+        options={[{ label: "Alpha", value: "a" }]}
+        values={[]}
+        onChange={noop}
+      />,
+      "combobox",
+      "Tags",
+    ],
+    [
+      "date",
+      <DatePickerParameter
+        key="d"
+        parameterName="day"
+        value=""
+        onChange={noop}
+      />,
+      "button",
+      "Day",
+    ],
+    [
+      "date range",
+      <DateRangeParameter
+        key="r"
+        parameterName="span"
+        from=""
+        to=""
+        onChange={noop}
+      />,
+      "button",
+      "Span",
+    ],
+    [
+      "relative date",
+      <DateRelativePicker
+        key="p"
+        parameterName="when"
+        value=""
+        onChange={noop}
+      />,
+      "radiogroup",
+      "When",
+    ],
+    [
+      "text input",
+      <TextInputParameter
+        key="t"
+        parameterName="city"
+        value=""
+        onChange={noop}
+      />,
+      "textbox",
+      "City",
+    ],
+    [
+      "number range (inputs)",
+      <NumberRangeSlider
+        key="n"
+        parameterName="score"
+        min={0}
+        max={10}
+        value={null}
+        onChange={noop}
+        onClear={noop}
+      />,
+      "spinbutton",
+      "Score",
+    ],
+    [
+      "number range (no inputs)",
+      <NumberRangeSlider
+        key="s"
+        parameterName="score"
+        min={0}
+        max={10}
+        value={[2, 4]}
+        showInputs={false}
+        onChange={noop}
+        onClear={noop}
+      />,
+      "slider",
+      "Score",
+    ],
+  ];
+
+  it.each(widgets)(
+    "%s: no label line, the control is named by the title",
+    (_n, el, role) => {
+      const { container } = render(
+        <ParamLabelScope label="Sales region">{el}</ParamLabelScope>,
+      );
+      expect(container.querySelector("label")).toBeNull();
+      expect(
+        screen.getAllByRole(role, { name: /Sales region/ }).length,
+      ).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(widgets)(
+    "%s: outside a card title the label line stays",
+    (_n, el, _r, label) => {
+      const { container } = render(el);
+      expect(container.querySelector("label")).toHaveTextContent(label);
+    },
+  );
+
+  it("number range without inputs: Reset leaves the row above the slider", () => {
+    render(
+      <ParamLabelScope label="Sales region">
+        <NumberRangeSlider
+          parameterName="score"
+          min={0}
+          max={10}
+          value={[2, 4]}
+          showInputs={false}
+          onChange={noop}
+          onClear={noop}
+        />
+      </ParamLabelScope>,
+    );
+    const reset = screen.getByRole("button", { name: "Clear Sales region" });
+    expect(reset.parentElement).toHaveTextContent("10");
+  });
+
+  it("multi-select: the clear × sits inside the field and clears", () => {
+    const onChange = vi.fn();
+    render(
+      <ParamLabelScope label="Sales region">
+        <ParamMultiSelector
+          parameterName="tags"
+          options={[{ label: "Alpha", value: "a" }]}
+          values={["a"]}
+          onChange={onChange}
+        />
+      </ParamLabelScope>,
+    );
+    const clear = screen.getByRole("button", { name: "Clear Sales region" });
+    const field = screen.getByRole("combobox").parentElement!;
+    expect(field).toContainElement(clear);
+    expect(screen.queryByText("Clear")).toBeNull();
+    fireEvent.click(clear);
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+});

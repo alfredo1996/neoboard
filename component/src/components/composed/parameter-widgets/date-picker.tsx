@@ -3,8 +3,7 @@
 import * as React from "react";
 import { format } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
-import { ParamLabel } from "./param-label";
-import { humanizeParamName } from "@/lib/humanize-param-name";
+import { ParamLabel, useTitledName } from "./param-label";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -46,6 +45,7 @@ function DatePickerParameter({
   const [open, setOpen] = React.useState(false);
   const labelId = labelledBy ?? `param-date-label-${parameterName}`;
   const clearId = React.useId();
+  const { name, nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   const selected = parseIsoDate(value);
 
@@ -63,7 +63,7 @@ function DatePickerParameter({
             <Button
               id={id}
               variant="secondary"
-              aria-labelledby={labelId}
+              {...nameProps}
               aria-describedby={describedBy}
               aria-invalid={invalid || undefined}
               className={cn(
@@ -96,12 +96,7 @@ function DatePickerParameter({
             size="icon"
             className="absolute right-1 h-6 w-6 text-muted-foreground hover:text-foreground"
             onClick={() => onChange("")}
-            {...qualifiedName(
-              labelledBy,
-              clearId,
-              `Clear ${humanizeParamName(parameterName)}`,
-              true,
-            )}
+            {...qualifiedName(labelledBy, clearId, `Clear ${name}`, true)}
           >
             <X className="h-3.5 w-3.5" />
           </Button>

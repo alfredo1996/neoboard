@@ -1103,4 +1103,86 @@ test.describe("Parameter widget types", () => {
       await cleanup();
     }
   });
+
+  // #2645: a titled card's header already names the selector, so no selector
+  // draws a label line of its own and the fields of one row share one top.
+  test("titled selectors of one row start at the same height, with and without a value (#2645)", async ({
+    page,
+  }) => {
+    const seedQuery =
+      "MATCH (p:Person) RETURN DISTINCT p.name AS value ORDER BY value LIMIT 5";
+    const mk = (id: string, type: string, name: string, extra = {}) => ({
+      id,
+      chartType: "parameter-select",
+      connectionId: "conn-neo4j-001",
+      query: "",
+      settings: {
+        title: name,
+        chartOptions: { parameterType: type, parameterName: id, ...extra },
+      },
+    });
+    const widgets = [
+      mk("m", "multi-select", "Actors", { seedQuery }),
+      mk("s1", "select", "Pick one", { seedQuery, searchable: true }),
+      mk("s2", "select", "Pick two", { seedQuery, searchable: true }),
+      mk("s3", "select", "Pick plain", { seedQuery, searchable: false }),
+      mk("d", "date", "Day"),
+      mk("t", "text", "Search"),
+    ];
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-titled-row ${uid()}`,
+      {
+        widgets,
+        gridLayout: widgets.map((w, k) => ({
+          i: w.id,
+          x: (k % 4) * 3,
+          y: Math.floor(k / 4) * 2,
+          w: 3,
+          h: 2,
+        })),
+      },
+    );
+    try {
+      await page.goto(`/${id}`);
+      const field = (role: "combobox" | "button" | "textbox", name: string) =>
+        page.getByRole(role, { name, exact: true });
+      const topOf = async (loc: ReturnType<typeof field>) =>
+        (await loc.boundingBox())!.y;
+      await expect(field("combobox", "Actors")).toBeVisible({
+        timeout: 15_000,
+      });
+      const firstRow = async () =>
+        Promise.all([
+          // The field's shell: its trigger is laid inside the 1px border.
+          topOf(field("combobox", "Actors").locator("xpath=..")),
+          topOf(field("combobox", "Pick one")),
+          topOf(field("combobox", "Pick two")),
+          topOf(field("combobox", "Pick plain")),
+        ]);
+      const secondRow = async () =>
+        Promise.all([
+          topOf(field("button", "Day")),
+          topOf(field("textbox", "Search")),
+        ]);
+
+      const row0 = await firstRow();
+      const m0 = row0[0];
+      expect(row0).toEqual([m0, m0, m0, m0]);
+      const [d0, t0] = await secondRow();
+      expect(d0).toBe(t0);
+
+      await field("combobox", "Actors").click();
+      await page.getByRole("option").first().click();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Clear Actors", exact: true }),
+      ).toBeVisible();
+      const [m1, ...rest] = await firstRow();
+      for (const y of rest) expect(y).toBe(m1);
+      expect(m1).toBe(m0);
+    } finally {
+      await cleanup();
+    }
+  });
 });

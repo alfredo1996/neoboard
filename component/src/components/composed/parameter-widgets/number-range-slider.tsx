@@ -2,8 +2,7 @@
 
 import { useId } from "react";
 import { X } from "lucide-react";
-import { ParamLabel, useInlineScope } from "./param-label";
-import { humanizeParamName } from "@/lib/humanize-param-name";
+import { ParamLabel, useInlineScope, useTitledName } from "./param-label";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
@@ -52,6 +51,11 @@ function NumberRangeSlider({
   const current: [number, number] = value ?? [min, max];
   const hasValue = value !== null;
   const qualifierId = useId();
+  const { name, nameProps } = useTitledName(
+    parameterName,
+    labelledBy,
+    labelIdOf(labelId),
+  );
 
   const handleSliderChange = (vals: number[]) => {
     onChange([vals[0], vals[1]]);
@@ -89,7 +93,7 @@ function NumberRangeSlider({
       {...qualifiedName(
         labelledBy,
         `${qualifierId}-clear`,
-        `Clear ${humanizeParamName(parameterName)}`,
+        `Clear ${name}`,
         true,
       )}
     >
@@ -105,21 +109,14 @@ function NumberRangeSlider({
       step={step}
       value={current}
       onValueChange={handleSliderChange}
-      aria-labelledby={labelIdOf(labelId)}
+      {...nameProps}
       className={cls}
     />
   );
 
   return (
     <div className={cn("space-y-2", className)}>
-      {(!labelledBy || !showInputs) && (
-        <div className="flex items-center justify-between">
-          {!labelledBy && (
-            <ParamLabel parameterName={parameterName} id={labelId} />
-          )}
-          {!showInputs && !inline && resetButton}
-        </div>
-      )}
+      {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
       {labelledBy && (
         <>
           <span id={`${qualifierId}-clear`} hidden>
@@ -150,7 +147,7 @@ function NumberRangeSlider({
             {...qualifiedName(
               labelledBy,
               `${qualifierId}-min`,
-              `${humanizeParamName(parameterName)} minimum`,
+              `${name} minimum`,
             )}
           />
           <span className="text-xs text-muted-foreground flex-shrink-0">
@@ -169,7 +166,7 @@ function NumberRangeSlider({
             {...qualifiedName(
               labelledBy,
               `${qualifierId}-max`,
-              `${humanizeParamName(parameterName)} maximum`,
+              `${name} maximum`,
             )}
           />
           {slider("min-w-16 flex-1")}
@@ -180,6 +177,7 @@ function NumberRangeSlider({
 
       <div className="flex justify-between text-xs text-muted-foreground">
         <span>{min}</span>
+        {!showInputs && !inline && resetButton}
         <span>{max}</span>
       </div>
     </div>
