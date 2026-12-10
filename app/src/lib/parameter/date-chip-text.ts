@@ -10,7 +10,9 @@ import type { ParameterEntry } from "@/stores/parameter-store";
 
 /** What an optional selector reads while empty: a date "Any time", the rest "All" (#2628). */
 export function emptyChipWord(parameterType: unknown): string {
-  return String(parameterType ?? "").startsWith("date") ? "Any time" : "All";
+  return typeof parameterType === "string" && parameterType.startsWith("date")
+    ? "Any time"
+    : "All";
 }
 
 /** A day as the field writes it; one that is no day (an old link) as given. */
