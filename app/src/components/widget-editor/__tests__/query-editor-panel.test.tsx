@@ -26,6 +26,28 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 
+// The Describe row has its own test; here it is a button that writes a query.
+vi.mock("../describe-row", () => ({
+  DescribeRow: ({
+    chartType,
+    onWritten,
+  }: {
+    chartType: string;
+    onWritten: (q: string, t: { kind: string; key: string }[]) => void;
+  }) => (
+    <button
+      data-testid="describe-stub"
+      data-chart-type={chartType}
+      onClick={() =>
+        onWritten("MATCH (m:Movie) RETURN m.released", [
+          { kind: "entity", key: "Movie" },
+          { kind: "property", key: "released" },
+        ])
+      }
+    />
+  ),
+}));
+
 // Mock schema hooks so they don't make real requests
 vi.mock("@/hooks/use-schema", () => ({
   useConnectionSchema: () => ({ isFetching: false, refreshSchema: vi.fn() }),
@@ -622,6 +644,48 @@ describe("QueryEditorPanel", () => {
     );
     expect(toolbar).toContainElement(
       screen.getByRole("button", { name: /expand editor/i }),
+    );
+  });
+});
+
+describe("QueryEditorPanel Describe (#2418)", () => {
+  beforeEach(() => {
+    useWidgetEditorStore.getState().resetForAdd();
+  });
+  const written = () => fireEvent.click(screen.getByTestId("describe-stub"));
+  const restore = () =>
+    screen.queryByRole("button", { name: "Restore previous query" });
+
+  it("writes the query into the editor and names the model terms found", () => {
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    expect(useWidgetEditorStore.getState().query).toBe(
+      "MATCH (m:Movie) RETURN m.released",
+    );
+    expect(
+      screen.getByText(/Written from your description/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Movie, released")).toBeInTheDocument();
+    expect(restore()).not.toBeInTheDocument();
+  });
+
+  it("restores the previous query exactly, one step, then drops the link", () => {
+    useWidgetEditorStore.getState().setQuery("  MATCH (x)\nRETURN x  ");
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    fireEvent.click(restore()!);
+    expect(useWidgetEditorStore.getState().query).toBe(
+      "  MATCH (x)\nRETURN x  ",
+    );
+    expect(restore()).not.toBeInTheDocument();
+  });
+
+  it("passes the chart type to the row", () => {
+    useWidgetEditorStore.getState().setChartType("pie");
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
+      "data-chart-type",
+      "pie",
     );
   });
 });

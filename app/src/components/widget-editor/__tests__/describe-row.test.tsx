@@ -1,0 +1,159 @@
+import React from "react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DescribeRow } from "../describe-row";
+
+const fetchMock = vi.fn();
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+const available = (v: boolean) =>
+  json(200, { data: { available: v }, error: null, meta: null });
+const fail = (status: number, reason: string, extra = {}) =>
+  json(status, {
+    data: null,
+    error: { code: "X", message: "m", details: { reason, ...extra } },
+  });
+
+function setup(props: Partial<React.ComponentProps<typeof DescribeRow>> = {}) {
+  const onWritten = vi.fn();
+  const utils = render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <DescribeRow
+        connectionId="c1"
+        chartType="bar"
+        onWritten={onWritten}
+        {...props}
+      />
+    </QueryClientProvider>,
+  );
+  return { onWritten, ...utils };
+}
+const field = () => screen.getByRole("textbox");
+const write = () => screen.getByRole("button", { name: "Write query" });
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("DescribeRow", () => {
+  it("renders nothing for a form widget", () => {
+    fetchMock.mockImplementation(async () => available(true));
+    const { container } = setup({ chartType: "form" });
+    expect(container).toBeEmptyDOMElement();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the sentence and hands the query and terms over, on the button and on Enter", async () => {
+    fetchMock.mockImplementation(async (_u: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? json(200, {
+            data: {
+              query: "MATCH (m) RETURN m",
+              terms: [{ kind: "entity", key: "m" }],
+            },
+          })
+        : available(true),
+    );
+    const { onWritten } = setup();
+    await waitFor(() => expect(field()).toBeEnabled());
+    fireEvent.change(field(), { target: { value: "movies per year" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await waitFor(() =>
+      expect(onWritten).toHaveBeenCalledWith("MATCH (m) RETURN m", [
+        { kind: "entity", key: "m" },
+      ]),
+    );
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
+    expect(JSON.parse(post[1].body)).toEqual({
+      connectionId: "c1",
+      chartType: "bar",
+      sentence: "movies per year",
+    });
+  });
+
+  it("is disabled with its reason when no connection is chosen", async () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup({ connectionId: "" });
+    expect(field()).toBeDisabled();
+    expect(screen.getByText("Choose a connection first.")).toBeInTheDocument();
+  });
+
+  it("is disabled with its message when no provider is saved", async () => {
+    fetchMock.mockImplementation(async () => available(false));
+    setup();
+    expect(
+      await screen.findByText(/No model provider is set for this workspace/),
+    ).toBeInTheDocument();
+    expect(field()).toBeDisabled();
+  });
+
+  it.each([
+    ["not_a_query", 422, {}, "The model did not return a query."],
+    ["model_too_large", 413, { terms: 4120 }, "4,120 terms"],
+    ["rate_limited", 503, {}, "Try again in a minute."],
+    ["structure", 502, {}, "structure cannot be read"],
+    ["timeout", 408, {}, "did not answer in time"],
+  ])(
+    "says why on %s and writes nothing",
+    async (reason, status, extra, words) => {
+      fetchMock.mockImplementation(async (_u: string, init?: RequestInit) =>
+        init?.method === "POST" ? fail(status, reason, extra) : available(true),
+      );
+      const { onWritten } = setup();
+      await waitFor(() => expect(field()).toBeEnabled());
+      fireEvent.change(field(), { target: { value: "x" } });
+      fireEvent.click(write());
+      expect(await screen.findByText(new RegExp(words))).toBeInTheDocument();
+      expect(onWritten).not.toHaveBeenCalled();
+    },
+  );
+
+  it("turns the button into Cancel while waiting, and Cancel aborts the call", async () => {
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return available(true);
+      signal = init.signal as AbortSignal;
+      return new Promise<Response>((_res, rej) =>
+        signal!.addEventListener("abort", () =>
+          rej(new DOMException("aborted", "AbortError")),
+        ),
+      );
+    });
+    const { onWritten } = setup();
+    await waitFor(() => expect(field()).toBeEnabled());
+    fireEvent.change(field(), { target: { value: "x" } });
+    fireEvent.click(write());
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(signal!.aborted).toBe(true));
+    expect(
+      await screen.findByRole("button", { name: "Write query" }),
+    ).toBeInTheDocument();
+    expect(onWritten).not.toHaveBeenCalled();
+  });
+
+  it("aborts the call when the editor closes", async () => {
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return available(true);
+      signal = init.signal as AbortSignal;
+      return new Promise<Response>(() => {});
+    });
+    const { unmount } = setup();
+    await waitFor(() => expect(field()).toBeEnabled());
+    fireEvent.change(field(), { target: { value: "x" } });
+    fireEvent.click(write());
+    await waitFor(() => expect(signal).toBeDefined());
+    unmount();
+    expect(signal!.aborted).toBe(true);
+  });
+});

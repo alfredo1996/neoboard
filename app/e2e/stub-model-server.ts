@@ -11,6 +11,8 @@ import type { AddressInfo } from "node:net";
 export interface StubModelServer {
   /** `http://127.0.0.1:<port>/v1`, the address a provider is saved with. */
   baseUrl: string;
+  /** The last request's raw body, to see what was sent (#2418). */
+  lastBody: () => string;
   /** The last request's bearer token, model and path. */
   last: () => { auth?: string; model?: string; path?: string };
   close: () => Promise<void>;
@@ -18,6 +20,7 @@ export interface StubModelServer {
 
 export async function startStubModelServer(): Promise<StubModelServer> {
   let last: { auth?: string; model?: string; path?: string } = {};
+  let lastBody = "";
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -28,6 +31,7 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       } catch {
         // not JSON: answered as a bad request below
       }
+      lastBody = body;
       last = { auth: req.headers.authorization, model, path: req.url };
       const send = (status: number, json: unknown) => {
         res.writeHead(status, { "content-type": "application/json" });
@@ -42,7 +46,15 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       if (model === "no-such-model") {
         return send(404, { error: { message: "model not found" } });
       }
-      send(200, { choices: [{ message: { content: "ok" } }] });
+      // A Describe request (#2418) asks for one fenced query; a sentence with
+      // "prose" gets prose back, to see a refusal. Anything else gets "ok".
+      let content = "ok";
+      if (body.includes("one fenced code block")) {
+        content = body.includes("write prose")
+          ? "Sure, here is some prose with no query."
+          : "```cypher\nMATCH (m:Movie) WHERE m.released >= 1990 RETURN m.released AS year, count(m) AS movies ORDER BY year\n```";
+      }
+      send(200, { choices: [{ message: { content } }] });
     });
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -50,6 +62,7 @@ export async function startStubModelServer(): Promise<StubModelServer> {
   return {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     last: () => last,
+    lastBody: () => lastBody,
     close: () => new Promise((ok) => server.close(() => ok())),
   };
 }

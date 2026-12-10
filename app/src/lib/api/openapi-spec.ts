@@ -1154,6 +1154,51 @@ const SPEC = {
         },
       },
     },
+    "/api/ai/generate-query": {
+      get: {
+        tags: ["Settings"],
+        summary: "Whether the workspace has a model provider saved",
+        description:
+          "Any signed-in user (#2418). Yes or no, nothing else: the Describe row in the widget editor uses it to explain itself.",
+        responses: {
+          200: jsonResponse(
+            "`{ available }`",
+            "#/components/schemas/GenerateQueryAvailable",
+          ),
+          401: R.unauthorized,
+          500: R.serverError,
+        },
+      },
+      post: {
+        tags: ["Query"],
+        summary: "Write one read query from one sentence",
+        description:
+          "Not for a reader, and not for a form widget (#2418). Sends the sentence and the connection's model (names, types, " +
+          "descriptions and joins; never rows, credentials or hidden terms) to the workspace's model provider in one completion, " +
+          "and answers the one query in its reply, with the model's names found in it. Never touches the database. At most 10 " +
+          "per user per minute (503 `rate_limited`), a sentence of at most 500 characters, 60 seconds for the provider. A refusal " +
+          "carries `error.details.reason`: `not_configured`, `not_a_query` (422), `model_too_large` (413, with `terms`), " +
+          "`rate_limited`, `structure`, `timeout` (408) or `provider`. The provider's own text is never returned. Writes one " +
+          "`query.generate` audit entry with the connection and chart type, never the sentence or the query.",
+        requestBody: jsonBody("#/components/schemas/GenerateQueryRequest"),
+        responses: {
+          200: jsonResponse(
+            "The query and the terms found",
+            "#/components/schemas/GeneratedQuery",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          408: R.timeout,
+          413: R.tooLarge,
+          422: R.queryError,
+          502: R.connectorDown,
+          503: R.busy,
+          500: R.serverError,
+        },
+      },
+    },
     "/api/settings": {
       get: {
         tags: ["Settings"],
@@ -3480,6 +3525,43 @@ const SPEC = {
             description: "The provider's HTTP status, when it answered.",
           },
           message: { type: "string" },
+        },
+      },
+      GenerateQueryAvailable: {
+        type: "object",
+        required: ["available"],
+        properties: { available: { type: "boolean" } },
+      },
+      GenerateQueryRequest: {
+        type: "object",
+        required: ["connectionId", "chartType", "sentence"],
+        properties: {
+          connectionId: { type: "string" },
+          chartType: {
+            type: "string",
+            description: "Any chart type but `form`.",
+          },
+          sentence: { type: "string", minLength: 1, maxLength: 500 },
+        },
+      },
+      GeneratedQuery: {
+        type: "object",
+        required: ["query", "terms"],
+        properties: {
+          query: { type: "string" },
+          terms: {
+            type: "array",
+            description:
+              "The model's names found as whole names in the query, worked out by the server.",
+            items: {
+              type: "object",
+              required: ["kind", "key"],
+              properties: {
+                kind: { type: "string" },
+                key: { type: "string" },
+              },
+            },
+          },
         },
       },
       UpdateSettingsRequest: {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { DescribeRow } from "./describe-row";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
   AlertCircle,
@@ -34,6 +35,7 @@ import { useEditorTerms, useOntology } from "@/hooks/use-ontology";
 import { useConcepts } from "@/hooks/use-concepts";
 import { parameterCompletions } from "@/lib/ontology/concept-wiring";
 import { useSchemaStore } from "@/stores/schema-store";
+import { QUERY_HINTS } from "@/lib/query/query-hints";
 import { QueryEditor } from "./lazy-query-editor";
 
 function formatTimeAgo(iso: string): string {
@@ -48,24 +50,7 @@ function formatTimeAgo(iso: string): string {
   return days + "d ago";
 }
 
-/**
- * Per-chart-type hints shown next to the Query label. They name the columns in
- * words, so they hold for every query language; an example is added only from
- * the editor's content for the widget's own language (#2066).
- */
-export const QUERY_HINTS: Partial<Record<ChartType, string>> = {
-  bar: "Return 2+ columns: first = category label (string), rest = numeric series.",
-  line: "Return 2+ columns: first = x-axis label, rest = numeric series.",
-  pie: "Return 2 columns: first = slice label (string), second = numeric value.",
-  "single-value":
-    "Return a single row with 1 numeric column.\n" +
-    "For trend mode, return 2 rows (current then previous period).",
-  graph: "Return nodes, relationships, or paths — not tabular data.",
-  map: "Return 3 columns in order: latitude (number), longitude (number), label (string).",
-  table: "Return any columns — all are displayed as-is.",
-  json: "Return any data — rendered as a collapsible JSON tree.",
-  form: "Write a mutation query with $param_xxx placeholders for each form field.",
-};
+export { QUERY_HINTS };
 
 interface LanguageContent {
   placeholder: string;
@@ -191,6 +176,11 @@ export function QueryEditorPanel({
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
+  // The last Describe: the terms found in its query and the query it replaced.
+  const [note, setNote] = useState<{
+    terms: { kind: string; key: string }[];
+    previous: string | null;
+  } | null>(null);
   // Prefetch schema for autocompletion. The hook caches for 10 min
   // and also writes to the Zustand store for synchronous reads.
   const { isFetching, refreshSchema } = useConnectionSchema(connectionId);
@@ -381,6 +371,14 @@ export function QueryEditorPanel({
 
   return (
     <div className="space-y-1.5">
+      <DescribeRow
+        connectionId={connectionId}
+        chartType={chartType}
+        onWritten={(written, terms) => {
+          setNote({ terms, previous: query === "" ? null : query });
+          onQueryChange(written);
+        }}
+      />
       <span id="editor-query-label" className="sr-only">
         Query
       </span>
@@ -424,6 +422,37 @@ export function QueryEditorPanel({
             : "[&_.cm-editor]:max-h-[320px]"
         }
       />
+      {note && (
+        <div
+          className="rounded-md bg-primary/10 px-3 py-2 text-xs"
+          data-testid="describe-note"
+        >
+          Written from your description.
+          {note.terms.length > 0 && (
+            <>
+              {" "}
+              From the model:{" "}
+              <strong>{note.terms.map((t) => t.key).join(", ")}</strong>.
+            </>
+          )}{" "}
+          Read it before you run it.
+          {note.previous !== null && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => {
+                  onQueryChange(note.previous ?? "");
+                  setNote(null);
+                }}
+              >
+                Restore previous query
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
