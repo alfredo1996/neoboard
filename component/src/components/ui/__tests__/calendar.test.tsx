@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { Calendar } from "../calendar";
 
@@ -171,6 +172,41 @@ describe("Calendar header menus", () => {
       target: { value: String(thisYear - 1) },
     });
     expect(onMonthChange).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the same year menu, and its focus, when the month changes", async () => {
+    const user = userEvent.setup();
+    render(<Calendar mode="single" />);
+    const menu = screen.getByRole("combobox", { name: /year/i });
+    await user.selectOptions(menu, String(thisYear - 1));
+    expect(menu.isConnected).toBe(true);
+    expect(menu).toHaveFocus();
+  });
+
+  it("keeps the generated bound when endMonth is passed as undefined", () => {
+    render(
+      <Calendar
+        mode="single"
+        month={new Date(2040, 5, 1)}
+        endMonth={undefined}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: /year/i })).toHaveValue("2040");
+  });
+
+  it("honours a caller endMonth for a two-month view opened on it", () => {
+    render(
+      <Calendar
+        mode="single"
+        numberOfMonths={2}
+        month={new Date(2026, 11, 1)}
+        endMonth={new Date(2026, 11, 1)}
+      />,
+    );
+    expect(screen.getAllByRole("grid").map((g) => g.ariaLabel)).toEqual([
+      "November 2026",
+      "December 2026",
+    ]);
   });
 
   describe("month names", () => {
