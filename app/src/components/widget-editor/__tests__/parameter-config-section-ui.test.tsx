@@ -494,6 +494,49 @@ describe("ParameterConfigSection", () => {
     expect(screen.getByText("Date Mode")).toBeInTheDocument();
   });
 
+  describe("Granularity (#2629)", () => {
+    const granularitySelect = () =>
+      screen
+        .getByText("Granularity")
+        .parentElement!.querySelector("select") as HTMLSelectElement;
+    const renderDate = (dateSub: string) => {
+      mockStoreState.paramUIType = "date";
+      mockStoreState.dateSub = dateSub;
+      mockStoreState.chartOptions = {
+        granularity: "day",
+        defaultValue: "2019",
+      };
+      render(
+        <ParameterConfigSection
+          seedQueryExecution={baseSeedExecution}
+          seedPreviewOptions={null}
+        />,
+      );
+    };
+
+    it.each(["single", "range"])("is offered for a %s date", (sub) => {
+      renderDate(sub);
+      expect(granularitySelect().value).toBe("day");
+    });
+
+    it("is not offered for a relative date", () => {
+      renderDate("relative");
+      expect(screen.queryByText("Granularity")).not.toBeInTheDocument();
+    });
+
+    it("clears the default and sets the granularity when changed", () => {
+      renderDate("single");
+      fireEvent.change(granularitySelect(), { target: { value: "month" } });
+      const update = mockSetChartOptions.mock.calls[0][0] as (
+        prev: Record<string, unknown>,
+      ) => Record<string, unknown>;
+      expect(update({ granularity: "day", defaultValue: "2019" })).toEqual({
+        granularity: "month",
+        defaultValue: undefined,
+      });
+    });
+  });
+
   it("hides date mode selector for non-date types", () => {
     render(
       <ParameterConfigSection

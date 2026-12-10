@@ -1,0 +1,201 @@
+import * as React from "react";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { DatePickerParameter, DateRangeParameter } from "../parameter-widgets";
+import { FormatLocaleProvider } from "../../../lib/format-locale";
+
+// #2629: Granularity (Month, Year) and dates in the dashboard's locale.
+describe("date selectors' granularity (#2629)", () => {
+  const openSingle = (g: "month" | "year", value = "") => {
+    const onChange = vi.fn();
+    render(
+      <DatePickerParameter
+        parameterName="d"
+        value={value}
+        granularity={g}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "D" }));
+    return onChange;
+  };
+  const openRange = (g: "month" | "year", from = "", to = "") => {
+    const onChange = vi.fn();
+    render(
+      <DateRangeParameter
+        parameterName="r"
+        from={from}
+        to={to}
+        granularity={g}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "R" }));
+    return onChange;
+  };
+  const chooseYear = (year: number) =>
+    fireEvent.change(screen.getByRole("combobox", { name: /year/i }), {
+      target: { value: String(year) },
+    });
+
+  it("Month mode yields YYYY-MM from the year menu and a month", () => {
+    const onChange = openSingle("month");
+    chooseYear(2019);
+    fireEvent.click(screen.getByRole("button", { name: "March 2019" }));
+    expect(onChange).toHaveBeenCalledWith("2019-03");
+  });
+
+  it("Month mode's All of 2019 yields the bare year", () => {
+    const onChange = openSingle("month");
+    chooseYear(2019);
+    fireEvent.click(screen.getByRole("button", { name: "All of 2019" }));
+    expect(onChange).toHaveBeenCalledWith("2019");
+  });
+
+  it("Year mode yields YYYY", () => {
+    const onChange = openSingle("year", "2019");
+    fireEvent.click(screen.getByRole("button", { name: "2019" }));
+    expect(onChange).toHaveBeenCalledWith("2019");
+  });
+
+  it("Year mode pages twelve years at a time", () => {
+    openSingle("year", "2019");
+    const first = screen.getAllByRole("button", { name: /^\d{4}$/ });
+    expect(first).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: /previous/i }));
+    const prev = screen.getAllByRole("button", { name: /^\d{4}$/ });
+    expect(Number(first[0].textContent) - Number(prev[0].textContent)).toBe(12);
+  });
+
+  it("a Month range takes two clicks on one grid and has no presets", () => {
+    const onChange = openRange("month");
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    chooseYear(2019);
+    fireEvent.click(screen.getByRole("button", { name: "March 2019" }));
+    expect(onChange).toHaveBeenLastCalledWith("2019-03", "");
+    fireEvent.click(screen.getByRole("button", { name: "June 2019" }));
+    expect(onChange).toHaveBeenLastCalledWith("2019-03", "2019-06");
+  });
+
+  it("a Month range's All of 2019 sets both bounds to the year", () => {
+    const onChange = openRange("month");
+    chooseYear(2019);
+    fireEvent.click(screen.getByRole("button", { name: "All of 2019" }));
+    expect(onChange).toHaveBeenCalledWith("2019", "2019");
+  });
+
+  it("a Year range yields YYYY for From and To, swapped when To is earlier", () => {
+    const onChange = openRange("year", "2019");
+    fireEvent.click(screen.getByRole("button", { name: "2017" }));
+    fireEvent.click(screen.getByRole("button", { name: "2019" }));
+    expect(onChange).toHaveBeenLastCalledWith("2017", "2019");
+    fireEvent.click(screen.getByRole("button", { name: "R" }));
+    fireEvent.click(screen.getByRole("button", { name: "2018" }));
+    fireEvent.click(screen.getByRole("button", { name: "2010" }));
+    expect(onChange).toHaveBeenLastCalledWith("2010", "2018");
+  });
+
+  it("opens on a stored year outside the window and keeps it reachable", () => {
+    openSingle("month", "1950-05");
+    const menu = screen.getByRole("combobox", { name: /year/i });
+    expect((menu as HTMLSelectElement).value).toBe("1950");
+    expect(
+      screen.getByRole("button", { name: "May 1950" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a value of another shape as given", () => {
+    render(
+      <DatePickerParameter
+        parameterName="d"
+        value="2019-03-15"
+        granularity="month"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("2019-03-15")).toBeInTheDocument();
+  });
+});
+
+describe("date selectors' text follows the dashboard locale (#2629)", () => {
+  const withLocale = (locale: string | undefined, ui: React.ReactElement) =>
+    render(<FormatLocaleProvider locale={locale}>{ui}</FormatLocaleProvider>);
+
+  it.each([
+    ["day", "2019-03-15", "15 mar 2019"],
+    ["month", "2019-03", "marzo 2019"],
+    ["year", "2019", "2019"],
+  ] as const)("it-IT %s: %s reads %s", (granularity, value, text) => {
+    withLocale(
+      "it-IT",
+      <DatePickerParameter
+        parameterName="d"
+        value={value}
+        granularity={granularity}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("it-IT month range reads mar 2019 – giu 2019", () => {
+    withLocale(
+      "it-IT",
+      <DateRangeParameter
+        parameterName="r"
+        from="2019-03"
+        to="2019-06"
+        granularity="month"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("mar 2019 – giu 2019")).toBeInTheDocument();
+  });
+
+  it("it-IT month grid names its months in Italian, the button stays English", () => {
+    withLocale(
+      "it-IT",
+      <DatePickerParameter
+        parameterName="d"
+        value="2019-03"
+        granularity="month"
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "D" }));
+    expect(
+      screen.getByRole("button", { name: "marzo 2019" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "All of 2019" }),
+    ).toBeInTheDocument();
+  });
+
+  it("it-IT day calendar has Italian month names", () => {
+    withLocale(
+      "it-IT",
+      <DatePickerParameter
+        parameterName="d"
+        value="2019-03-15"
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "D" }));
+    expect(screen.getByRole("option", { name: "mar" })).toBeInTheDocument();
+  });
+
+  it.each([undefined, "en-US"])(
+    "locale %s keeps today's English text",
+    (locale) => {
+      withLocale(
+        locale,
+        <DatePickerParameter
+          parameterName="d"
+          value="2019-03-15"
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText("Mar 15, 2019")).toBeInTheDocument();
+    },
+  );
+});

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { ParamLabel, useTitledName } from "./param-label";
 import { Button } from "@/components/ui/button";
@@ -17,7 +16,15 @@ import {
 } from "@/components/ui/control-sizes";
 import { cn } from "@/lib/utils";
 import { qualifiedName, type ExternalLabelProps } from "./external-label";
-import { parseIsoDate, formatIsoDate } from "../../../lib/date-utils";
+import {
+  parseIsoDate,
+  formatIsoDate,
+  formatDayText,
+  formatPeriod,
+  type DateGranularity,
+} from "../../../lib/date-utils";
+import { useFormatLocale } from "../../../lib/format-locale";
+import { PeriodGrid, dayPickerLocale } from "./period-grid";
 
 export interface DatePickerParameterProps extends ExternalLabelProps {
   parameterName: string;
@@ -25,6 +32,11 @@ export interface DatePickerParameterProps extends ExternalLabelProps {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  /**
+   * Day (default) writes YYYY-MM-DD, Month YYYY-MM or a bare YYYY, Year YYYY.
+   * The string is written as picked; the query decides what it means.
+   */
+  granularity?: DateGranularity;
 }
 
 /**
@@ -41,13 +53,19 @@ function DatePickerParameter({
   id,
   describedBy,
   invalid,
+  granularity = "day",
 }: DatePickerParameterProps) {
+  const locale = useFormatLocale();
   const [open, setOpen] = React.useState(false);
   const labelId = labelledBy ?? `param-date-label-${parameterName}`;
   const clearId = React.useId();
   const { name, nameProps } = useTitledName(parameterName, labelledBy, labelId);
 
   const selected = parseIsoDate(value);
+  const isDay = granularity === "day";
+  const text = isDay
+    ? selected && formatDayText(selected, locale)
+    : value && formatPeriod(value, granularity, locale);
 
   const handleSelect = (date: Date | undefined) => {
     onChange(date ? formatIsoDate(date) : "");
@@ -71,22 +89,37 @@ function DatePickerParameter({
                 invalidControlClasses,
                 "min-w-0 justify-start text-left",
                 value && "pr-9",
-                !selected && "text-muted-foreground",
+                !text && "text-muted-foreground",
               )}
             >
               <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-              <span className="truncate">
-                {selected ? format(selected, "MMM d, yyyy") : "Pick a date…"}
-              </span>
+              <span className="truncate">{text || "Pick a date…"}</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <Calendar
-              mode="single"
-              selected={selected}
-              onSelect={handleSelect}
-              autoFocus
-            />
+          <PopoverContent
+            className="w-auto p-0"
+            align="start"
+            aria-label={name}
+          >
+            {isDay ? (
+              <Calendar
+                mode="single"
+                selected={selected}
+                onSelect={handleSelect}
+                locale={dayPickerLocale(locale)}
+                autoFocus
+              />
+            ) : (
+              <PeriodGrid
+                granularity={granularity}
+                selected={value ? [value] : []}
+                locale={locale}
+                onPick={(v) => {
+                  onChange(v);
+                  setOpen(false);
+                }}
+              />
+            )}
           </PopoverContent>
         </Popover>
         {value && (
