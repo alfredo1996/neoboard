@@ -1219,3 +1219,15 @@ describe("seeding a configured Default value (#1517)", () => {
     expect(entry.sourceWidgetId).toBe("widget-3");
   });
 });
+
+describe("optional parameters (#2628)", () => {
+  it("Clear all drops the values and keeps which parameters are optional", () => {
+    const store = useParameterStore.getState();
+    store.setOptionalNames(new Set(["hotel"]));
+    store.setParameter("hotel", ["a"], "S", "hotel", "multi-select");
+    store.clearAll();
+    expect(useParameterStore.getState().parameters.hotel).toBeUndefined();
+    expect([...useParameterStore.getState().optionalNames]).toEqual(["hotel"]);
+    store.setOptionalNames(new Set());
+  });
+});

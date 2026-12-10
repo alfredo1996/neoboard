@@ -69,13 +69,14 @@ interface QueryResult {
 export function allReferencedParamsReady(
   query: string,
   allParams: Record<string, unknown>,
+  optional: ReadonlySet<string> = useParameterStore.getState().optionalNames,
 ): boolean {
   const regex = /\$param_(\w+)/g;
   let match;
   while ((match = regex.exec(query)) !== null) {
     const name = match[1];
     const val = allParams[name];
-    if (isParamUnset(val)) {
+    if (isParamUnset(val) && !optional.has(name)) {
       return false;
     }
   }
@@ -92,6 +93,7 @@ export function allReferencedParamsReady(
 export function getMissingParamNames(
   query: string,
   allParams: Record<string, unknown>,
+  optional: ReadonlySet<string> = useParameterStore.getState().optionalNames,
 ): string[] {
   const regex = /\$param_(\w+)/g;
   const missing: string[] = [];
@@ -102,7 +104,7 @@ export function getMissingParamNames(
     if (seen.has(name)) continue;
     seen.add(name);
     const val = allParams[name];
-    if (isParamUnset(val)) {
+    if (isParamUnset(val) && !optional.has(name)) {
       missing.push(name);
     }
   }
@@ -200,9 +202,13 @@ export function widgetQueryKey(input: WidgetQueryInput | null, staleTime = 0) {
 /**
  * Parameter store entries as the values queries bind. Date-relative presets
  * resolve to their range as of now, so "Last 7 days" always ends today.
+ * An optional parameter (and its range companions) with no value is bound to
+ * an explicit `null` (#2628): a missing one fails the query with "Expected
+ * parameter(s)", while the query itself says what null means.
  */
 export function resolveParameterValues(
   parameters: Record<string, Pick<ParameterEntry, "value" | "type">>,
+  optional: ReadonlySet<string> = useParameterStore.getState().optionalNames,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(parameters)) {
@@ -216,6 +222,9 @@ export function resolveParameterValues(
       result[`${name}_from`] = from;
       result[`${name}_to`] = to;
     }
+  }
+  for (const name of optional) {
+    if (isParamUnset(result[name])) result[name] = null;
   }
   return result;
 }
@@ -322,12 +331,13 @@ export function useWidgetQuery(
 ) {
   // Get parameters from store - using selector that returns stable value
   const parameters = useParameterStore((s) => s.parameters);
+  const optional = useParameterStore((s) => s.optionalNames);
 
   // Date-relative entries resolve when the parameters change, not when the
   // preset was clicked.
   const allParameters = useMemo(
-    () => resolveParameterValues(parameters),
-    [parameters],
+    () => resolveParameterValues(parameters, optional),
+    [parameters, optional],
   );
 
   const inputQuery = input?.query;
@@ -347,7 +357,7 @@ export function useWidgetQuery(
     (options?.enabled ?? true) &&
     !!mergedInput?.connectionId &&
     !!mergedInput?.query &&
-    allReferencedParamsReady(mergedInput.query, allParameters);
+    allReferencedParamsReady(mergedInput.query, allParameters, optional);
   const prefix = widgetQueryKeyPrefix(mergedInput);
   // TanStack's "previous data" outlives a disabled stretch, so a waiting state
   // is remembered here: rows from before it are never shown under a new pick.
@@ -500,9 +510,9 @@ export function useWidgetQuery(
   const missingParams = useMemo(
     () =>
       mergedInput?.query
-        ? getMissingParamNames(mergedInput.query, allParameters)
+        ? getMissingParamNames(mergedInput.query, allParameters, optional)
         : [],
-    [mergedInput, allParameters],
+    [mergedInput, allParameters, optional],
   );
 
   const refetch: typeof queryResult.refetch = (o) => {

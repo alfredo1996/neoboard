@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useFormatLocale } from "@neoboard/components/format-locale";
 import {
   useParameterStore,
   type ParameterEntry,
@@ -16,17 +17,19 @@ export function useFilterItems<T extends object>(
   build: (
     map: ParameterSourceMap,
     parameters: Record<string, ParameterEntry>,
+    locale?: string,
   ) => DashboardFilter[],
   extra: (f: DashboardFilter) => T,
   parameterSourceMap: ParameterSourceMap,
   onJump: (pageId: string | undefined, widgetId: string) => void,
 ) {
   const parameters = useParameterStore((s) => s.parameters);
+  const locale = useFormatLocale();
   const resetFilter = useParameterStore((s) => s.resetFilter);
   const clearAll = useParameterStore((s) => s.clearAll);
   const items = useMemo(
     () =>
-      build(parameterSourceMap, parameters).map((f) => ({
+      build(parameterSourceMap, parameters, locale).map((f) => ({
         id: f.id,
         label: f.label,
         value: f.value,
@@ -37,7 +40,7 @@ export function useFilterItems<T extends object>(
           : undefined,
         ...extra(f),
       })),
-    [build, extra, parameterSourceMap, parameters, onJump],
+    [build, extra, parameterSourceMap, parameters, locale, onJump],
   );
   return { items, resetFilter, clearAll };
 }

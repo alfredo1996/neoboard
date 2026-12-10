@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   extractParamDefaults,
   expandParamDefaults,
+  extractOptionalNames,
 } from "@/lib/parameter/apply-param-defaults";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
@@ -419,5 +420,35 @@ describe("extractParamDefaults has a production caller (#1421)", () => {
       callers,
       "extractParamDefaults has no production caller — the Default value field would silently do nothing",
     ).not.toEqual([]);
+  });
+});
+
+describe("extractOptionalNames (#2628)", () => {
+  const widget = (chartOptions: Record<string, unknown>) => ({
+    id: "w",
+    chartType: "parameter-select",
+    settings: { chartOptions },
+  });
+  const layout = (...widgets: unknown[]) =>
+    ({ pages: [{ id: "p", widgets }] }) as never;
+
+  it("names an optional selector and its range companions; absent means off", () => {
+    expect(
+      [
+        ...extractOptionalNames(
+          layout(
+            widget({ parameterName: "period", optional: true }),
+            widget({ parameterName: "hotel" }),
+            widget({ parameterName: "city", optional: false }),
+          ),
+        ),
+      ].sort(),
+    ).toEqual([
+      "period",
+      "period_from",
+      "period_max",
+      "period_min",
+      "period_to",
+    ]);
   });
 });

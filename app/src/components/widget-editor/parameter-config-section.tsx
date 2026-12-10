@@ -508,6 +508,32 @@ export function ParameterConfigSection({
         </div>
       )}
 
+      {/* Empty means no filter (#2628): every selector kind */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <Switch
+            id="param-optional"
+            checked={chartOptions.optional === true}
+            onCheckedChange={(optional) =>
+              onChartOptionsChange((prev) => ({ ...prev, optional }))
+            }
+          />
+          <Label htmlFor="param-optional" className="text-sm">
+            Empty means no filter
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          When empty, widgets run with{" "}
+          <code className="bg-muted px-1 rounded">
+            $param_{displayParamName || "name"} = null
+          </code>
+          . Write the query as{" "}
+          <code className="bg-muted px-1 rounded">
+            $param_{displayParamName || "name"} IS NULL OR …
+          </code>
+        </p>
+      </div>
+
       {/* Reference hint */}
       {paramWidgetName && (
         <div className="border-t pt-4" data-testid="param-reference-hint">

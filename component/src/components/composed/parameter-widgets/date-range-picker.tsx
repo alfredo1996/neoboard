@@ -27,8 +27,8 @@ import { qualifiedName, type ExternalLabelProps } from "./external-label";
 import {
   parseIsoDate,
   formatIsoDate,
-  formatDayText,
-  formatPeriod,
+  dayRangeLabel,
+  periodRangeLabel,
   type DateGranularity,
 } from "../../../lib/date-utils";
 import { useFormatLocale } from "../../../lib/format-locale";
@@ -80,37 +80,6 @@ const DATE_PRESETS = [
 ];
 
 const toIso = formatIsoDate;
-
-const PLACEHOLDER = "Pick a date range…";
-
-// A bound that is no day (an old shape from a link) is shown as given (#2159).
-function dayBound(raw: string, locale: string | undefined): string {
-  const date = parseIsoDate(raw);
-  return date ? formatDayText(date, locale) : raw;
-}
-
-function dayRangeLabel(
-  from: string,
-  to: string,
-  locale: string | undefined,
-): string {
-  if (!from) return to ? dayBound(to, locale) : PLACEHOLDER;
-  const start = dayBound(from, locale);
-  return to ? `${start} – ${dayBound(to, locale)}` : start;
-}
-
-function periodRangeLabel(
-  from: string,
-  to: string,
-  granularity: DateGranularity,
-  locale: string | undefined,
-): string {
-  if (!from)
-    return to ? formatPeriod(to, granularity, locale, "short") : PLACEHOLDER;
-  const start = formatPeriod(from, granularity, locale, "short");
-  if (!to || to === from) return start;
-  return `${start} – ${formatPeriod(to, granularity, locale, "short")}`;
-}
 
 /**
  * Date range picker parameter widget.

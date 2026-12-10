@@ -1,5 +1,6 @@
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
+import { filterClearNames } from "@/lib/parameter/dashboard-filters";
 import { decodeItem } from "@/lib/shared/url-params";
 import type { ParameterType } from "@/stores/parameter-store";
 
@@ -67,6 +68,26 @@ export function extractParamDefaults(
     .flatMap((page) => page.widgets)
     .map(readWidgetDefault)
     .filter((entry): entry is ParamDefault => entry !== null);
+}
+
+/**
+ * Every parameter whose selector has "Empty means no filter" on (#2628), with
+ * its range companions (`_from`/`_to`, `_min`/`_max`): all of them bind `null`
+ * when unset. A saved selector with no `optional` reads as off.
+ */
+export function extractOptionalNames(layout: DashboardLayoutV2): Set<string> {
+  const names = new Set<string>();
+  for (const widget of layout.pages.flatMap((page) => page.widgets)) {
+    if (widget.chartType !== "parameter-select") continue;
+    const opts = (widget.settings?.chartOptions ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (opts.optional === true && typeof opts.parameterName === "string") {
+      for (const n of filterClearNames(opts.parameterName)) names.add(n);
+    }
+  }
+  return names;
 }
 
 /** One store entry to seed, in the order `setParameter` should be called. */

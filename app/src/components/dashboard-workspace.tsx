@@ -40,6 +40,7 @@ import {
 import {
   extractParamDefaults,
   expandParamDefaults,
+  extractOptionalNames,
 } from "@/lib/parameter/apply-param-defaults";
 import { migrateLayout } from "@/lib/dashboard/migrate-layout";
 import {
@@ -297,6 +298,9 @@ export function DashboardWorkspace({
     useParameterStore
       .getState()
       .setDefaultSeeds(expandParamDefaults(extractParamDefaults(serverLayout)));
+    useParameterStore
+      .getState()
+      .setOptionalNames(extractOptionalNames(serverLayout));
   }, [serverLayout]);
 
   // Widget "Default value" settings, applied once per dashboard (#1421).

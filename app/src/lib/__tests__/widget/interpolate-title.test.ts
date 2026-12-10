@@ -125,3 +125,15 @@ describe("interpolateTitle", () => {
     );
   });
 });
+
+describe("optional parameters (#2628)", () => {
+  it("an optional unset parameter reads All, a required one is bracketed", () => {
+    const t = "Rooms: $param_hotel";
+    expect(interpolateTitle(t, {}, undefined, new Set(["hotel"]))).toBe(
+      "Rooms: All",
+    );
+    expect(interpolateTitle(t, {}, undefined, new Set())).toBe(
+      "Rooms: [Hotel]",
+    );
+  });
+});

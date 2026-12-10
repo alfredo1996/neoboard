@@ -3,6 +3,7 @@ import {
   extractReferencedParams,
   allReferencedParamsReady,
   getMissingParamNames,
+  resolveParameterValues,
   shouldRetryWidgetQuery,
 } from "../use-widget-query";
 import { resolveRelativePreset } from "@/lib/shared/date-utils";
@@ -367,5 +368,56 @@ describe("allReferencedParamsReady", () => {
         alsoUnused: "",
       }),
     ).toBe(true);
+  });
+});
+
+describe("optional parameters (#2628)", () => {
+  const q = "MATCH (h) WHERE $param_hotel IS NULL OR h.c IN $param_hotel";
+  const optional = new Set(["hotel"]);
+
+  it("an optional unset parameter is ready, a required one waits", () => {
+    expect(allReferencedParamsReady(q, {}, optional)).toBe(true);
+    expect(allReferencedParamsReady(q, { hotel: [] }, optional)).toBe(true);
+    expect(allReferencedParamsReady(q, {}, new Set())).toBe(false);
+  });
+
+  it("an optional unset parameter is not listed as missing", () => {
+    expect(getMissingParamNames(q, {}, optional)).toEqual([]);
+    expect(getMissingParamNames(q, {}, new Set())).toEqual(["hotel"]);
+  });
+
+  it.each([
+    ["a plain selector", "hotel", {}, { hotel: null }],
+    ["an empty list", "hotel", { hotel: [] }, { hotel: null }],
+    [
+      "a date range's companions",
+      "p",
+      {},
+      { p: null, p_from: null, p_to: null },
+    ],
+    [
+      "a number range's companions",
+      "n",
+      {},
+      { n: null, n_min: null, n_max: null },
+    ],
+    ["a value stays", "hotel", { hotel: ["a"] }, { hotel: ["a"] }],
+    [
+      "one range bound set",
+      "p",
+      { p_from: "2019-03-01" },
+      { p: null, p_from: "2019-03-01", p_to: null },
+    ],
+  ])("binds %s", (_label, name, values, expected) => {
+    const entries = Object.fromEntries(
+      Object.entries(values).map(([k, value]) => [
+        k,
+        { value, type: "text" as const },
+      ]),
+    );
+    const names = new Set(
+      ["", "_from", "_to", "_min", "_max"].map((s) => name + s),
+    );
+    expect(resolveParameterValues(entries, names)).toMatchObject(expected);
   });
 });

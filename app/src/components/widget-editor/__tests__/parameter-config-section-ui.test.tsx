@@ -583,6 +583,55 @@ describe("ParameterConfigSection", () => {
     });
   });
 
+  describe("Empty means no filter (#2628)", () => {
+    const renderIt = () =>
+      render(
+        <ParameterConfigSection
+          seedQueryExecution={baseSeedExecution}
+          seedPreviewOptions={null}
+        />,
+      );
+
+    it.each(["select", "date", "number-range", "freetext"])(
+      "offers a labelled switch, off by default, on %s",
+      (type) => {
+        mockStoreState.paramUIType = type;
+        renderIt();
+        expect(
+          screen.getByRole("switch", { name: "Empty means no filter" }),
+        ).not.toBeChecked();
+      },
+    );
+
+    it("names the real parameter in the hint", () => {
+      mockStoreState.paramWidgetName = "param_hotel";
+      renderIt();
+      expect(screen.getByText(/\$param_hotel IS NULL OR/)).toBeInTheDocument();
+    });
+
+    it("saves optional through the chart options, keeping the rest", () => {
+      renderIt();
+      fireEvent.click(
+        screen.getByRole("switch", { name: "Empty means no filter" }),
+      );
+      const update = mockSetChartOptions.mock.calls[0][0] as (
+        prev: Record<string, unknown>,
+      ) => Record<string, unknown>;
+      expect(update({ granularity: "day" })).toEqual({
+        granularity: "day",
+        optional: true,
+      });
+    });
+
+    it("shows a saved optional as on", () => {
+      mockStoreState.chartOptions = { optional: true };
+      renderIt();
+      expect(
+        screen.getByRole("switch", { name: "Empty means no filter" }),
+      ).toBeChecked();
+    });
+  });
+
   it("hides date mode selector for non-date types", () => {
     render(
       <ParameterConfigSection

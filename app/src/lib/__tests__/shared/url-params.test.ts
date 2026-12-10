@@ -130,6 +130,16 @@ describe("buildParamsUrl", () => {
   const entry = (value: unknown) =>
     ({ value, source: "", field: "", type: "text" }) as never;
 
+  it("leaves an empty optional selector out of the link (#2628)", () => {
+    expect(
+      buildParamsUrl(
+        "/dash-1",
+        { hotel: entry([]), period: entry(null), year: entry("1999") },
+        ALL("hotel", "period", "year"),
+      ),
+    ).toBe("/dash-1?param_year=1999");
+  });
+
   it("builds a prefixed query string from store entries", () => {
     expect(
       buildParamsUrl(

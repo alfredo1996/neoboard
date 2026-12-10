@@ -87,6 +87,12 @@ interface ParameterState {
   /** The dashboard's configured defaults, the one source `clearAll` and the load seed share. */
   defaultSeeds: ParamSeed[];
   setDefaultSeeds: (seeds: ParamSeed[]) => void;
+  /**
+   * Parameters whose selector says "Empty means no filter" (#2628), with their
+   * range companions. Unset, they are ready and bind `null`, not wait.
+   */
+  optionalNames: ReadonlySet<string>;
+  setOptionalNames: (names: ReadonlySet<string>) => void;
   /** Seeds every default whose parameter is not already set. */
   seedDefaults: () => void;
   /** Save current parameters to localStorage for the given dashboard. */
@@ -273,6 +279,9 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
       delete next[name];
       return { parameters: next };
     }),
+
+  optionalNames: new Set<string>(),
+  setOptionalNames: (names) => set({ optionalNames: names }),
 
   defaultSeeds: [],
   setDefaultSeeds: (seeds) =>

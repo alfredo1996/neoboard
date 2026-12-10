@@ -291,3 +291,93 @@ describe("buildFilterBar (#2625)", () => {
     ]);
   });
 });
+
+describe("buildFilterBar chip words (#2628)", () => {
+  const sel = (chartOptions: Record<string, unknown>) => ({
+    ...src("w1", "Period"),
+    selector: { chartOptions, position: [0, 0, 0] as [number, number, number] },
+  });
+  const chip = (
+    chartOptions: Record<string, unknown>,
+    param?: Partial<ParameterEntry>,
+    locale?: string,
+  ) => {
+    const [f] = buildFilterBar(
+      { p: [sel(chartOptions)] },
+      param ? { p: { ...entry(undefined, "w1"), ...param } } : {},
+      locale,
+    );
+    return f;
+  };
+  const range = (value: unknown) => ({
+    type: "date-range" as const,
+    sourceType: "selector-widget" as const,
+    value,
+  });
+
+  it.each([
+    ["an optional selector", { optional: true }, "All"],
+    ["an optional date", { optional: true, parameterType: "date" }, "Any time"],
+    [
+      "an optional date range",
+      { optional: true, parameterType: "date-range" },
+      "Any time",
+    ],
+    ["a required selector", {}, undefined],
+  ])("an empty %s reads the right word", (_n, opts, value) => {
+    expect(chip(opts).value).toBe(value);
+  });
+
+  it("an empty optional chip is no set value: it has no x and is not counted", () => {
+    expect(chip({ optional: true }).isDefault).toBe(true);
+    expect(chip({}).isDefault).toBeFalsy();
+  });
+
+  it.each([
+    [
+      "full range, Italian",
+      { from: "2019-03", to: "2019-06" },
+      "it-IT",
+      "mar 2019 – giu 2019",
+    ],
+    [
+      "full range, no locale",
+      { from: "2019-03", to: "2019-06" },
+      undefined,
+      "Mar 2019 – Jun 2019",
+    ],
+    ["from only", { from: "2019-03", to: "" }, "it-IT", "from mar 2019"],
+    ["until only", { from: "", to: "2019-06" }, "it-IT", "until giu 2019"],
+  ])(
+    "a Month range chip reads the field's text: %s",
+    (_n, value, locale, text) => {
+      expect(
+        chip(
+          { granularity: "month", parameterType: "date-range" },
+          range(value),
+          locale,
+        ).value,
+      ).toBe(text);
+    },
+  );
+
+  it("a Month single date chip reads the field's long text", () => {
+    expect(
+      chip(
+        { granularity: "month", parameterType: "date" },
+        { type: "date", sourceType: "selector-widget", value: "2019-03" },
+        "it-IT",
+      ).value,
+    ).toBe("marzo 2019");
+  });
+
+  it("a Day single date chip reads the field's day text", () => {
+    expect(
+      chip(
+        { parameterType: "date" },
+        { type: "date", sourceType: "selector-widget", value: "2019-03-15" },
+        "it-IT",
+      ).value,
+    ).toBe("15 mar 2019");
+  });
+});

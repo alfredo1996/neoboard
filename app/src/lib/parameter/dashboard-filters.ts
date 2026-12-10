@@ -1,5 +1,6 @@
 import type { ParameterEntry } from "@/stores/parameter-store";
 import { paramLabel } from "@/lib/parameter/param-label";
+import { dateChipText } from "@/lib/parameter/date-chip-text";
 import { formatParameterValue } from "@/lib/parameter/format-parameter-value";
 import type {
   ParameterSource,
@@ -122,6 +123,25 @@ export function buildDashboardFilters(
   return [...set, ...unset];
 }
 
+/**
+ * The words a bar chip carries (#2628): a date as its field writes it, and an
+ * empty optional selector as "All" / "Any time". It is "default" so it has no
+ * remove button and does not count as a set filter.
+ */
+function withChipWords(
+  f: DashboardFilter,
+  entry: ParameterEntry | undefined,
+  locale: string | undefined,
+): DashboardFilter {
+  const opts = f.selector?.chartOptions;
+  if (!opts) return f;
+  const dated = entry && dateChipText(entry, opts.granularity, locale);
+  if (dated) return { ...f, value: dated };
+  if (f.value !== undefined || opts.optional !== true) return f;
+  const isDate = String(opts.parameterType ?? "").startsWith("date");
+  return { ...f, value: isDate ? "Any time" : "All", isDefault: true };
+}
+
 const byPosition = (a: number[], b: number[]) =>
   a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || 0;
 
@@ -135,8 +155,11 @@ const byPosition = (a: number[], b: number[]) =>
 export function buildFilterBar(
   sourceMap: ParameterSourceMap,
   parameters: Record<string, ParameterEntry>,
+  locale?: string,
 ): DashboardFilter[] {
-  const all = buildDashboardFilters(sourceMap, parameters);
+  const all = buildDashboardFilters(sourceMap, parameters).map((f) =>
+    withChipWords(f, parameters[f.id], locale),
+  );
   const placed = all
     .filter((f) => f.selector)
     .map((f) => ({
