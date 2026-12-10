@@ -19,17 +19,25 @@ describe("date selectors' granularity (#2629)", () => {
     fireEvent.click(screen.getByRole("button", { name: "D" }));
     return onChange;
   };
+  // The range feeds its own value back, as the dashboard does.
   const openRange = (g: "month" | "year", from = "", to = "") => {
     const onChange = vi.fn();
-    render(
-      <DateRangeParameter
-        parameterName="r"
-        from={from}
-        to={to}
-        granularity={g}
-        onChange={onChange}
-      />,
-    );
+    function Host() {
+      const [v, setV] = React.useState({ from, to });
+      return (
+        <DateRangeParameter
+          parameterName="r"
+          from={v.from}
+          to={v.to}
+          granularity={g}
+          onChange={(f, t) => {
+            onChange(f, t);
+            setV({ from: f, to: t });
+          }}
+        />
+      );
+    }
+    render(<Host />);
     fireEvent.click(screen.getByRole("button", { name: "R" }));
     return onChange;
   };
@@ -85,14 +93,14 @@ describe("date selectors' granularity (#2629)", () => {
   });
 
   it("a Year range yields YYYY for From and To, swapped when To is earlier", () => {
-    const onChange = openRange("year", "2019");
-    fireEvent.click(screen.getByRole("button", { name: "2017" }));
-    fireEvent.click(screen.getByRole("button", { name: "2019" }));
-    expect(onChange).toHaveBeenLastCalledWith("2017", "2019");
+    const onChange = openRange("year");
+    fireEvent.click(screen.getByRole("button", { name: "2024" }));
+    fireEvent.click(screen.getByRole("button", { name: "2022" }));
+    expect(onChange).toHaveBeenLastCalledWith("2022", "2024");
     fireEvent.click(screen.getByRole("button", { name: "R" }));
-    fireEvent.click(screen.getByRole("button", { name: "2018" }));
-    fireEvent.click(screen.getByRole("button", { name: "2010" }));
-    expect(onChange).toHaveBeenLastCalledWith("2010", "2018");
+    fireEvent.click(screen.getByRole("button", { name: "2025" }));
+    fireEvent.click(screen.getByRole("button", { name: "2021" }));
+    expect(onChange).toHaveBeenLastCalledWith("2021", "2025");
   });
 
   it("opens on a stored year outside the window and keeps it reachable", () => {
@@ -196,6 +204,120 @@ describe("date selectors' text follows the dashboard locale (#2629)", () => {
         />,
       );
       expect(screen.getByText("Mar 15, 2019")).toBeInTheDocument();
+    },
+  );
+});
+
+describe("date selectors' review fixes (#2629)", () => {
+  function Stateful() {
+    const [r, setR] = React.useState({ from: "", to: "" });
+    return (
+      <>
+        <output data-testid="value">{`${r.from}|${r.to}`}</output>
+        <DateRangeParameter
+          parameterName="r"
+          from={r.from}
+          to={r.to}
+          granularity="month"
+          onChange={(from, to) => setR({ from, to })}
+        />
+      </>
+    );
+  }
+  const pick = (year: number, name: string) => {
+    fireEvent.change(screen.getByRole("combobox", { name: /year/i }), {
+      target: { value: String(year) },
+    });
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+
+  it("a cleared From is not brought back by the next click", () => {
+    render(<Stateful />);
+    fireEvent.click(screen.getByRole("button", { name: "R" }));
+    pick(2019, "March 2019");
+    fireEvent.click(screen.getByRole("button", { name: /^Clear/ }));
+    pick(2020, "June 2020");
+    expect(screen.getByTestId("value")).toHaveTextContent("2020-06|");
+  });
+
+  const monthCells = () =>
+    screen
+      .getAllByRole("button", { name: /^\w+ 2019$/ })
+      .filter((b) => b.className.includes("bg-accent"))
+      .map((b) => b.getAttribute("aria-label"));
+  const openMonthRange = (from: string, to: string) => {
+    render(
+      <DateRangeParameter
+        parameterName="r"
+        from={from}
+        to={to}
+        granularity="month"
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "R" }));
+  };
+
+  it.each([
+    ["2019", "", 12],
+    ["2019", "2019", 12],
+    ["2019-03", "", 0],
+    ["2019-03", "2019-06", 2],
+  ])("From %s To %s highlights %i months between", (from, to, n) => {
+    openMonthRange(from, to);
+    expect(monthCells()).toHaveLength(n);
+  });
+
+  it("a value that is no day shows as given in Day mode", () => {
+    render(
+      <>
+        <DatePickerParameter
+          parameterName="d"
+          value="2019-03"
+          onChange={vi.fn()}
+        />
+        <DateRangeParameter
+          parameterName="r"
+          from="2019-03"
+          to="2019-06"
+          onChange={vi.fn()}
+        />
+      </>,
+    );
+    expect(screen.getByText("2019-03")).toBeInTheDocument();
+    expect(screen.getByText("2019-03 – 2019-06")).toBeInTheDocument();
+  });
+
+  it("the popover is named by the field's own label", () => {
+    render(
+      <>
+        <span id="lbl">Start date</span>
+        <DatePickerParameter
+          parameterName="start_dt"
+          value=""
+          labelledBy="lbl"
+          onChange={vi.fn()}
+        />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start date" }));
+    expect(screen.getByRole("dialog", { name: "Start date" })).toBeTruthy();
+  });
+
+  it.each(["it", "it-CH"])(
+    "locale %s gives the Day calendar Italian",
+    (tag) => {
+      render(
+        <FormatLocaleProvider locale={tag}>
+          <DatePickerParameter
+            parameterName="d"
+            value="2019-03-15"
+            onChange={vi.fn()}
+          />
+        </FormatLocaleProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "D" }));
+      expect(screen.getByRole("option", { name: "mar" })).toBeInTheDocument();
     },
   );
 });

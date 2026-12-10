@@ -83,14 +83,20 @@ const toIso = formatIsoDate;
 
 const PLACEHOLDER = "Pick a date range…";
 
+// A bound that is no day (an old shape from a link) is shown as given (#2159).
+function dayBound(raw: string, locale: string | undefined): string {
+  const date = parseIsoDate(raw);
+  return date ? formatDayText(date, locale) : raw;
+}
+
 function dayRangeLabel(
-  fromDate: Date | undefined,
-  toDate: Date | undefined,
+  from: string,
+  to: string,
   locale: string | undefined,
 ): string {
-  if (!fromDate) return PLACEHOLDER;
-  const start = formatDayText(fromDate, locale);
-  return toDate ? `${start} – ${formatDayText(toDate, locale)}` : start;
+  if (!from) return to ? dayBound(to, locale) : PLACEHOLDER;
+  const start = dayBound(from, locale);
+  return to ? `${start} – ${dayBound(to, locale)}` : start;
 }
 
 function periodRangeLabel(
@@ -124,8 +130,6 @@ function DateRangeParameter({
 }: DateRangeParameterProps) {
   const locale = useFormatLocale();
   const isDay = granularity === "day";
-  // A Month or Year range is two clicks on one grid: From, then To.
-  const [pendingFrom, setPendingFrom] = React.useState<string>();
   const [open, setOpen] = React.useState(false);
   const labelId = labelledBy ?? `param-daterange-label-${parameterName}`;
   const clearId = React.useId();
@@ -145,22 +149,21 @@ function DateRangeParameter({
     if (range?.from && range?.to) setOpen(false);
   };
 
+  // A Month or Year range is two clicks on one grid: From, then To. The step
+  // is read off the value, so a clear or a link from outside resets it.
   const handlePeriod = (v: string) => {
-    if (pendingFrom === undefined) {
+    if (!from || to) {
       onChange(v, "");
-      setPendingFrom(v);
       return;
     }
     // The strings sort in time order, so a To before the From swaps them.
-    if (v < pendingFrom) onChange(v, pendingFrom);
-    else onChange(pendingFrom, v);
-    setPendingFrom(undefined);
+    if (v < from) onChange(v, from);
+    else onChange(from, v);
     setOpen(false);
   };
 
   const handleWhole = (v: string) => {
     onChange(v, v);
-    setPendingFrom(undefined);
     setOpen(false);
   };
 
@@ -171,7 +174,7 @@ function DateRangeParameter({
   };
 
   const rangeLabel = isDay
-    ? dayRangeLabel(fromDate, toDate, locale)
+    ? dayRangeLabel(from, to, locale)
     : periodRangeLabel(from, to, granularity, locale);
 
   return (
@@ -198,11 +201,7 @@ function DateRangeParameter({
               <span className="truncate">{rangeLabel}</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent
-            className="w-auto p-0"
-            align="start"
-            aria-label={name}
-          >
+          <PopoverContent className="w-auto p-0" align="start" {...nameProps}>
             {isDay ? (
               <div className="flex">
                 <div className="border-r p-2 space-y-1">

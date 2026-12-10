@@ -123,22 +123,3 @@ export function yearMenuWindow(
     endMonth: new Date(Math.max(...years), 11, 1),
   };
 }
-
-/** The years a Month or Year grid offers: today's window widened to stored values. */
-export function periodYears(
-  values: readonly string[],
-  today = new Date(),
-): number[] {
-  const { startMonth, endMonth } = yearMenuWindow(
-    values.map((v) => {
-      const p = parsePeriod(v);
-      return p ? new Date(p.year, 0, 1) : undefined;
-    }),
-    today,
-  );
-  const first = startMonth.getFullYear();
-  return Array.from(
-    { length: endMonth.getFullYear() - first + 1 },
-    (_, i) => first + i,
-  );
-}

@@ -226,6 +226,8 @@ export function ParameterConfigSection({
       granularity: v,
       defaultValue: undefined,
     }));
+    // The Widget Library has no dashboard: the store holds another one's values.
+    if (isLabMode) return;
     const name = normalizeParamName(paramWidgetName);
     for (const key of [name, `${name}_from`, `${name}_to`]) {
       useParameterStore.getState().clearParameter(key);
@@ -276,12 +278,12 @@ export function ParameterConfigSection({
       {/* Date mode (only for date) */}
       {paramUIType === "date" && (
         <div className="space-y-1.5">
-          <Label>Date Mode</Label>
+          <Label htmlFor="param-date-mode">Date Mode</Label>
           <Select
             value={dateSub}
             onValueChange={(v) => onDateSubChange(v as DateSubType)}
           >
-            <SelectTrigger>
+            <SelectTrigger id="param-date-mode">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -296,12 +298,12 @@ export function ParameterConfigSection({
       {/* Granularity (Single and Range only: Relative has none, #2629) */}
       {paramUIType === "date" && dateSub !== "relative" && (
         <div className="space-y-1.5">
-          <Label>Granularity</Label>
+          <Label htmlFor="param-granularity">Granularity</Label>
           <Select
             value={(chartOptions.granularity as string) ?? "day"}
             onValueChange={changeGranularity}
           >
-            <SelectTrigger>
+            <SelectTrigger id="param-granularity">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

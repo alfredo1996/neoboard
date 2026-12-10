@@ -20,15 +20,19 @@ import {
 
 const DAY_PICKER_LOCALES: Record<string, Locale> = {
   "en-GB": enGB,
-  "it-IT": it,
-  "de-DE": de,
-  "fr-FR": fr,
-  "es-ES": es,
+  it,
+  de,
+  fr,
+  es,
 };
 
-/** The date-fns locale for a dashboard locale tag; undefined (English US) otherwise. */
+/**
+ * The date-fns locale for a dashboard locale tag: the tag itself, else its
+ * language ("de-AT" reads German); undefined (English US) otherwise.
+ */
 export function dayPickerLocale(tag: string | undefined): Locale | undefined {
-  return tag ? DAY_PICKER_LOCALES[tag] : undefined;
+  if (!tag) return undefined;
+  return DAY_PICKER_LOCALES[tag] ?? DAY_PICKER_LOCALES[tag.split("-")[0]];
 }
 
 const YEARS_PER_PAGE = 12;
@@ -43,14 +47,18 @@ function ordinal(value: string, end: boolean): number | undefined {
 
 type CellState = "selected" | "between" | "idle";
 
-/** Whether a cell is a picked bound, strictly between the bounds, or neither. */
+/** Whether a cell is a picked bound, between the bounds (a bare year spans its months), or neither. */
 function cellState(selected: readonly string[], v: string): CellState {
   if (selected.includes(v)) return "selected";
   const lo = ordinal(selected[0] ?? "", false);
   const hi = ordinal(selected[selected.length - 1] ?? "", true);
   const o = ordinal(v, false);
   const between =
-    lo !== undefined && hi !== undefined && o !== undefined && o > lo && o < hi;
+    lo !== undefined &&
+    hi !== undefined &&
+    o !== undefined &&
+    o >= lo &&
+    o <= hi;
   return between ? "between" : "idle";
 }
 

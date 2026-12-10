@@ -64,7 +64,7 @@ function DatePickerParameter({
   const selected = parseIsoDate(value);
   const isDay = granularity === "day";
   const text = isDay
-    ? selected && formatDayText(selected, locale)
+    ? (selected && formatDayText(selected, locale)) || value // old shape: as given
     : value && formatPeriod(value, granularity, locale);
 
   const handleSelect = (date: Date | undefined) => {
@@ -96,11 +96,7 @@ function DatePickerParameter({
               <span className="truncate">{text || "Pick a date…"}</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent
-            className="w-auto p-0"
-            align="start"
-            aria-label={name}
-          >
+          <PopoverContent className="w-auto p-0" align="start" {...nameProps}>
             {isDay ? (
               <Calendar
                 mode="single"

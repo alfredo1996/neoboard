@@ -66,23 +66,26 @@ In a range, `$param_<name>_from` and `$param_<name>_to` carry the two values. Mo
 
 Dates in the selector follow the dashboard's locale; the other words stay English.
 
-**Cypher** — `date()` reads all three shapes:
+For a range named `period`, the two bounds are `$param_period_from` and `$param_period_to`. Compare the day as text, and cut it to the length the upper bound has, so `2019-06` ends on June 30 and `2019` on December 31. This works for all three shapes.
+
+**Cypher**
 
 ```cypher
 MATCH (o:Order)
-WHERE o.day >= date($param_from) AND o.day <= date($param_to)
+WHERE toString(o.day) >= $param_period_from
+  AND left(toString(o.day), size($param_period_to)) <= $param_period_to
 RETURN o
 ```
 
-**SQL** — compare as text on the length the value has:
+**SQL**
 
 ```sql
 SELECT * FROM orders
-WHERE to_char(order_day, 'YYYY-MM-DD') >= $param_from
-  AND to_char(order_day, 'YYYY-MM-DD') < $param_to || '~';
+WHERE to_char(order_day, 'YYYY-MM-DD') >= $param_period_from
+  AND left(to_char(order_day, 'YYYY-MM-DD'), length($param_period_to)) <= $param_period_to;
 ```
 
-A text comparison works for all three shapes: `2019-03-15` sorts after `2019-03` and `2019`, and the trailing `~` sorts after any date text, so the end of the range is inclusive.
+`2019-06-01` sorts after `2019-06` and `2019`, so the start needs no cut. A plain `date($param_period_to)` would read `2019-06` as June 1 and drop the rest of the month.
 
 ## Seed Queries
 
