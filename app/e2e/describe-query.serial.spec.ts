@@ -232,6 +232,14 @@ test.describe("Describe in the widget editor (#2418)", () => {
           exact: true,
         }),
       ).toBeDisabled();
+      // The editor has rendered, not only the row: the query editor and the
+      // database list are in.
+      await expect(
+        dialog.locator("[data-testid='codemirror-container']"),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText("Connection default", { exact: true }),
+      ).toBeVisible();
       if (BUILT)
         await page.screenshot({ path: `${BUILT}/no-provider-${SCHEME}.png` });
 
