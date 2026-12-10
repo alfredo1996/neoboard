@@ -19,6 +19,7 @@ export function cardLook(
   widget: DashboardWidget,
   parameters: Record<string, ParameterEntry>,
   labelOf?: (name: string) => string,
+  optional?: ReadonlyMap<string, string>,
 ): { background: CardBackground; description: string } {
   const s = widget.settings;
   const raw = typeof s?.description === "string" ? s.description : "";
@@ -28,7 +29,7 @@ export function cardLook(
       : "default",
     // The editor stops at 200 characters; a saved or imported card, or a
     // long parameter value, does not (#2394).
-    description: interpolateTitle(raw, parameters, labelOf)
+    description: interpolateTitle(raw, parameters, labelOf, optional)
       .trim()
       .slice(0, DESCRIPTION_MAX),
   };

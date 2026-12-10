@@ -497,6 +497,17 @@ describe("useParameterStore", () => {
       st.setDefaultSeeds([]);
     });
 
+    it("restoreFromDashboard drops the previous dashboard's optional names, on every path (#2628)", () => {
+      const st = useParameterStore.getState();
+      localStorage.setItem("nb-params:bad", "[1]");
+      localStorage.setItem("nb-params:ok", "{}");
+      for (const id of ["never-saved", "bad", "ok"]) {
+        st.setOptionalNames(new Map([["x", "All"]]));
+        st.restoreFromDashboard(id);
+        expect(useParameterStore.getState().optionalNames.size).toBe(0);
+      }
+    });
+
     it("saves parameters to localStorage keyed by dashboard ID", () => {
       const { setParameter, saveToDashboard } = useParameterStore.getState();
       setParameter(

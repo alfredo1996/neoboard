@@ -123,3 +123,37 @@ export function yearMenuWindow(
     endMonth: new Date(Math.max(...years), 11, 1),
   };
 }
+
+export const DATE_RANGE_PLACEHOLDER = "Pick a date range…";
+
+/** The field's own text for a range, shared with the filter bar chips (#2628). */
+// A bound that is no day (an old shape from a link) is shown as given (#2159).
+function dayBound(raw: string, locale: string | undefined): string {
+  const date = parseIsoDate(raw);
+  return date ? formatDayText(date, locale) : raw;
+}
+
+export function dayRangeLabel(
+  from: string,
+  to: string,
+  locale: string | undefined,
+): string {
+  if (!from) return to ? dayBound(to, locale) : DATE_RANGE_PLACEHOLDER;
+  const start = dayBound(from, locale);
+  return to ? `${start} – ${dayBound(to, locale)}` : start;
+}
+
+export function periodRangeLabel(
+  from: string,
+  to: string,
+  granularity: DateGranularity,
+  locale: string | undefined,
+): string {
+  if (!from)
+    return to
+      ? formatPeriod(to, granularity, locale, "short")
+      : DATE_RANGE_PLACEHOLDER;
+  const start = formatPeriod(from, granularity, locale, "short");
+  if (!to || to === from) return start;
+  return `${start} – ${formatPeriod(to, granularity, locale, "short")}`;
+}

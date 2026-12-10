@@ -100,8 +100,11 @@ vi.mock("@/hooks/use-click-action", () => ({
 }));
 
 vi.mock("@/stores/parameter-store", () => ({
-  useParameterStore: (sel: (s: Record<string, unknown>) => unknown) =>
-    sel({ parameters: {} }),
+  useParameterStore: Object.assign(
+    (sel: (s: Record<string, unknown>) => unknown) =>
+      sel({ parameters: {}, optionalNames: new Map() }),
+    { getState: () => ({ optionalNames: new Map() }) },
+  ),
   useParameterValues: () => ({}),
 }));
 

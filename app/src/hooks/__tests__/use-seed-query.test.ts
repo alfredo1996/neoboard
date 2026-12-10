@@ -197,6 +197,31 @@ describe("useSeedQuery", () => {
       });
     });
 
+    it("POSTs an unset optional parent as an explicit null, not a dropped key (#2628)", async () => {
+      const { useQuery } = await import("@tanstack/react-query");
+      let capturedQueryFn:
+        ((ctx: { signal: AbortSignal }) => Promise<unknown>) | undefined;
+      vi.mocked(useQuery).mockImplementation(((
+        config: Record<string, unknown>,
+      ) => {
+        capturedQueryFn = config.queryFn as typeof capturedQueryFn;
+        return { data: null, isLoading: false };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      }) as any);
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          mockResponse({ data: { data: [] }, error: null, meta: null }),
+        );
+
+      const { useSeedQuery } = await import("../use-seed-query");
+      useSeedQuery("conn-1", "RETURN 1", true, { param_country: null });
+      await capturedQueryFn!({ signal: new AbortController().signal });
+
+      const body = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string);
+      expect(body.params).toEqual({ param_country: null });
+    });
+
     it("POSTs the widget's saved database, and none when it saves none (#1824)", async () => {
       const { useQuery } = await import("@tanstack/react-query");
       const queryFns: ((ctx: { signal: AbortSignal }) => Promise<unknown>)[] =

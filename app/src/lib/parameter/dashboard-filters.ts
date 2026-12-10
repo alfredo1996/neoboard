@@ -1,5 +1,6 @@
 import type { ParameterEntry } from "@/stores/parameter-store";
 import { paramLabel } from "@/lib/parameter/param-label";
+import { dateChipText, emptyChipWord } from "@/lib/parameter/date-chip-text";
 import { formatParameterValue } from "@/lib/parameter/format-parameter-value";
 import type {
   ParameterSource,
@@ -34,6 +35,8 @@ export interface DashboardFilter {
   pageId?: string;
   /** Still on the value its selector was configured with: nobody set it (#1851). */
   isDefault?: boolean;
+  /** An empty optional selector: "All" is no value, so no "default" tag (#2628). */
+  noFilter?: boolean;
   /** Hover text for a set filter: what set it. */
   title?: string;
   /**
@@ -57,11 +60,14 @@ export interface DashboardFilter {
  * Every filter on the dashboard (#2297): the parameters its widgets set, plus
  * any set parameter no widget declares (a URL value). Set filters first, unset
  * after, each group by label. A range is one filter under its parent: its
- * `_from`/`_to`/`_min`/`_max` companions are not listed.
+ * `_from`/`_to`/`_min`/`_max` companions are not listed. A date reads the way
+ * its field writes it, and an empty optional selector "All" / "Any time"
+ * (#2628): the bar and the header menu say the same.
  */
 export function buildDashboardFilters(
   sourceMap: ParameterSourceMap,
   parameters: Record<string, ParameterEntry>,
+  locale?: string,
 ): DashboardFilter[] {
   const setNames = new Set(Object.keys(parameters));
   // A name a selector of its own defines is a filter, whatever it ends in.
@@ -113,13 +119,36 @@ export function buildDashboardFilters(
     a.label.localeCompare(b.label);
 
   const set = setEntries
-    .map(([name, entry]) => make(name, entry))
+    .map(([name, entry]) => withChipWords(make(name, entry), entry, locale))
     .sort(byLabel);
   const unset = Object.keys(sourceMap)
     .filter((name) => !setNames.has(name))
-    .map((name) => make(name))
+    .map((name) => withChipWords(make(name), undefined, locale))
     .sort(byLabel);
   return [...set, ...unset];
+}
+
+/**
+ * The words a bar chip carries (#2628): a date as its field writes it, and an
+ * empty optional selector as "All" / "Any time". It is "default" so it has no
+ * remove button and does not count as a set filter.
+ */
+function withChipWords(
+  f: DashboardFilter,
+  entry: ParameterEntry | undefined,
+  locale: string | undefined,
+): DashboardFilter {
+  const opts = f.selector?.chartOptions;
+  if (!opts) return f;
+  const dated = entry && dateChipText(entry, opts.granularity, locale);
+  if (dated) return { ...f, value: dated };
+  if (f.value !== undefined || opts.optional !== true) return f;
+  return {
+    ...f,
+    value: emptyChipWord(opts.parameterType),
+    isDefault: true,
+    noFilter: true,
+  };
 }
 
 const byPosition = (a: number[], b: number[]) =>
@@ -135,8 +164,9 @@ const byPosition = (a: number[], b: number[]) =>
 export function buildFilterBar(
   sourceMap: ParameterSourceMap,
   parameters: Record<string, ParameterEntry>,
+  locale?: string,
 ): DashboardFilter[] {
-  const all = buildDashboardFilters(sourceMap, parameters);
+  const all = buildDashboardFilters(sourceMap, parameters, locale);
   const placed = all
     .filter((f) => f.selector)
     .map((f) => ({

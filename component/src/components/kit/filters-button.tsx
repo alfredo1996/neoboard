@@ -24,6 +24,8 @@ export interface FiltersButtonItem {
   value?: string;
   /** The value is the one the selector was configured with, untouched. */
   isDefault?: boolean;
+  /** The value is "no filter" (an empty optional selector), not a configured default: no "default" tag. */
+  noTag?: boolean;
   /** Where the filter is set, e.g. "on Overview". */
   where?: string;
   /** Jumps to the selector that sets the filter. */
@@ -157,12 +159,12 @@ function FilterRow({
           className="col-start-4 h-4 w-4 text-muted-foreground"
         />
       )}
-      {(i.where || i.isDefault) && (
+      {(i.where || (i.isDefault && !i.noTag)) && (
         <span
           id={whereId}
           className="col-span-4 flex items-center gap-2 text-xs text-muted-foreground"
         >
-          {i.isDefault && <Tag>default</Tag>}
+          {i.isDefault && !i.noTag && <Tag>default</Tag>}
           {i.where}
         </span>
       )}

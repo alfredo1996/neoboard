@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   extractParamDefaults,
   expandParamDefaults,
+  extractOptionalNames,
 } from "@/lib/parameter/apply-param-defaults";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
@@ -419,5 +420,64 @@ describe("extractParamDefaults has a production caller (#1421)", () => {
       callers,
       "extractParamDefaults has no production caller — the Default value field would silently do nothing",
     ).not.toEqual([]);
+  });
+});
+
+describe("extractOptionalNames (#2628)", () => {
+  const widget = (chartOptions: Record<string, unknown>) => ({
+    id: "w",
+    chartType: "parameter-select",
+    settings: { chartOptions },
+  });
+  const layout = (...widgets: unknown[]) =>
+    ({ pages: [{ id: "p", widgets }] }) as never;
+
+  it("a name shared with a required selector stays required, in either order", () => {
+    const opt = widget({ parameterName: "hotel", optional: true });
+    const req = widget({ parameterName: "hotel" });
+    expect([...extractOptionalNames(layout(opt, req)).keys()]).toEqual([]);
+    expect([...extractOptionalNames(layout(req, opt)).keys()]).toEqual([]);
+  });
+
+  it("names an optional selector and its range companions with its chip word; absent means off", () => {
+    expect(
+      Object.fromEntries(
+        extractOptionalNames(
+          layout(
+            widget({ parameterName: "period", optional: true }),
+            widget({
+              parameterName: "day",
+              optional: true,
+              parameterType: "date-range",
+            }),
+            widget({ parameterName: "hotel" }),
+            widget({ parameterName: "city", optional: false }),
+          ),
+        ),
+      ),
+    ).toEqual({
+      period: "All",
+      period_from: "All",
+      period_max: "All",
+      period_min: "All",
+      period_to: "All",
+      day: "Any time",
+      day_from: "Any time",
+      day_max: "Any time",
+      day_min: "Any time",
+      day_to: "Any time",
+    });
+  });
+
+  it("a companion name a required selector defines itself stays required", () => {
+    const names = extractOptionalNames(
+      layout(
+        widget({ parameterName: "period", optional: true }),
+        widget({ parameterName: "period_from" }),
+      ),
+    );
+    expect(names.has("period")).toBe(true);
+    expect(names.has("period_to")).toBe(true);
+    expect(names.has("period_from")).toBe(false);
   });
 });

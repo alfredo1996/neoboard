@@ -87,6 +87,13 @@ interface ParameterState {
   /** The dashboard's configured defaults, the one source `clearAll` and the load seed share. */
   defaultSeeds: ParamSeed[];
   setDefaultSeeds: (seeds: ParamSeed[]) => void;
+  /**
+   * Parameters whose selector says "Empty means no filter" (#2628), with their
+   * range companions, each with the word it reads while empty ("All", "Any
+   * time"). Unset, they are ready and bind `null`, not wait.
+   */
+  optionalNames: ReadonlyMap<string, string>;
+  setOptionalNames: (names: ReadonlyMap<string, string>) => void;
   /** Seeds every default whose parameter is not already set. */
   seedDefaults: () => void;
   /** Save current parameters to localStorage for the given dashboard. */
@@ -274,6 +281,9 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
       return { parameters: next };
     }),
 
+  optionalNames: new Map<string, string>(),
+  setOptionalNames: (names) => set({ optionalNames: names }),
+
   defaultSeeds: [],
   setDefaultSeeds: (seeds) =>
     set((state) => {
@@ -327,6 +337,9 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
   },
 
   restoreFromDashboard: (dashboardId) => {
+    // The optional names are the previous dashboard's until the workspace
+    // installs this one's (#2628): never let them gate this dashboard's queries.
+    set({ optionalNames: new Map() });
     try {
       const stored = localStorage.getItem(`${STORAGE_PREFIX}${dashboardId}`);
       if (!stored) {

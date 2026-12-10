@@ -87,6 +87,52 @@ WHERE to_char(order_day, 'YYYY-MM-DD') >= $param_period_from
 
 `2019-06-01` sorts after `2019-06` and `2019`, so the start needs no cut. A plain `date($param_period_to)` would read `2019-06` as June 1 and drop the rest of the month.
 
+## Empty means no filter
+
+Every selector has an **Empty means no filter** switch, off by default. Off, a widget that reads the parameter waits until the selector has a value. On, an empty selector is a value: the widget runs when the page loads, the card title shows no brackets, and the filter bar chip reads "All" ("Any time" for a date). Turning the switch on keeps the current value.
+
+NeoBoard binds the empty parameter to `null` and never rewrites your query, so the query says what `null` means. For a range, `$param_<name>_from` and `$param_<name>_to` (or `_min` and `_max`) are `null` too, each on its own when only one bound is set.
+
+**Cypher**
+
+```cypher
+MATCH (h:Hotel)
+WHERE $param_hotel IS NULL OR h.code IN $param_hotel
+RETURN h.name
+```
+
+```cypher
+MATCH (o:Order)
+WHERE ($param_period_from IS NULL OR toString(o.day) >= $param_period_from)
+  AND ($param_period_to IS NULL
+       OR left(toString(o.day), size($param_period_to)) <= $param_period_to)
+RETURN o
+```
+
+**SQL**
+
+PostgreSQL cannot type a bare `null`, so cast the parameter. A multi-select:
+
+```sql
+SELECT name FROM hotels
+WHERE $param_hotel::text[] IS NULL OR code = ANY($param_hotel::text[]);
+```
+
+A Day date can cast to `date`. A Month or Year value (`2019-06`, `2019`) is not a date, and `::date` fails on it, so use the text form from the section above:
+
+```sql
+SELECT * FROM orders
+WHERE $param_day::date IS NULL OR order_day >= $param_day::date;
+```
+
+```sql
+SELECT * FROM orders
+WHERE ($param_period_from::text IS NULL
+       OR to_char(order_day, 'YYYY-MM-DD') >= $param_period_from)
+  AND ($param_period_to::text IS NULL
+       OR left(to_char(order_day, 'YYYY-MM-DD'), length($param_period_to)) <= $param_period_to);
+```
+
 ## Seed Queries
 
 For **Select** and **Multiselect** parameters, you write a seed query that populates the dropdown options. The seed query runs once when the dashboard loads.

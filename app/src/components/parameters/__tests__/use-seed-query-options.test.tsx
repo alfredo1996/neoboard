@@ -235,6 +235,31 @@ describe("useSeedQueryOptions — cascading is keyed on the parent, not a type (
   });
 });
 
+describe("useSeedQueryOptions — an optional, empty parent (#2628)", () => {
+  beforeEach(() => {
+    seedQuerySpy.mockClear();
+    useParameterStore.getState().clearAll();
+  });
+  afterEach(() => useParameterStore.getState().setOptionalNames(new Map()));
+
+  it("runs the seed with the parent bound to null; a required parent still waits", () => {
+    const run = () =>
+      renderHook(() =>
+        useSeedQueryOptions("select", "conn-1", "SELECT 1", "country", false),
+      );
+    run();
+    expect(lastCallArgs()[2]).toBe(false);
+
+    useParameterStore
+      .getState()
+      .setOptionalNames(new Map([["country", "All"]]));
+    run();
+    const [, , enabled, extraParams] = lastCallArgs();
+    expect(enabled).toBe(true);
+    expect(extraParams).toEqual({ param_country: null });
+  });
+});
+
 describe("useSeedQueryOptions — search term resets with the parent (#1360)", () => {
   beforeEach(() => {
     seedQuerySpy.mockClear();

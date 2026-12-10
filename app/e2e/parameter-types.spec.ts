@@ -1372,4 +1372,133 @@ test.describe("Parameter widget types", () => {
       await cleanup();
     }
   });
+  // #2628 — "Empty means no filter": an empty selector is a value, not a wait.
+  for (const [label, optional] of [
+    ["with the switch on, emptying a multi-select lists every row", true],
+    ["without it, emptying a multi-select waits", false],
+  ] as const) {
+    test(`Empty means no filter: ${label}`, async ({ page }) => {
+      const { id, cleanup } = await createParamDashboard(
+        page.request,
+        `param-optional ${uid()}`,
+        {
+          widgets: [
+            {
+              id: "p-opt",
+              chartType: "parameter-select",
+              connectionId: "conn-neo4j-001",
+              query: "",
+              settings: {
+                title: "Actors",
+                chartOptions: {
+                  parameterType: "multi-select",
+                  parameterName: "actors",
+                  ...(optional ? { optional: true } : {}),
+                  seedQuery:
+                    "MATCH (p:Person)-[:ACTED_IN]->() RETURN DISTINCT p.name AS value ORDER BY value LIMIT 10",
+                },
+              },
+            },
+            {
+              id: "t-opt",
+              chartType: "table",
+              connectionId: "conn-neo4j-001",
+              query:
+                "MATCH (p:Person) WHERE $param_actors IS NULL OR p.name IN $param_actors RETURN p.name AS name ORDER BY name LIMIT 5",
+              settings: { title: "Selected" },
+            },
+          ],
+          gridLayout: [
+            { i: "p-opt", x: 0, y: 0, w: 4, h: 4 },
+            { i: "t-opt", x: 4, y: 0, w: 6, h: 6 },
+          ],
+        },
+      );
+      try {
+        await page.goto(`/${id}`);
+        const chip = page.locator('[data-strip-filter-id="actors"]');
+        const rows = page.getByRole("row");
+        if (optional) {
+          // Nothing picked yet: the widget already runs, and the chip says All.
+          await expect(rows).toHaveCount(6, { timeout: 15_000 });
+          await expect(chip).toContainText("All");
+        }
+        const trigger = page.getByRole("combobox").first();
+        await trigger.waitFor({ state: "visible", timeout: 15_000 });
+        await trigger.click();
+        const first = page.getByRole("option").first();
+        await expect(first).toBeVisible({ timeout: 10_000 });
+        await first.click();
+        await expect(rows).toHaveCount(2, { timeout: 15_000 });
+        // Put it back: the last pick goes.
+        await first.click();
+        await page.keyboard.press("Escape");
+        if (optional) {
+          await expect(rows).toHaveCount(6, { timeout: 15_000 });
+          await expect(chip).toContainText("All");
+        } else {
+          await expect(
+            page.getByText("Pick actors above to see this.", { exact: true }),
+          ).toBeVisible({
+            timeout: 15_000,
+          });
+          await expect(chip).toContainText("not set");
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
+  test("Empty means no filter: an optional date with nothing picked runs and reads Any time", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-optional-date ${uid()}`,
+      {
+        widgets: [
+          {
+            id: "p-od",
+            chartType: "parameter-select",
+            connectionId: "conn-neo4j-001",
+            query: "",
+            settings: {
+              title: "Day",
+              chartOptions: {
+                parameterType: "date",
+                parameterName: "day",
+                optional: true,
+              },
+            },
+          },
+          {
+            id: "t-od",
+            chartType: "table",
+            connectionId: "conn-pg-001",
+            query:
+              "SELECT 'runs' AS status WHERE $param_day::date IS NULL OR $param_day::date > DATE '1900-01-01'",
+            settings: { title: "Status" },
+          },
+        ],
+        gridLayout: [
+          { i: "p-od", x: 0, y: 0, w: 4, h: 3 },
+          { i: "t-od", x: 4, y: 0, w: 4, h: 6 },
+        ],
+      },
+    );
+    try {
+      await page.goto(`/${id}`);
+      await expect(
+        page
+          .locator('[data-widget-id="t-od"]')
+          .getByText("runs", { exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[data-strip-filter-id="day"]')).toContainText(
+        "Any time",
+      );
+    } finally {
+      await cleanup();
+    }
+  });
 });

@@ -206,6 +206,11 @@ export function ParameterConfigSection({
   );
   // The consumed token strips a leading param_ so it isn't doubled (#1055).
   const displayParamName = normalizeParamName(paramWidgetName);
+  // A range's queries read its bounds, not the parent: name one of them.
+  const rangeBound = paramUIType === "number-range" ? "_min" : "";
+  const nullParam = `$param_${displayParamName || "name"}${
+    paramUIType === "date" && dateSub !== "single" ? "_from" : rangeBound
+  }`;
   const chartOptions = useWidgetEditorStore((s) => s.chartOptions);
   const onChartOptionsChange = useWidgetEditorStore((s) => s.setChartOptions);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
@@ -507,6 +512,30 @@ export function ParameterConfigSection({
           )}
         </div>
       )}
+
+      {/* Empty means no filter (#2628): every selector kind */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <Switch
+            id="param-optional"
+            checked={chartOptions.optional === true}
+            onCheckedChange={(optional) =>
+              onChartOptionsChange((prev) => ({ ...prev, optional }))
+            }
+          />
+          <Label htmlFor="param-optional" className="text-sm">
+            Empty means no filter
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          When empty, widgets run with{" "}
+          <code className="bg-muted px-1 rounded">{nullParam} = null</code>.
+          Write the query as{" "}
+          <code className="bg-muted px-1 rounded">
+            {nullParam} IS NULL OR …
+          </code>
+        </p>
+      </div>
 
       {/* Reference hint */}
       {paramWidgetName && (

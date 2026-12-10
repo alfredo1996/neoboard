@@ -11,7 +11,10 @@ import React, {
 } from "react";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useSettledData } from "@/hooks/use-settled-data";
-import { allReferencedParamsReady } from "@/hooks/use-widget-query";
+import {
+  allReferencedParamsReady,
+  useResolvedParameterValues,
+} from "@/hooks/use-widget-query";
 import type {
   DashboardWidget,
   DashboardLayoutV2,
@@ -65,7 +68,6 @@ import {
   chartSupportsCardBackground,
 } from "@/lib/plugin/chart-helpers";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
-import { useParameterValues } from "@/stores/parameter-store";
 import { parseCardBackground } from "@neoboard/components/card-background";
 import { cn } from "@/lib/utils";
 
@@ -393,7 +395,7 @@ export function WidgetEditorModal({
     previewQuery.isPending,
     previewQuery.submittedAt,
   );
-  const allParamValues = useParameterValues();
+  const allParamValues = useResolvedParameterValues();
   // Query references $param_x tokens that aren't all bound — the preview shows
   // a waiting state instead of running the literal token and erroring (#1055).
   const previewWaitingForParams = !allReferencedParamsReady(
