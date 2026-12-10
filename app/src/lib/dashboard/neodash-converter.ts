@@ -120,7 +120,8 @@ function convertReportActions(
         "a table rule needs one",
     );
   }
-  if (tableRules.length) return { type: "set-parameter", rules: tableRules };
+  // The action's own type is its first rule's, as the editor saves it.
+  if (tableRules.length) return { type: tableRules[0].type, rules: tableRules };
   return legacy;
 }
 

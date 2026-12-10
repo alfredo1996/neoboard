@@ -1432,7 +1432,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
   });
 
   it("a navigate rule on a column imports beside a parameter rule (#2649)", () => {
-    const { rules, notes } = rulesOf(
+    const { rules, notes, clickAction } = rulesOf(
       tableWith([
         {
           field: "Name",
@@ -1441,6 +1441,8 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
         setVar("Select", "uid", "model"),
       ]),
     );
+    // The action carries its first rule's type, as the editor saves it.
+    expect(clickAction).toMatchObject({ type: "navigate-to-page" });
     expect(rules?.map((r) => [r.type, r.triggerColumn])).toEqual([
       ["navigate-to-page", "Name"],
       ["set-parameter", "Select"],
