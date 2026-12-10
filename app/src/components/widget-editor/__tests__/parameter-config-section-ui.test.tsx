@@ -495,6 +495,10 @@ describe("ParameterConfigSection", () => {
   });
 
   describe("Granularity (#2629)", () => {
+    beforeEach(() => {
+      useParameterStore.getState().clearAll();
+    });
+
     const granularitySelect = () =>
       screen
         .getByText("Granularity")
@@ -551,7 +555,6 @@ describe("ParameterConfigSection", () => {
           all.filter((k) => !cleared.includes(k)).sort(),
         );
         expect(mockSetChartOptions).toHaveBeenCalled();
-        useParameterStore.setState({ parameters: {} });
       },
     );
 
