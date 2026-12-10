@@ -6,10 +6,74 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
 } from "lucide-react";
-import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker";
+import {
+  DayButton,
+  DayPicker,
+  defaultDateLib,
+  getDefaultClassNames,
+} from "react-day-picker";
 
 import { cn } from "@/lib/utils";
+import { yearMenuWindow } from "@/lib/date-utils";
 import { Button, buttonVariants } from "@/components/ui/button";
+
+type CalendarProps = React.ComponentProps<typeof DayPicker>;
+
+/** The selected dates, in picking order. */
+function selectedDates(props: CalendarProps): unknown[] {
+  const { selected } = props as {
+    selected?: Date | Date[] | { from?: Date; to?: Date };
+  };
+  if (selected instanceof Date) return [selected];
+  if (Array.isArray(selected)) return selected;
+  return selected ? [selected.from, selected.to] : [];
+}
+
+/** The dates the caller already shows or bounds with, in picking order. */
+function shownDates(props: CalendarProps): unknown[] {
+  const { month, defaultMonth, startMonth, endMonth } = props as {
+    month?: Date;
+    defaultMonth?: Date;
+    startMonth?: Date;
+    endMonth?: Date;
+  };
+  return [...selectedDates(props), month, defaultMonth, startMonth, endMonth];
+}
+
+// Module-level, so a re-render does not remount the calendar (and drop the
+// focus of the menu the keyboard user just changed).
+const CalendarRoot: NonNullable<
+  React.ComponentProps<typeof DayPicker>["components"]
+>["Root"] = ({ className, rootRef, ...props }) => (
+  <div
+    data-slot="calendar"
+    ref={rootRef}
+    className={cn(className)}
+    {...props}
+  />
+);
+
+const CalendarChevron: NonNullable<
+  React.ComponentProps<typeof DayPicker>["components"]
+>["Chevron"] = ({ className, orientation, ...props }) => {
+  if (orientation === "left") {
+    return <ChevronLeftIcon className={cn("size-4", className)} {...props} />;
+  }
+  if (orientation === "right") {
+    return <ChevronRightIcon className={cn("size-4", className)} {...props} />;
+  }
+  return <ChevronDownIcon className={cn("size-4", className)} {...props} />;
+};
+
+const CalendarWeekNumber: NonNullable<
+  React.ComponentProps<typeof DayPicker>["components"]
+>["WeekNumber"] = ({ children, ...props }) => (
+  <td {...props}>
+    <div className="flex size-[--cell-size] items-center justify-center text-center">
+      {children}
+    </div>
+  </td>
+);
 
 /**
  * Themed react-day-picker month grid supporting single-date and range
@@ -23,7 +87,7 @@ function Calendar({
   className,
   classNames,
   showOutsideDays = true,
-  captionLayout = "label",
+  captionLayout = "dropdown",
   buttonVariant = "ghost",
   formatters,
   components,
@@ -32,6 +96,37 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const defaultClassNames = getDefaultClassNames();
+  const {
+    month: controlledMonth,
+    defaultMonth,
+    onMonthChange,
+    ...rest
+  } = props;
+  // Opens on the stored date, not today, when the caller names no month.
+  const firstValid = selectedDates(props).find(
+    (d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()),
+  );
+  // The wrapper holds the displayed month (uncontrolled callers) so the menu
+  // window can always include it and navigation can stay inside it.
+  const [held, setHeld] = React.useState<Date>(
+    () => defaultMonth ?? firstValid ?? props.today ?? new Date(),
+  );
+  const shown = controlledMonth ?? held;
+  const menus: { startMonth?: Date; endMonth?: Date } =
+    captionLayout === "label"
+      ? {}
+      : yearMenuWindow([...shownDates(props), shown]);
+  // The first month never sits so late that a multi-month view runs past the
+  // last menu month (December of the last year).
+  // ponytail: the window and the clamp use local-time Dates; a caller passing
+  // DayPicker's `timeZone` needs zone-aware bounds through the dateLib.
+  const startMonth = rest.startMonth ?? menus.startMonth;
+  const endMonth = rest.endMonth ?? menus.endMonth;
+  const last = endMonth;
+  const n = props.numberOfMonths ?? 1;
+  const latestFirst =
+    last && new Date(last.getFullYear(), last.getMonth() - (n - 1), 1);
+  const month = latestFirst && shown > latestFirst ? latestFirst : shown;
 
   return (
     <DayPicker
@@ -45,8 +140,8 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       formatters={{
-        formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
+        formatMonthDropdown: (date, dateLib) =>
+          (dateLib ?? defaultDateLib).format(date, "LLL"),
         ...formatters,
       }}
       classNames={{
@@ -137,49 +232,20 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Root: ({ className, rootRef, ...props }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(className)}
-              {...props}
-            />
-          );
-        },
-        Chevron: ({ className, orientation, ...props }) => {
-          if (orientation === "left") {
-            return (
-              <ChevronLeftIcon className={cn("size-4", className)} {...props} />
-            );
-          }
-
-          if (orientation === "right") {
-            return (
-              <ChevronRightIcon
-                className={cn("size-4", className)}
-                {...props}
-              />
-            );
-          }
-
-          return (
-            <ChevronDownIcon className={cn("size-4", className)} {...props} />
-          );
-        },
+        Root: CalendarRoot,
+        Chevron: CalendarChevron,
         DayButton: CalendarDayButton,
-        WeekNumber: ({ children, ...props }) => {
-          return (
-            <td {...props}>
-              <div className="flex size-[--cell-size] items-center justify-center text-center">
-                {children}
-              </div>
-            </td>
-          );
-        },
+        WeekNumber: CalendarWeekNumber,
         ...components,
       }}
-      {...props}
+      {...rest}
+      startMonth={startMonth}
+      endMonth={endMonth}
+      month={month}
+      onMonthChange={(m) => {
+        setHeld(m);
+        onMonthChange?.(m);
+      }}
     />
   );
 }
