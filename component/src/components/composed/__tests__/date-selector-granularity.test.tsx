@@ -103,6 +103,23 @@ describe("date selectors' granularity (#2629)", () => {
     expect(onChange).toHaveBeenLastCalledWith("2021", "2025");
   });
 
+  it("a Year range keeps its page when the window shrinks under a pick", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 15));
+    try {
+      const onChange = openRange("year", "1950", "1950");
+      for (let i = 0; i < 5; i++) {
+        fireEvent.click(screen.getByRole("button", { name: /next years/i }));
+      }
+      fireEvent.click(screen.getByRole("button", { name: "2020" }));
+      expect(onChange).toHaveBeenLastCalledWith("2020", "");
+      fireEvent.click(screen.getByRole("button", { name: "2021" }));
+      expect(onChange).toHaveBeenLastCalledWith("2020", "2021");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("opens on a stored year outside the window and keeps it reachable", () => {
     openSingle("month", "1950-05");
     const menu = screen.getByRole("combobox", { name: /year/i });

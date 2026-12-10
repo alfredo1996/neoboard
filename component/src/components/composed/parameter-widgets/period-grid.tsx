@@ -23,6 +23,10 @@ import {
   type DateGranularity,
 } from "../../../lib/date-utils";
 
+// ponytail: covers the dashboard's Numbers and dates select (en-US, en-GB,
+// it-IT, de-DE, fr-FR, es-ES); a stored or imported tag outside it (pt-BR)
+// shows English weekday and month names in the Day calendar. Add the date-fns
+// locale here when the select offers the language.
 const DAY_PICKER_LOCALES: Record<string, Locale> = {
   "en-GB": enGB,
   it,
@@ -136,10 +140,15 @@ export function PeriodGrid({
     selected.map((v) => parsePeriod(v)?.year).find((y) => y !== undefined) ??
     new Date().getFullYear();
   const [year, setYear] = React.useState(anchor);
-  const [page, setPage] = React.useState(() =>
-    Math.floor((anchor - years[0]) / YEARS_PER_PAGE),
+  const [pageStart, setPageStart] = React.useState(
+    () =>
+      years[0] +
+      Math.floor((anchor - years[0]) / YEARS_PER_PAGE) * YEARS_PER_PAGE,
   );
-  const pageCount = Math.ceil(years.length / YEARS_PER_PAGE);
+  // The first shown year is absolute, so a window that shrinks under a pick
+  // keeps the same twelve years; clamped so it never leaves an empty grid.
+  const lastYear = years[years.length - 1];
+  const start = Math.min(Math.max(pageStart, years[0]), lastYear);
   const cell = (v: string, label: string, text: string) => (
     <PeriodCell
       key={v}
@@ -151,10 +160,7 @@ export function PeriodGrid({
   );
 
   if (granularity === "year") {
-    const shown = years.slice(
-      page * YEARS_PER_PAGE,
-      (page + 1) * YEARS_PER_PAGE,
-    );
+    const shown = years.filter((y) => y >= start && y < start + YEARS_PER_PAGE);
     return (
       <div className="w-[15.5rem] p-3" data-slot="period-grid">
         <div className="mb-2 flex items-center justify-between">
@@ -163,8 +169,10 @@ export function PeriodGrid({
             variant="ghost"
             size="icon"
             aria-label="Previous years"
-            disabled={page === 0}
-            onClick={() => setPage(page - 1)}
+            disabled={start <= years[0]}
+            onClick={() =>
+              setPageStart(Math.max(start - YEARS_PER_PAGE, years[0]))
+            }
           >
             <ChevronLeft className="size-4" />
           </Button>
@@ -176,8 +184,8 @@ export function PeriodGrid({
             variant="ghost"
             size="icon"
             aria-label="Next years"
-            disabled={page >= pageCount - 1}
-            onClick={() => setPage(page + 1)}
+            disabled={start + YEARS_PER_PAGE > lastYear}
+            onClick={() => setPageStart(start + YEARS_PER_PAGE)}
           >
             <ChevronRight className="size-4" />
           </Button>
