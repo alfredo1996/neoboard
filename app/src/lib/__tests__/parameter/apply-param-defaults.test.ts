@@ -432,6 +432,13 @@ describe("extractOptionalNames (#2628)", () => {
   const layout = (...widgets: unknown[]) =>
     ({ pages: [{ id: "p", widgets }] }) as never;
 
+  it("a name shared with a required selector stays required, in either order", () => {
+    const opt = widget({ parameterName: "hotel", optional: true });
+    const req = widget({ parameterName: "hotel" });
+    expect([...extractOptionalNames(layout(opt, req)).keys()]).toEqual([]);
+    expect([...extractOptionalNames(layout(req, opt)).keys()]).toEqual([]);
+  });
+
   it("names an optional selector and its range companions with its chip word; absent means off", () => {
     expect(
       Object.fromEntries(

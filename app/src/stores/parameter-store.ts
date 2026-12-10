@@ -337,6 +337,9 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
   },
 
   restoreFromDashboard: (dashboardId) => {
+    // The optional names are the previous dashboard's until the workspace
+    // installs this one's (#2628): never let them gate this dashboard's queries.
+    set({ optionalNames: new Map() });
     try {
       const stored = localStorage.getItem(`${STORAGE_PREFIX}${dashboardId}`);
       if (!stored) {

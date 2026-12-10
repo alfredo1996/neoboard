@@ -90,13 +90,23 @@ export function extractOptionalNames(
       typeof o.parameterName === "string" ? [o.parameterName] : [],
     ),
   );
+  // Two selectors may share a name (on two pages): required wins, so a name is
+  // optional only when every selector defining it is.
+  const required = new Set(
+    selectors.flatMap((o) =>
+      o.optional !== true && typeof o.parameterName === "string"
+        ? filterClearNames(o.parameterName)
+        : [],
+    ),
+  );
   const names = new Map<string, string>();
   for (const opts of selectors) {
     const name = opts.parameterName;
     if (opts.optional !== true || typeof name !== "string") continue;
     const word = emptyChipWord(opts.parameterType);
     for (const n of filterClearNames(name)) {
-      if (n === name || !defined.has(n)) names.set(n, word);
+      if (!required.has(n) && (n === name || !defined.has(n)))
+        names.set(n, word);
     }
   }
   return names;
