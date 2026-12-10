@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 // Mock next/dynamic to render the QueryEditor stub synchronously
@@ -23,6 +23,36 @@ vi.mock("next/dynamic", () => ({
     );
     Stub.displayName = "QueryEditorStub";
     return Stub;
+  },
+}));
+
+// The row calls `onWritten` as it was when Write was pressed (an async call
+// holds that closure); `firstOnWritten` keeps the first render's.
+let firstOnWritten:
+  ((q: string, t: { kind: string; key: string }[]) => void) | null = null;
+
+// The Describe row has its own test; here it is a button that writes a query.
+vi.mock("../describe-row", () => ({
+  DescribeRow: ({
+    chartType,
+    onWritten,
+  }: {
+    chartType: string;
+    onWritten: (q: string, t: { kind: string; key: string }[]) => void;
+  }) => {
+    firstOnWritten ??= onWritten;
+    return (
+      <button
+        data-testid="describe-stub"
+        data-chart-type={chartType}
+        onClick={() =>
+          onWritten("MATCH (m:Movie) RETURN m.released", [
+            { kind: "entity", key: "Movie" },
+            { kind: "property", key: "released" },
+          ])
+        }
+      />
+    );
   },
 }));
 
@@ -622,6 +652,79 @@ describe("QueryEditorPanel", () => {
     );
     expect(toolbar).toContainElement(
       screen.getByRole("button", { name: /expand editor/i }),
+    );
+  });
+});
+
+describe("QueryEditorPanel Describe (#2418)", () => {
+  beforeEach(() => {
+    useWidgetEditorStore.getState().resetForAdd();
+    firstOnWritten = null;
+  });
+  const written = () => fireEvent.click(screen.getByTestId("describe-stub"));
+  const restore = () =>
+    screen.queryByRole("button", { name: "Restore previous query" });
+
+  it("writes the query into the editor and names the model terms found", () => {
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    expect(useWidgetEditorStore.getState().query).toBe(
+      "MATCH (m:Movie) RETURN m.released",
+    );
+    expect(
+      screen.getByText(/Written from your description/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Movie, released")).toBeInTheDocument();
+    expect(restore()).not.toBeInTheDocument();
+  });
+
+  it("restores the previous query exactly, one step, then drops the link", () => {
+    useWidgetEditorStore.getState().setQuery("  MATCH (x)\nRETURN x  ");
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    fireEvent.click(restore()!);
+    expect(useWidgetEditorStore.getState().query).toBe(
+      "  MATCH (x)\nRETURN x  ",
+    );
+    expect(restore()).not.toBeInTheDocument();
+  });
+
+  it("keeps the note and Restore when the panel remounts (Style, then back to Data)", () => {
+    useWidgetEditorStore.getState().setQuery("MATCH (x) RETURN x");
+    const first = render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    first.unmount();
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    expect(screen.getByTestId("describe-note")).toBeInTheDocument();
+    fireEvent.click(restore()!);
+    expect(useWidgetEditorStore.getState().query).toBe("MATCH (x) RETURN x");
+  });
+
+  it("restores what is in the editor when the answer lands, not what it held at Write", () => {
+    useWidgetEditorStore.getState().setQuery("old");
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    // Typed while the model worked, then the answer arrives through the
+    // callback the row held when Write was pressed.
+    act(() => useWidgetEditorStore.getState().setQuery("typed meanwhile"));
+    act(() => firstOnWritten!("MATCH (n) RETURN n", []));
+    fireEvent.click(restore()!);
+    expect(useWidgetEditorStore.getState().query).toBe("typed meanwhile");
+  });
+
+  it("shows the note in the accent style", () => {
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    written();
+    const cls = screen.getByTestId("describe-note").className;
+    expect(cls).toContain("bg-accent");
+    expect(cls).toContain("text-accent-foreground");
+  });
+
+  it("passes the chart type to the row", () => {
+    useWidgetEditorStore.getState().setChartType("pie");
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
+      "data-chart-type",
+      "pie",
     );
   });
 });

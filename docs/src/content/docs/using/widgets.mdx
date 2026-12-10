@@ -33,6 +33,16 @@ The widget editor walks you through five steps:
 
 Click **Run** at any point to preview the result before saving.
 
+### Describe a chart
+
+When an admin has saved a model provider under **Settings → Model provider**, the **Query** step has a **Describe** row above the editor. Write one sentence ("Movies per release year since 1990"), press **Write query** or Enter, and the provider writes a query into the editor. The query does not run by itself: read it, then press **Run** (or Cmd/Ctrl+Enter) to see the result. Once you edit the text, the preview follows your edits as it does for any query you type.
+
+- It sends your sentence, the chart's shape hint and the connection's model (entity, relationship and property names, types, descriptions and joins; hidden terms are left out) to the workspace's model provider. It never sends rows, values, credentials or the query already in the editor.
+- A query already in the editor is replaced. **Restore previous query**, in the note under the editor, puts it back, one step, while the editor is open. The note also lists the model terms found in the new query.
+- When the answer is not exactly one query, or the connection's model is too large for one request, the row says so and the editor is left as it was.
+- Each description is limited to 500 characters, and a user can describe 10 charts per minute.
+- There is no Describe row on a Form widget: it only writes read queries.
+
 ## Card Options
 
 The **Style** section of every widget starts with a **Card** group:

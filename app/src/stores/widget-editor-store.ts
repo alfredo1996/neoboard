@@ -58,6 +58,14 @@ function reverseParamTypeMapping(internalType: string): {
 // State interface
 // ---------------------------------------------------------------------------
 
+/** What the last Describe wrote (#2418): the model terms in its query and the query it replaced. */
+export interface DescribeNote {
+  terms: { kind: string; key: string }[];
+  previous: string | null;
+  /** The replaced text was itself a Describe answer nobody ran. */
+  previousUnrun: boolean;
+}
+
 export interface QueryHistoryEntry {
   query: string;
   savedAt: string;
@@ -124,6 +132,12 @@ export interface WidgetEditorState {
   // ── Query history ───────────────────────────────────────────────
   queryHistory: QueryHistoryEntry[];
 
+  // ── Describe (#2418): lives with the open editor, not the panel ──
+  describeNote: DescribeNote | null;
+  /** The text Describe wrote that nobody has run yet. While the editor still
+   *  holds exactly this text no automatic run may send it (AC1). */
+  describeUnrun: string | null;
+
   // ── UI state ────────────────────────────────────────────────────
   dialogStep: "main" | "styling-rules" | "templates";
   connectorChanged: boolean;
@@ -132,6 +146,11 @@ export interface WidgetEditorState {
   setChartType: (t: string) => void;
   setConnectionId: (id: string) => void;
   setQuery: (q: string) => void;
+  /** Put a Describe answer in the editor, keeping the note and the text it replaced. */
+  writeDescribed: (query: string, terms: DescribeNote["terms"]) => void;
+  /** Put the text Describe replaced back; it stays unrun if it was unrun. */
+  restoreDescribed: () => void;
+  markDescribeRun: () => void;
   setTitle: (t: string) => void;
   setCardBackground: (b: CardBackground) => void;
   setDescription: (d: string) => void;
@@ -253,6 +272,8 @@ const NOT_EDITS = new Set([
   "queryHistory", // written by the save itself
   "dialogStep",
   "connectorChanged",
+  "describeNote",
+  "describeUnrun",
 ]);
 
 /**
@@ -312,6 +333,8 @@ function getInitialState() {
     availableFields: [] as string[],
     parameterSuggestions: [] as string[],
     queryHistory: [] as QueryHistoryEntry[],
+    describeNote: null as DescribeNote | null,
+    describeUnrun: null as string | null,
     dialogStep: "main" as const,
     connectorChanged: false,
   };
@@ -330,6 +353,29 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   setDatabase: (v) => set({ database: v }),
   setAllowWrites: (v) => set({ allowWrites: v }),
   setQuery: (q) => set({ query: q }),
+  // The previous text is read here, at answer time: what was typed while the
+  // model worked is what "Restore previous query" gives back.
+  writeDescribed: (query, terms) =>
+    set((s) => ({
+      query,
+      describeNote: {
+        terms,
+        previous: s.query === "" ? null : s.query,
+        previousUnrun: s.describeUnrun === s.query,
+      },
+      describeUnrun: query,
+    })),
+  restoreDescribed: () =>
+    set((s) => {
+      const n = s.describeNote;
+      if (n?.previous == null) return {};
+      return {
+        query: n.previous,
+        describeNote: null,
+        describeUnrun: n.previousUnrun ? n.previous : null,
+      };
+    }),
+  markDescribeRun: () => set({ describeUnrun: null }),
   setTitle: (t) => set({ title: t }),
   setCardBackground: (b) => set({ cardBackground: b }),
   setDescription: (d) => set({ description: d }),
@@ -427,6 +473,8 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     }
 
     set({
+      describeNote: null,
+      describeUnrun: null,
       chartType: widget.chartType,
       connectionId: widget.connectionId,
       query: widget.query,

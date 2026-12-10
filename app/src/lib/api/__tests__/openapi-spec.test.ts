@@ -2167,3 +2167,36 @@ describe("the tool operations (#2419)", () => {
     for (const op of ops) expect(op.security).toEqual([{ CookieAuth: [] }]);
   });
 });
+
+describe("POST /api/ai/generate-query (#2418)", () => {
+  const post = (
+    SPEC.paths as unknown as Record<
+      string,
+      {
+        post: {
+          description: string;
+          responses: Record<string, { $ref?: string; description?: string }>;
+        };
+      }
+    >
+  )["/api/ai/generate-query"].post;
+
+  it("says it runs no user query and reads no rows, not that it never touches the database", () => {
+    expect(post.description).toContain("Runs no user query and reads no rows");
+    expect(post.description).not.toContain("Never touches the database");
+  });
+
+  it.each([
+    ["400", "not_configured"],
+    ["408", "timeout"],
+    ["413", "model_too_large"],
+    ["422", "not_a_query"],
+    ["502", "structure"],
+    ["502", "provider"],
+    ["503", "rate_limited"],
+  ])("documents status %s for reason %s in its own words", (status, reason) => {
+    const r = post.responses[status];
+    expect(r.$ref).toBeUndefined();
+    expect(r.description).toContain(`\`${reason}\``);
+  });
+});

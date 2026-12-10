@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useAutoPreview } from "../use-auto-preview";
+import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -1042,6 +1043,78 @@ describe("useAutoPreview", () => {
 
       act(() => {
         vi.advanceTimersByTime(50);
+      });
+      expect(opts.previewQuery.mutate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── Describe output never runs by itself (#2418, AC1) ────────────
+
+  describe("unrun Describe output", () => {
+    const WRITTEN = "MATCH (m:Movie) RETURN m.released";
+    const described = (extra = {}) =>
+      createDefaults({ mode: "add", query: WRITTEN, ...extra });
+    beforeEach(() => {
+      useWidgetEditorStore.getState().resetForAdd();
+      useWidgetEditorStore.setState({ describeUnrun: WRITTEN });
+    });
+
+    it("skips the add-mode first run", () => {
+      const opts = described();
+      renderHook(() => useAutoPreview(opts));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(opts.previewQuery.mutate).not.toHaveBeenCalled();
+    });
+
+    it("skips the debounced run on the written text", () => {
+      const opts = described({ query: "" });
+      const { rerender } = renderHook((p) => useAutoPreview(p), {
+        initialProps: opts,
+      });
+      rerender({ ...opts, query: WRITTEN });
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(opts.previewQuery.mutate).not.toHaveBeenCalled();
+    });
+
+    it("skips the re-run on a database change", () => {
+      const opts = described({ mode: "edit", database: "a" });
+      const { rerender } = renderHook((p) => useAutoPreview(p), {
+        initialProps: opts,
+      });
+      rerender({ ...opts, database: "b" });
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(opts.previewQuery.mutate).not.toHaveBeenCalled();
+    });
+
+    it("runs on the user's Run, and again automatically after it", () => {
+      const opts = described({ mode: "edit", database: "a" });
+      const { result, rerender } = renderHook((p) => useAutoPreview(p), {
+        initialProps: opts,
+      });
+      act(() => result.current.handlePreview());
+      expect(opts.previewQuery.mutate).toHaveBeenCalledTimes(1);
+      expect(useWidgetEditorStore.getState().describeUnrun).toBeNull();
+      rerender({ ...opts, database: "b" });
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      expect(opts.previewQuery.mutate).toHaveBeenCalledTimes(2);
+    });
+
+    it("previews a hand edit of the written text as usual", () => {
+      const opts = described({ mode: "edit" });
+      const { rerender } = renderHook((p) => useAutoPreview(p), {
+        initialProps: opts,
+      });
+      rerender({ ...opts, query: WRITTEN + " LIMIT 5" });
+      act(() => {
+        vi.advanceTimersByTime(800);
       });
       expect(opts.previewQuery.mutate).toHaveBeenCalledTimes(1);
     });

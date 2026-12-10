@@ -54,6 +54,12 @@ vi.mock("@/hooks/use-widget-templates", () => ({
   useCreateWidgetTemplate: () => ({ mutateAsync: vi.fn() }),
   useUpdateWidgetTemplate: () => ({ mutateAsync: vi.fn() }),
 }));
+// The Describe row asks whether a provider is saved; no provider here (#2418).
+vi.mock("@/hooks/use-generate-query", () => ({
+  useDescribeAvailable: () => ({ data: false }),
+  generateQuery: vi.fn(),
+  DescribeError: class extends Error {},
+}));
 vi.mock("@/hooks/use-connectors", () => ({
   useConnectors: () => ({
     data: [{ type: "postgresql", queryLanguage: "sql" }],
