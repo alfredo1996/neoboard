@@ -381,3 +381,31 @@ describe("buildFilterBar chip words (#2628)", () => {
     ).toBe("15 mar 2019");
   });
 });
+
+describe("buildDashboardFilters follows the bar's chip words (#2628)", () => {
+  const sel = (chartOptions: Record<string, unknown>) => ({
+    ...src("w1", "Period"),
+    selector: { chartOptions, position: [0, 0, 0] as [number, number, number] },
+  });
+
+  it("writes a date as its field does, in the locale", () => {
+    const [f] = buildDashboardFilters(
+      { p: [sel({ granularity: "month", parameterType: "date" })] },
+      {
+        p: {
+          ...entry("2019-03", "w1"),
+          type: "date",
+          sourceType: "selector-widget",
+        },
+      },
+      "it-IT",
+    );
+    expect(f.value).toBe("marzo 2019");
+  });
+
+  it("an empty optional selector reads All, with no 'default' tag", () => {
+    const [f] = buildDashboardFilters({ p: [sel({ optional: true })] }, {});
+    expect(f.value).toBe("All");
+    expect(f.noFilter).toBe(true);
+  });
+});

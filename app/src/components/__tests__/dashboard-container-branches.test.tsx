@@ -332,7 +332,7 @@ vi.mock("@/lib/widget/widget-actions", () => ({
 }));
 
 const parametersState = {
-  optionalNames: new Set<string>(),
+  optionalNames: new Map<string, string>(),
   parameters: {} as Record<
     string,
     {
@@ -353,7 +353,7 @@ let paramValues: Record<string, unknown> = { foo: "bar" };
 vi.mock("@/stores/parameter-store", () => ({
   useParameterStore: Object.assign(
     (sel: (s: typeof parametersState) => unknown) => sel(parametersState),
-    { getState: () => ({ optionalNames: new Set() }) },
+    { getState: () => ({ optionalNames: new Map() }) },
   ),
   useParameterValues: () => paramValues,
 }));

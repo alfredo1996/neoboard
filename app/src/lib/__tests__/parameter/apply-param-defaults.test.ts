@@ -432,23 +432,45 @@ describe("extractOptionalNames (#2628)", () => {
   const layout = (...widgets: unknown[]) =>
     ({ pages: [{ id: "p", widgets }] }) as never;
 
-  it("names an optional selector and its range companions; absent means off", () => {
+  it("names an optional selector and its range companions with its chip word; absent means off", () => {
     expect(
-      [
-        ...extractOptionalNames(
+      Object.fromEntries(
+        extractOptionalNames(
           layout(
             widget({ parameterName: "period", optional: true }),
+            widget({
+              parameterName: "day",
+              optional: true,
+              parameterType: "date-range",
+            }),
             widget({ parameterName: "hotel" }),
             widget({ parameterName: "city", optional: false }),
           ),
         ),
-      ].sort(),
-    ).toEqual([
-      "period",
-      "period_from",
-      "period_max",
-      "period_min",
-      "period_to",
-    ]);
+      ),
+    ).toEqual({
+      period: "All",
+      period_from: "All",
+      period_max: "All",
+      period_min: "All",
+      period_to: "All",
+      day: "Any time",
+      day_from: "Any time",
+      day_max: "Any time",
+      day_min: "Any time",
+      day_to: "Any time",
+    });
+  });
+
+  it("a companion name a required selector defines itself stays required", () => {
+    const names = extractOptionalNames(
+      layout(
+        widget({ parameterName: "period", optional: true }),
+        widget({ parameterName: "period_from" }),
+      ),
+    );
+    expect(names.has("period")).toBe(true);
+    expect(names.has("period_to")).toBe(true);
+    expect(names.has("period_from")).toBe(false);
   });
 });

@@ -127,13 +127,31 @@ describe("interpolateTitle", () => {
 });
 
 describe("optional parameters (#2628)", () => {
-  it("an optional unset parameter reads All, a required one is bracketed", () => {
+  const words = (...pairs: [string, string][]) => new Map(pairs);
+
+  it("an optional unset parameter reads its chip word, a required one is bracketed", () => {
     const t = "Rooms: $param_hotel";
-    expect(interpolateTitle(t, {}, undefined, new Set(["hotel"]))).toBe(
+    expect(interpolateTitle(t, {}, undefined, words(["hotel", "All"]))).toBe(
       "Rooms: All",
     );
-    expect(interpolateTitle(t, {}, undefined, new Set())).toBe(
+    expect(interpolateTitle(t, {}, undefined, new Map())).toBe(
       "Rooms: [Hotel]",
     );
+  });
+
+  it("a date reads Any time, and its empty companion the same, never 'from All'", () => {
+    const optional = words(
+      ["period", "Any time"],
+      ["period_from", "Any time"],
+      ["period_to", "Any time"],
+    );
+    expect(
+      interpolateTitle(
+        "$param_period: from $param_period_from",
+        {},
+        undefined,
+        optional,
+      ),
+    ).toBe("Any time: from Any time");
   });
 });

@@ -89,10 +89,11 @@ interface ParameterState {
   setDefaultSeeds: (seeds: ParamSeed[]) => void;
   /**
    * Parameters whose selector says "Empty means no filter" (#2628), with their
-   * range companions. Unset, they are ready and bind `null`, not wait.
+   * range companions, each with the word it reads while empty ("All", "Any
+   * time"). Unset, they are ready and bind `null`, not wait.
    */
-  optionalNames: ReadonlySet<string>;
-  setOptionalNames: (names: ReadonlySet<string>) => void;
+  optionalNames: ReadonlyMap<string, string>;
+  setOptionalNames: (names: ReadonlyMap<string, string>) => void;
   /** Seeds every default whose parameter is not already set. */
   seedDefaults: () => void;
   /** Save current parameters to localStorage for the given dashboard. */
@@ -280,7 +281,7 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
       return { parameters: next };
     }),
 
-  optionalNames: new Set<string>(),
+  optionalNames: new Map<string, string>(),
   setOptionalNames: (names) => set({ optionalNames: names }),
 
   defaultSeeds: [],

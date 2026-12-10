@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
+import { isParamUnset } from "@/lib/parameter/is-param-unset";
 import { useParameterStore } from "@/stores/parameter-store";
 import type { ParameterType } from "@/stores/parameter-store";
 import { useSeedQuery } from "@/hooks/use-seed-query";
@@ -31,11 +32,11 @@ export function seedFiltersOnServer(
  * could never load before a term was typed, nor after the box closed (#1743).
  */
 export function buildSeedExtraParams(
-  parentParams: Record<string, string>,
+  parentParams: Record<string, string | null>,
   searchable: boolean | undefined,
   seedQuery: string | undefined,
   search: string,
-): Record<string, string> | undefined {
+): Record<string, string | null> | undefined {
   if (searchable && (search || seedFiltersOnServer(searchable, seedQuery))) {
     return { ...parentParams, param_search: search };
   }
@@ -89,26 +90,35 @@ function scalarParentValue(raw: unknown): string | undefined {
  */
 export function useCascadeParent(parentParameterName?: string): {
   parentValue: string | undefined;
-  parentParams: Record<string, string>;
+  parentParams: Record<string, string | null>;
   nonScalar: boolean;
+  /** The parent is optional and empty: the child lists every option (#2628). */
+  parentOptionalEmpty: boolean;
 } {
   const parentRawValue = useParameterStore((s) =>
     parentParameterName ? s.parameters[parentParameterName]?.value : undefined,
   );
+  const parentOptional = useParameterStore(
+    (s) => !!parentParameterName && s.optionalNames.has(parentParameterName),
+  );
   const parentValue = parentParameterName
     ? scalarParentValue(parentRawValue)
     : undefined;
-  const parentParams = useMemo(
-    () =>
-      parentParameterName && parentValue
-        ? { [`param_${parentParameterName}`]: parentValue }
-        : {},
-    [parentParameterName, parentValue],
-  );
+  // An optional parent left empty is a value, not a wait (#2628): the seed
+  // runs with it bound to null, and its query says what null means.
+  const parentOptionalEmpty = parentOptional && isParamUnset(parentRawValue);
+  const parentParams = useMemo(() => {
+    if (!parentParameterName) return {};
+    if (parentValue) return { [`param_${parentParameterName}`]: parentValue };
+    return parentOptionalEmpty
+      ? { [`param_${parentParameterName}`]: null }
+      : {};
+  }, [parentParameterName, parentValue, parentOptionalEmpty]);
   return {
     parentValue,
     parentParams,
     nonScalar: parentRawValue != null && parentValue === undefined,
+    parentOptionalEmpty,
   };
 }
 
@@ -131,7 +141,8 @@ export function useSeedQueryOptions(
   /** The widget's id: a saved seed is sent by reference (#2477). */
   widgetId?: string,
 ): SeedQueryResult {
-  const { parentValue, parentParams } = useCascadeParent(parentParameterName);
+  const { parentValue, parentParams, parentOptionalEmpty } =
+    useCascadeParent(parentParameterName);
   const { data: session } = useSession();
   const tenantId = session?.user?.tenantId;
 
@@ -178,7 +189,7 @@ export function useSeedQueryOptions(
   const needsSeed =
     parameterType === "select" || parameterType === "multi-select";
 
-  const parentReady = !hasParent || !!parentValue;
+  const parentReady = !hasParent || !!parentValue || parentOptionalEmpty;
 
   const seedExtraParams = useMemo(
     () =>

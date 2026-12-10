@@ -2637,4 +2637,23 @@ describe("DashboardWorkspace undo and redo (#2353)", () => {
     act(() => store().undo());
     expect(store().layout.pages[0].title).toBe("Server v2");
   });
+
+  // ── #2628: the gate reads the layout the chips are drawn from ────────
+  it("counts a selector switched to optional in the edit draft before it is saved", () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    expect(useParameterStore.getState().optionalNames.has("hotel")).toBe(false);
+
+    const draft = structuredClone(useDashboardStore.getState().layout);
+    draft.pages[0].widgets.push({
+      id: "sel",
+      chartType: "parameter-select",
+      connectionId: "",
+      query: "",
+      settings: { chartOptions: { parameterName: "hotel", optional: true } },
+    });
+    act(() => useDashboardStore.getState().setLayout(draft));
+
+    expect(useParameterStore.getState().optionalNames.get("hotel")).toBe("All");
+  });
 });

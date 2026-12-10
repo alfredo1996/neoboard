@@ -1,5 +1,6 @@
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
+import { emptyChipWord } from "@/lib/parameter/date-chip-text";
 import { filterClearNames } from "@/lib/parameter/dashboard-filters";
 import { decodeItem } from "@/lib/shared/url-params";
 import type { ParameterType } from "@/stores/parameter-store";
@@ -71,20 +72,31 @@ export function extractParamDefaults(
 }
 
 /**
- * Every parameter whose selector has "Empty means no filter" on (#2628), with
- * its range companions (`_from`/`_to`, `_min`/`_max`): all of them bind `null`
+ * Every parameter whose selector has "Empty means no filter" on (#2628), each
+ * with the word it reads empty (`emptyChipWord`), with its range companions (`_from`/`_to`, `_min`/`_max`): all of them bind `null`
  * when unset. A saved selector with no `optional` reads as off.
  */
-export function extractOptionalNames(layout: DashboardLayoutV2): Set<string> {
-  const names = new Set<string>();
-  for (const widget of layout.pages.flatMap((page) => page.widgets)) {
-    if (widget.chartType !== "parameter-select") continue;
-    const opts = (widget.settings?.chartOptions ?? {}) as Record<
-      string,
-      unknown
-    >;
-    if (opts.optional === true && typeof opts.parameterName === "string") {
-      for (const n of filterClearNames(opts.parameterName)) names.add(n);
+export function extractOptionalNames(
+  layout: DashboardLayoutV2,
+): Map<string, string> {
+  const selectors = layout.pages
+    .flatMap((page) => page.widgets)
+    .filter((w) => w.chartType === "parameter-select")
+    .map((w) => (w.settings?.chartOptions ?? {}) as Record<string, unknown>);
+  // A name a selector of its own defines is not a companion, whatever it ends
+  // in: a required `period_from` stays required beside an optional `period`.
+  const defined = new Set(
+    selectors.flatMap((o) =>
+      typeof o.parameterName === "string" ? [o.parameterName] : [],
+    ),
+  );
+  const names = new Map<string, string>();
+  for (const opts of selectors) {
+    const name = opts.parameterName;
+    if (opts.optional !== true || typeof name !== "string") continue;
+    const word = emptyChipWord(opts.parameterType);
+    for (const n of filterClearNames(name)) {
+      if (n === name || !defined.has(n)) names.set(n, word);
     }
   }
   return names;

@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
+import { extractOptionalNames } from "@/lib/parameter/apply-param-defaults";
 import {
   extractReferencedParams,
   allReferencedParamsReady,
   getMissingParamNames,
   resolveParameterValues,
+  mergeWidgetParams,
   shouldRetryWidgetQuery,
 } from "../use-widget-query";
 import { resolveRelativePreset } from "@/lib/shared/date-utils";
@@ -373,17 +375,17 @@ describe("allReferencedParamsReady", () => {
 
 describe("optional parameters (#2628)", () => {
   const q = "MATCH (h) WHERE $param_hotel IS NULL OR h.c IN $param_hotel";
-  const optional = new Set(["hotel"]);
+  const optional = new Map([["hotel", "All"]]);
 
   it("an optional unset parameter is ready, a required one waits", () => {
     expect(allReferencedParamsReady(q, {}, optional)).toBe(true);
     expect(allReferencedParamsReady(q, { hotel: [] }, optional)).toBe(true);
-    expect(allReferencedParamsReady(q, {}, new Set())).toBe(false);
+    expect(allReferencedParamsReady(q, {}, new Map())).toBe(false);
   });
 
   it("an optional unset parameter is not listed as missing", () => {
     expect(getMissingParamNames(q, {}, optional)).toEqual([]);
-    expect(getMissingParamNames(q, {}, new Set())).toEqual(["hotel"]);
+    expect(getMissingParamNames(q, {}, new Map())).toEqual(["hotel"]);
   });
 
   it.each([
@@ -415,9 +417,44 @@ describe("optional parameters (#2628)", () => {
         { value, type: "text" as const },
       ]),
     );
-    const names = new Set(
-      ["", "_from", "_to", "_min", "_max"].map((s) => name + s),
+    const names = new Map(
+      ["", "_from", "_to", "_min", "_max"].map((s) => [name + s, "All"]),
     );
     expect(resolveParameterValues(entries, names)).toMatchObject(expected);
+  });
+});
+
+describe("optional ranges, from the layout to the bound params (#2628)", () => {
+  const sel = (chartOptions: Record<string, unknown>) => ({
+    id: chartOptions.parameterName as string,
+    chartType: "parameter-select",
+    settings: { chartOptions: { optional: true, ...chartOptions } },
+  });
+  const layout = {
+    pages: [
+      {
+        id: "p",
+        widgets: [
+          sel({ parameterName: "period", parameterType: "date-range" }),
+          sel({ parameterName: "rate", parameterType: "number-range" }),
+        ],
+      },
+    ],
+  } as never;
+  const query =
+    "WHERE $param_period_from IS NULL OR d >= $param_period_from " +
+    "AND $param_period_to IS NULL OR d <= $param_period_to " +
+    "AND r BETWEEN $param_rate_min AND $param_rate_max";
+
+  it("is ready and binds every companion to null, as production registers them", () => {
+    const optional = extractOptionalNames(layout);
+    const all = resolveParameterValues({}, optional);
+    expect(allReferencedParamsReady(query, all, optional)).toBe(true);
+    expect(mergeWidgetParams(query, undefined, all)).toEqual({
+      param_period_from: null,
+      param_period_to: null,
+      param_rate_min: null,
+      param_rate_max: null,
+    });
   });
 });

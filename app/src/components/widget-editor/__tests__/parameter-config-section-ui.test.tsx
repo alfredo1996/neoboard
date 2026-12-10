@@ -609,6 +609,20 @@ describe("ParameterConfigSection", () => {
       expect(screen.getByText(/\$param_hotel IS NULL OR/)).toBeInTheDocument();
     });
 
+    it.each([
+      ["date", "range", "$param_period_from IS NULL OR"],
+      ["number-range", "single", "$param_period_min IS NULL OR"],
+      ["date", "single", "$param_period IS NULL OR"],
+    ])("names a bound a range binds, on %s %s", (type, sub, text) => {
+      mockStoreState.paramUIType = type;
+      mockStoreState.dateSub = sub;
+      mockStoreState.paramWidgetName = "period";
+      renderIt();
+      expect(
+        screen.getByText(new RegExp(text.replace("$", "\\$"))),
+      ).toBeInTheDocument();
+    });
+
     it("saves optional through the chart options, keeping the rest", () => {
       renderIt();
       fireEvent.click(

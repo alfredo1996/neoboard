@@ -298,9 +298,6 @@ export function DashboardWorkspace({
     useParameterStore
       .getState()
       .setDefaultSeeds(expandParamDefaults(extractParamDefaults(serverLayout)));
-    useParameterStore
-      .getState()
-      .setOptionalNames(extractOptionalNames(serverLayout));
   }, [serverLayout]);
 
   // Widget "Default value" settings, applied once per dashboard (#1421).
@@ -360,6 +357,18 @@ export function DashboardWorkspace({
     return useParameterStore.subscribe(syncUrl);
   }, [pathname, router, syncParams]);
   const activeLayout = editMode ? layout : (serverLayout ?? layout);
+  // Which selectors say "Empty means no filter" (#2628) follows what the bar's
+  // chips are drawn from, the edit draft included, so a switch turned on in
+  // the editor counts at once and the gate and the chip never disagree. The
+  // defaults above stay on the saved layout.
+  useEffect(() => {
+    const next = extractOptionalNames(activeLayout);
+    const store = useParameterStore.getState();
+    const same =
+      next.size === store.optionalNames.size &&
+      [...next].every(([name, word]) => store.optionalNames.get(name) === word);
+    if (!same) store.setOptionalNames(next);
+  }, [activeLayout]);
   const safeIndex = Math.max(
     0,
     Math.min(activePageIndex, activeLayout.pages.length - 1),

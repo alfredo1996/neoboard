@@ -206,6 +206,11 @@ export function ParameterConfigSection({
   );
   // The consumed token strips a leading param_ so it isn't doubled (#1055).
   const displayParamName = normalizeParamName(paramWidgetName);
+  // A range's queries read its bounds, not the parent: name one of them.
+  const rangeBound = paramUIType === "number-range" ? "_min" : "";
+  const nullParam = `$param_${displayParamName || "name"}${
+    paramUIType === "date" && dateSub !== "single" ? "_from" : rangeBound
+  }`;
   const chartOptions = useWidgetEditorStore((s) => s.chartOptions);
   const onChartOptionsChange = useWidgetEditorStore((s) => s.setChartOptions);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
@@ -524,12 +529,10 @@ export function ParameterConfigSection({
         </div>
         <p className="text-xs text-muted-foreground">
           When empty, widgets run with{" "}
+          <code className="bg-muted px-1 rounded">{nullParam} = null</code>.
+          Write the query as{" "}
           <code className="bg-muted px-1 rounded">
-            $param_{displayParamName || "name"} = null
-          </code>
-          . Write the query as{" "}
-          <code className="bg-muted px-1 rounded">
-            $param_{displayParamName || "name"} IS NULL OR …
+            {nullParam} IS NULL OR …
           </code>
         </p>
       </div>

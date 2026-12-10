@@ -424,6 +424,8 @@ export function CardContainer({
   // Resolve styling config (new format or migrated from legacy)
   const allParamValues = useParameterValues();
   const paramEntries = useParameterStore((s) => s.parameters);
+  // Subscribed, so the title re-reads when a selector turns optional (#2628).
+  const optionalParams = useParameterStore((s) => s.optionalNames);
   const resolvedStylingConfig = useMemo<StylingConfig | undefined>(
     () =>
       resolveStylingConfig(
@@ -568,8 +570,11 @@ export function CardContainer({
   const rawTitle = widget.settings?.title;
   const widgetTitle =
     typeof rawTitle === "string"
-      ? interpolateTitle(rawTitle, paramEntries, (n) =>
-          paramLabel(n, parameterSourceMap),
+      ? interpolateTitle(
+          rawTitle,
+          paramEntries,
+          (n) => paramLabel(n, parameterSourceMap),
+          optionalParams,
         ).trim()
       : "";
 

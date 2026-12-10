@@ -310,9 +310,16 @@ export function DashboardContainer({
   } | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
   const parameters = useParameterStore((s) => s.parameters);
+  // Subscribed, so a title re-reads when a selector turns optional (#2628).
+  const optional = useParameterStore((s) => s.optionalNames);
   const labelOf = (n: string) => paramLabel(n, parameterSourceMap);
   const displayTitle = (widget: DashboardWidget) =>
-    interpolateTitle(getWidgetDisplayTitle(widget), parameters, labelOf);
+    interpolateTitle(
+      getWidgetDisplayTitle(widget),
+      parameters,
+      labelOf,
+      optional,
+    );
 
   if (page.widgets.length === 0) {
     return (
@@ -496,7 +503,7 @@ export function DashboardContainer({
                       widget={widget}
                       connectionName={connectionNames?.[widget.connectionId]}
                       title={displayTitle(widget)}
-                      {...cardLook(widget, parameters, labelOf)}
+                      {...cardLook(widget, parameters, labelOf, optional)}
                       className="h-full"
                       mode={editable ? "edit" : "view"}
                       actions={buildActions(widget)}
@@ -579,7 +586,8 @@ export function DashboardContainer({
               }
               description={
                 fullscreenWidget
-                  ? cardLook(fullscreenWidget, parameters, labelOf).description
+                  ? cardLook(fullscreenWidget, parameters, labelOf, optional)
+                      .description
                   : undefined
               }
             >
@@ -617,6 +625,8 @@ export function DashboardContainer({
             interpolateTitle(
               (pendingSyncWidget?.settings?.title as string | undefined) ?? "",
               parameters,
+              labelOf,
+              optional,
             ).trim() || "this widget"
           } with its template`}
           consequences="Its query, chart type and options are replaced by the template's."
@@ -642,6 +652,7 @@ export function DashboardContainer({
                 "",
               parameters,
               labelOf,
+              optional,
             ).trim() || undefined
           }
           consequences="It leaves this page when you save. The rest of the dashboard is unchanged."
