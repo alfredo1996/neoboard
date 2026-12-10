@@ -1359,55 +1359,119 @@ describe("convertNeoDashWithNotes — defaultConnectionId", () => {
 });
 
 describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
-  it("imports the first action rule and notes the dropped ones", () => {
-    const nd = makeNeoDash([
+  const tableWith = (actionsRules: Record<string, unknown>[]) =>
+    makeNeoDash([
       makeReport({
         type: "table",
         title: "Standard selection",
         query: "MATCH (n) RETURN n",
-        settings: {
-          actionsRules: [
-            {
-              condition: "Click",
-              field: "Select",
-              value: "SponsorModelIg",
-              customization: "set variable",
-              customizationValue: "sponsor_model",
-            },
-            {
-              condition: "Click",
-              field: "Select",
-              value: "15",
-              customization: "set variable",
-              customizationValue: "sponsor_version_number",
-            },
-          ],
-        },
+        settings: { actionsRules },
       }),
     ]);
-
+  const setVar = (
+    field: string,
+    value: string,
+    param: string,
+    cond = "Click",
+  ) => ({
+    condition: cond,
+    field,
+    value,
+    customization: "set variable",
+    customizationValue: param,
+  });
+  const rulesOf = (nd: ReturnType<typeof makeNeoDash>) => {
     const { export: exp, notes } = convertNeoDashWithNotes(nd);
-    const widget = exp.layout.pages[0].widgets[0];
-    const action = (
-      (widget.settings as Record<string, unknown>).clickAction as {
-        rules: Record<string, unknown>[];
-      }
-    ).rules[0];
+    const ca = (
+      exp.layout.pages[0].widgets[0].settings as Record<string, unknown>
+    ).clickAction as { rules?: Record<string, unknown>[] } | undefined;
+    return { rules: ca?.rules, clickAction: ca, notes };
+  };
 
-    // First rule imported as the single click action
-    expect(action?.type).toBe("set-parameter");
+  it("imports every rule of the report and notes nothing dropped", () => {
+    const { rules, notes } = rulesOf(
+      tableWith([
+        setVar("Select", "SponsorModelIg", "sponsor_model"),
+        setVar("Select", "15", "sponsor_version_number"),
+      ]),
+    );
+    expect(rules?.map((r) => [r.triggerColumn, r.valueColumn])).toEqual([
+      ["Select", "SponsorModelIg"],
+      ["Select", "15"],
+    ]);
     expect(
-      (action.parameterMapping as Record<string, unknown>).parameterName,
-    ).toBe("sponsor_model");
+      rules?.map(
+        (r) => (r.parameterMapping as Record<string, unknown>).parameterName,
+      ),
+    ).toEqual(["sponsor_model", "sponsor_version_number"]);
+    expect(notes.some((n) => /dropped/i.test(n))).toBe(false);
+  });
 
-    // The dropped second rule is surfaced as a non-blocking note
+  it("two rules on different fields give two trigger columns", () => {
+    const { rules } = rulesOf(
+      tableWith([setVar("A", "A", "pa"), setVar("B", "B", "pb")]),
+    );
+    expect(rules?.map((r) => r.triggerColumn)).toEqual(["A", "B"]);
+  });
+
+  it("a rule that cannot be converted is still named in a note", () => {
+    const { rules, notes } = rulesOf(
+      tableWith([
+        setVar("A", "A", "pa"),
+        { condition: "Click", field: "B", customization: "set page" },
+      ]),
+    );
+    expect(rules).toHaveLength(1);
     expect(
       notes.some(
         (n) =>
           n.includes("Standard selection") &&
-          /dropped 1 .*click action/i.test(n),
+          /dropped 1 click action rule.*could not be converted/.test(n),
       ),
     ).toBe(true);
+  });
+
+  it("a rowCheck rule first and a Click rule second: the click imports, the checkbox rule is named", () => {
+    const { rules, notes } = rulesOf(
+      tableWith([
+        setVar("A", "A", "checked", "rowCheck"),
+        setVar("B", "B", "clicked"),
+      ]),
+    );
+    expect(rules?.map((r) => r.triggerColumn)).toEqual(["B"]);
+    expect(notes.filter((n) => n.includes("row-checkbox"))).toEqual([
+      '"Standard selection": dropped a row-checkbox rule — tables have no row checkboxes',
+    ]);
+    expect(notes.some((n) => /could not be converted/.test(n))).toBe(false);
+  });
+
+  it("a rowCheck rule alone imports no click action and one note", () => {
+    const { clickAction, notes } = rulesOf(
+      tableWith([setVar("A", "A", "checked", "rowCheck")]),
+    );
+    expect(clickAction).toBeUndefined();
+    expect(notes.filter((n) => /row-checkbox/.test(n))).toHaveLength(1);
+  });
+
+  it("a chart keeps its first rule and names the others", () => {
+    const nd = makeNeoDash([
+      makeReport({
+        type: "bar",
+        title: "Bars",
+        query: "MATCH (n) RETURN n",
+        settings: {
+          actionsRules: [setVar("A", "A", "pa"), setVar("B", "B", "pb")],
+        },
+      }),
+    ]);
+    const { clickAction, notes } = rulesOf(nd);
+    expect(clickAction).toMatchObject({
+      type: "set-parameter",
+      parameterMapping: { parameterName: "pa" },
+    });
+    expect(notes.some((n) => /dropped 1 secondary click action/.test(n))).toBe(
+      true,
+    );
   });
 
   it("does not add a dropped-rule note for a single-rule action", () => {

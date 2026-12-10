@@ -75,49 +75,73 @@ function convertReportActions(
   widgetTitle?: string,
   isTable = false,
 ): Record<string, unknown> | undefined {
-  const rules = settings.actionsRules;
-  if (!Array.isArray(rules) || rules.length === 0) return undefined;
+  const allRules = settings.actionsRules;
+  if (!Array.isArray(allRules) || allRules.length === 0) return undefined;
+  const name = widgetTitle ?? "Untitled widget";
 
-  // NeoDash allows many value-conditional rules; only the first is imported.
-  // Surface the rest as a non-blocking note rather than silently dropping
-  // them (#882).
-  if (rules.length > 1 && notes) {
-    notes.push(
-      `"${widgetTitle ?? "Untitled widget"}": dropped ${rules.length - 1} ` +
-        `secondary click action rule(s); only the first is imported`,
-    );
+  // NeoDash runs a "rowCheck" rule on a row checkbox, never on a click (#2638).
+  // A table has no row checkboxes, so such a rule is named and set aside.
+  const rules = (allRules as Record<string, unknown>[]).filter((r) => {
+    const isRowCheck = r.condition === "rowCheck";
+    if (isRowCheck && isTable) {
+      notes?.push(
+        `"${name}": dropped a row-checkbox rule — tables have no row checkboxes`,
+      );
+    }
+    return !(isRowCheck && isTable);
+  });
+  if (rules.length === 0) return undefined;
+
+  if (!isTable) {
+    // A chart imports its first rule as the legacy single action (#882).
+    if (rules.length > 1) {
+      notes?.push(
+        `"${name}": dropped ${rules.length - 1} secondary click action ` +
+          `rule(s); a chart imports only its first`,
+      );
+    }
+    return convertRule(rules[0]);
   }
 
-  // Take the first rule as the primary click action
-  const rule = rules[0] as Record<string, unknown>;
-  const action = convertRule(rule);
-
   // A table action names the column you click (`field`) and the column the
-  // value comes from (`value`). Only the rule shape carries both (#2631).
-  // NeoDash trims both sides of the column match; an empty field means every
-  // column, which the legacy action already is.
-  const field = typeof rule.field === "string" ? rule.field.trim() : "";
-  if (isTable && action?.type === "set-parameter" && field) {
+  // value comes from (`value`). Only the rule shape carries both (#2631), and
+  // a click runs every rule on its column (#2649). NeoDash trims both sides of
+  // the column match; an empty field means every column, which the legacy
+  // action already is.
+  const converted = rules.map((rule) => ({ rule, action: convertRule(rule) }));
+  const tableRules = converted.flatMap(({ rule, action }) => {
+    const field = typeof rule.field === "string" ? rule.field.trim() : "";
+    if (action?.type !== "set-parameter" || !field) return [];
     // A blank value falls back to the clicked cell, as in NeoDash.
     const value =
       typeof rule.value === "string" && rule.value.trim() ? rule.value : "";
-    return {
-      type: action.type,
-      rules: [
-        {
-          id: randomId(),
-          triggerColumn: field,
-          ...action,
-          parameterMapping: {
-            ...(action.parameterMapping as Record<string, unknown>),
-            sourceField: field,
-          },
-          ...(value && value !== field ? { valueColumn: value } : {}),
+    return [
+      {
+        id: randomId(),
+        triggerColumn: field,
+        ...action,
+        parameterMapping: {
+          ...(action.parameterMapping as Record<string, unknown>),
+          sourceField: field,
         },
-      ],
-    };
+        ...(value && value !== field ? { valueColumn: value } : {}),
+      },
+    ];
+  });
+
+  // No rule carries a column: the first convertible rule stays the legacy action.
+  const legacy = tableRules.length
+    ? undefined
+    : converted.find((c) => c.action)?.action;
+  const kept = tableRules.length || (legacy ? 1 : 0);
+  if (rules.length > kept) {
+    notes?.push(
+      `"${name}": dropped ${rules.length - kept} click action rule(s) ` +
+        "that could not be converted",
+    );
   }
-  return action;
+  if (tableRules.length) return { type: "set-parameter", rules: tableRules };
+  return legacy;
 }
 
 function convertRule(

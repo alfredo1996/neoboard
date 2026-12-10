@@ -197,19 +197,16 @@ export function resolveClickActions(
     return resolveClickAction(widget, point);
   }
 
-  // For table cell clicks, match by triggerColumn
-  if ("_clickedColumn" in point) {
-    const clickedColumn = point._clickedColumn as string;
-    const rule = rules.find((r) => r.triggerColumn === clickedColumn);
-    if (!rule) return null;
-    return resolveRuleAction(rule, point, widget);
-  }
-
-  // For chart clicks (bar/line/pie/graph/map), execute ALL rules and merge results
+  // A table cell click runs every rule on the clicked column; a chart click
+  // runs every rule. Both merge the same way: later rules win on a page.
+  const applicable =
+    "_clickedColumn" in point
+      ? rules.filter((r) => r.triggerColumn === point._clickedColumn)
+      : rules;
   const merged: ClickActionResult = {};
-  const params: ClickActionResult["setParameters"] = [];
+  const params: NonNullable<ClickActionResult["setParameters"]> = [];
 
-  for (const rule of rules) {
+  for (const rule of applicable) {
     const ruleResult = resolveRuleAction(rule, point, widget);
     if (!ruleResult) continue;
     if (ruleResult.setParameter) params.push(ruleResult.setParameter);
