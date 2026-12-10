@@ -5,6 +5,8 @@ import { requireSession } from "@/lib/auth/session";
 import { notFound, handleRouteError } from "@/lib/api/api-utils";
 import { apiSuccess } from "@/lib/api/api-response";
 import { getConnectionUsage } from "@/lib/db/connection-usage";
+import { toolsOfConnection } from "@/lib/mcp/template-lock";
+import { TOOL_PREFIX } from "@/lib/mcp/tool-params";
 
 /**
  * GET /api/connections/{id}/usage
@@ -50,7 +52,12 @@ export async function GET(
     }
 
     const usage = await getConnectionUsage(id, userId, isAdmin, tenantId);
-    return apiSuccess(usage);
+    // The tools it backs go with it: named, as an assistant sees them (#2419).
+    const tools = await toolsOfConnection(tenantId, id);
+    return apiSuccess({
+      ...usage,
+      tools: tools.map((t) => `${TOOL_PREFIX}${t.slug}`),
+    });
   } catch (error) {
     return handleRouteError(error, "Failed to fetch connection usage");
   }

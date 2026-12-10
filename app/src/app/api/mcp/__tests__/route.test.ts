@@ -52,6 +52,10 @@ vi.mock("@/lib/logger", () => {
   return { logger: stub, queryLogger: stub, authLogger: stub, apiLogger: stub };
 });
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: mockAuditRequest }));
+// The five built-in tools are under test here; saved-tools.test.ts has the rest.
+vi.mock("@/lib/mcp/saved-tools", () => ({
+  registerSavedTools: async () => {},
+}));
 vi.mock("@/lib/query/query-executor", () => ({
   executeQuery: mockExecuteQuery,
   toConnectorAccessMode: (m: string) => (m === "write" ? "WRITE" : "READ"),

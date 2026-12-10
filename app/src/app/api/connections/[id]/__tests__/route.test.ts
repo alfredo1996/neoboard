@@ -72,6 +72,12 @@ vi.mock("@/lib/crypto/crypto", () => ({
 vi.mock("@/lib/connector/schema-prefetch", () => ({
   prefetchSchema: mockPrefetchSchema,
 }));
+const mockToolsOfConnection = vi.fn();
+const mockAuditTools = vi.fn();
+vi.mock("@/lib/mcp/template-lock", () => ({
+  toolsOfConnection: mockToolsOfConnection,
+  auditTools: mockAuditTools,
+}));
 vi.mock("@/lib/db/connection-usage", () => ({
   getConnectionUsage: mockGetConnectionUsage,
 }));
@@ -813,6 +819,7 @@ describe("DELETE /api/connections/[id]", () => {
       widgetCount: 0,
       dashboards: [],
     });
+    mockToolsOfConnection.mockResolvedValue([]);
     // DELETE reads the row before deleting it, to evict the cached driver
     // (route.ts:269-277). Every test here needs that select; they were getting
     // it from whatever an earlier describe had left behind (#1630).
@@ -945,6 +952,51 @@ describe("DELETE /api/connections/[id]", () => {
 
     // Critically: the delete MUST NOT have been called.
     expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when only tools use the connection, naming them, and deletes nothing (F2)", async () => {
+    mockRequireSession.mockResolvedValue(SESSION);
+    mockToolsOfConnection.mockResolvedValue([{ id: "tool1", slug: "actors" }]);
+    const res = await DELETE(req(), makeParams("c1"));
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.message).toBe("Connection is in use by 1 tool");
+    expect(body.error.details.usage.tools).toEqual(["saved_actors"]);
+    expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+
+  it("?force=true audits one tool.delete row per tool the connection takes with it (F2)", async () => {
+    mockRequireSession.mockResolvedValue(SESSION);
+    const tools = [
+      { id: "tool1", slug: "actors" },
+      { id: "tool2", slug: "movies" },
+    ];
+    mockToolsOfConnection.mockResolvedValue(tools);
+    mockDb.delete.mockReturnValue(makeDeleteChain([{ id: "c1" }]));
+    const res = await DELETE(
+      req("http://localhost/api/connections/c1?force=true"),
+      makeParams("c1"),
+    );
+    expect(res.status).toBe(200);
+    expect(mockAuditTools).toHaveBeenCalledWith(
+      expect.anything(),
+      { userId: SESSION.userId, tenantId: SESSION.tenantId },
+      tools,
+      "tool.delete",
+      { cause: "connection deleted", connectionId: "c1" },
+    );
+  });
+
+  it("audits no tool row when the delete finds no connection", async () => {
+    mockRequireSession.mockResolvedValue(SESSION);
+    mockToolsOfConnection.mockResolvedValue([{ id: "tool1", slug: "a" }]);
+    mockDb.delete.mockReturnValue(makeDeleteChain([]));
+    const res = await DELETE(
+      req("http://localhost/api/connections/c1?force=true"),
+      makeParams("c1"),
+    );
+    expect(res.status).toBe(404);
+    expect(mockAuditTools).not.toHaveBeenCalled();
   });
 
   it("pluralizes correctly when exactly 1 widget blocks the delete", async () => {

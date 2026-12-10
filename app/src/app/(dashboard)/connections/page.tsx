@@ -324,11 +324,22 @@ export default function ConnectionsPage() {
       return "Could not verify widget usage. You may proceed, but some widgets may stop working.";
     }
     const usage = deleteUsage.data;
+    const tools = usage?.tools ?? [];
+    const toolLine = tools.length > 0 && (
+      <p>
+        {tools.length === 1 ? "The tool" : "The tools"}{" "}
+        <strong>{tools.join(", ")}</strong>{" "}
+        {tools.length === 1 ? "runs" : "run"} on it and{" "}
+        {tools.length === 1 ? "is" : "are"} deleted with it.
+      </p>
+    );
     if (!usage?.widgetCount) {
+      if (toolLine) return <div className="space-y-3">{toolLine}</div>;
       return "This connection is not used by any widget. It will be permanently deleted.";
     }
     return (
       <div className="space-y-3">
+        {toolLine}
         <p>
           <strong>
             {usage.widgetCount} widget
@@ -435,7 +446,9 @@ export default function ConnectionsPage() {
             // The card leaves once the list refetches: land on the heading.
             setReturnFocusTo(headingRef.current);
             const force =
-              !!deleteUsage.data && deleteUsage.data.widgetCount > 0;
+              !!deleteUsage.data &&
+              (deleteUsage.data.widgetCount > 0 ||
+                deleteUsage.data.tools.length > 0);
             // mutateAsync, not mutate's per-call onSuccess: a second delete
             // started before this one lands would otherwise drop its toast.
             deleteConnection.mutateAsync({ id: deleteTarget, force }).then(

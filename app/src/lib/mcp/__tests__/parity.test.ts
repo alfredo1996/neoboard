@@ -10,6 +10,10 @@ const mockListConnections = vi.fn();
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: mockRequireSession }));
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: vi.fn() }));
+// Saved tools read their own table; this file compares the built-in tools.
+vi.mock("@/lib/mcp/saved-tools", () => ({
+  registerSavedTools: async () => {},
+}));
 vi.mock("@/lib/dashboard/list-dashboards", () => ({
   listDashboards: mockListDashboards,
 }));

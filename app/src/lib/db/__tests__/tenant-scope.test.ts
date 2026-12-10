@@ -1082,6 +1082,7 @@ describe("tenant scoping guard (#1226)", () => {
       apiKeys: "api_key",
       ssoProviders: "sso_provider",
       modelProviders: "model_provider",
+      mcpTools: "mcp_tool",
       auditLogs: "audit_log",
       revokedSessions: "revoked_session",
       ontologyTerms: "ontology_term",

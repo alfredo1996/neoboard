@@ -29,7 +29,29 @@ vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: { user: { role: mockRole } } }),
 }));
 
+let mockCanManageTools = false;
+vi.mock("@/hooks/use-tools", () => ({
+  useCanManageTools: () => mockCanManageTools,
+}));
+
 import { SettingsTabs } from "../settings-tabs";
+
+describe("SettingsTabs — Tools tab (#2419, AC2)", () => {
+  it.each([
+    ["an admin", "admin", false, "/settings/tools"],
+    ["a creator allowed to manage tools", "creator", true, "/settings/tools"],
+    ["a creator who is not", "creator", false, undefined],
+    ["a reader", "reader", false, undefined],
+  ])("%s: the Tools tab links to %s", (_n, role, manages, href) => {
+    mockRole = role;
+    mockCanManageTools = manages;
+    render(<SettingsTabs />);
+    const link = screen.queryByRole("link", { name: "Tools" });
+    expect(link?.getAttribute("href")).toBe(href);
+    mockRole = "creator";
+    mockCanManageTools = false;
+  });
+});
 
 describe("SettingsTabs — System tab (#2416)", () => {
   it("an admin sees it, linked to /settings/system", () => {

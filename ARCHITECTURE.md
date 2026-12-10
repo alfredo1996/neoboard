@@ -178,7 +178,7 @@ app/src/
 ├── app/                    # Next.js App Router
 │   ├── (auth)/             # Public: login, signup, change-password
 │   ├── (dashboard)/        # Protected: dashboard pages
-│   └── api/                # 49 API routes
+│   └── api/                # 51 API routes
 ├── components/             # App-level React components
 ├── hooks/                  # TanStack Query hooks (20+)
 ├── stores/                 # Zustand stores (8)
@@ -232,7 +232,7 @@ Every table, by its SQL name (`app/src/lib/db/schema.ts`; migrations in `app/dri
 | Data sources | `connection`                                                                                                                                                            |
 | Dashboards   | `dashboard`, `dashboard_share`, `widget_template`                                                                                                                       |
 | Ontology     | `ontology_term`, `ontology_concept`, `ontology_concept_side`                                                                                                            |
-| Operations   | `audit_log`, `settings`, `model_provider`                                                                                                                               |
+| Operations   | `audit_log`, `settings`, `model_provider`, `mcp_tool`                                                                                                                   |
 
 ```
 user             connection            dashboard           dashboard_share

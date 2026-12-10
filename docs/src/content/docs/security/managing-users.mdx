@@ -44,6 +44,14 @@ Outside forms, write queries only run against connections the user owns, whateve
 
 The new user can now log in with their email and password.
 
+## Can manage tools
+
+**Can manage tools** lets a Creator publish saved queries as MCP tools in **Settings → Tools**, and change or delete them (see [MCP](/using/mcp/)). It is off for everyone until an admin turns it on: choose **Allow managing tools** or **Remove tool management** in the ⋯ menu on the Creator's row, which then carries a **Manages tools** tag.
+
+- Admins always manage tools. A Reader cannot be given the option, and a user who becomes a Reader loses it.
+- A Creator also needs write permission, and works only on connections they can use.
+- Removing it takes effect on the next request. The change is audited as a `user.update` entry that names the option.
+
 ## Disabling a User
 
 To stop a user's access without deleting them, open the actions menu on their row in **Users**, choose **Disable**, and confirm. A disabled user cannot sign in, their sessions end, and their API keys stop working. Their row shows a **Disabled** badge beside the name.

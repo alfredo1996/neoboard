@@ -36,6 +36,10 @@ class ForbiddenError extends Error {
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: mockRequireSession }));
 vi.mock("@/lib/db", () => ({ db: mockDb }));
+const mockToolsOfConnection = vi.fn();
+vi.mock("@/lib/mcp/template-lock", () => ({
+  toolsOfConnection: mockToolsOfConnection,
+}));
 vi.mock("@/lib/db/connection-usage", () => ({
   getConnectionUsage: mockGetConnectionUsage,
 }));
@@ -69,6 +73,7 @@ describe("GET /api/connections/[id]/usage", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    mockToolsOfConnection.mockResolvedValue([]);
     const mod = await import("../route");
     GET = mod.GET;
   });
@@ -124,6 +129,19 @@ describe("GET /api/connections/[id]/usage", () => {
     expect(sqlValues(expr)).toEqual(
       expect.arrayContaining(["c1", "user-1", "t1"]),
     );
+  });
+
+  it("names the tools the connection backs, as an assistant sees them (F2)", async () => {
+    mockRequireSession.mockResolvedValue(SESSION);
+    mockDb.select.mockReturnValue(makeSelectChain([{ id: "c1" }]));
+    mockGetConnectionUsage.mockResolvedValue({
+      widgetCount: 0,
+      dashboards: [],
+    });
+    mockToolsOfConnection.mockResolvedValue([{ id: "t1", slug: "actors" }]);
+    const res = await GET({} as Request, makeParams("c1"));
+    expect((await res.json()).data.tools).toEqual(["saved_actors"]);
+    expect(mockToolsOfConnection).toHaveBeenCalledWith("t1", "c1");
   });
 
   it("admin can query usage for any connection in the same tenant", async () => {

@@ -10,6 +10,7 @@ import {
   handleRouteError,
   readJsonBody,
 } from "@/lib/api/api-utils";
+import { toolNamesByTemplate } from "@/lib/mcp/template-lock";
 import { previewImageUrlSchema } from "./shared";
 import { connectorTypeSchema } from "@/lib/shared/schemas";
 
@@ -68,7 +69,14 @@ export async function GET(request: Request) {
       .limit(limit)
       .offset(offset);
 
-    return apiList(rows, { total, limit, offset });
+    const toolNames = await toolNamesByTemplate(
+      tenantId,
+      rows.map((r) => r.id),
+    );
+    return apiList(
+      rows.map((r) => ({ ...r, toolNames: toolNames.get(r.id) ?? [] })),
+      { total, limit, offset },
+    );
   } catch (err) {
     return handleRouteError(err);
   }

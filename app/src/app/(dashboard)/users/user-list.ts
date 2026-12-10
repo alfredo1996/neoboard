@@ -11,6 +11,8 @@ export interface UserSort {
   direction: "ascending" | "descending";
 }
 export type UserStatusFilter = "all" | "active" | "disabled";
+/** What a row's menu offers for one permission; null offers nothing. */
+export type PermissionAction = "grant" | "revoke" | null;
 
 /** "N people · M disabled" (the mock's page meta). */
 export function userListMeta(users: readonly UserListItem[]): string {
@@ -73,14 +75,25 @@ export function writeLabel(u: UserListItem): string {
 export function userMenuActions(
   u: UserListItem,
   isSelf: boolean,
-): { roles: UserRole[]; write: "grant" | "revoke" | null } {
-  if (isSelf) return { roles: [], write: null };
+): {
+  roles: UserRole[];
+  write: PermissionAction;
+  tools: PermissionAction;
+} {
+  if (isSelf) return { roles: [], write: null, tools: null };
   const roles = (Object.keys(ROLE_LABELS) as UserRole[]).filter(
     (r) => r !== u.role,
   );
-  let write: "grant" | "revoke" | null = null;
-  if (u.role === "creator") write = u.canWrite ? "revoke" : "grant";
-  return { roles, write };
+  let write: PermissionAction = null;
+  let tools: PermissionAction = null;
+  if (u.role === "creator") {
+    write = u.canWrite ? "revoke" : "grant";
+    // Admins always manage tools and a reader cannot; a creator needs write
+    // too (#2419), so there is nothing to grant without it, only to clear.
+    if (u.canManageTools) tools = "revoke";
+    else if (effectiveCanWrite(u.role, u.canWrite)) tools = "grant";
+  }
+  return { roles, write, tools };
 }
 
 /** "Oct 2", with the year when it is not this one; "—" for none. */

@@ -42,6 +42,10 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("next/server", () => nextResponseMockFactory());
+// The list's tool badge has its own test (tool-badge.test.ts).
+vi.mock("@/lib/mcp/template-lock", () => ({
+  toolNamesByTemplate: async () => new Map(),
+}));
 vi.mock("@/lib/auth/errors", () => ({ UnauthorizedError, ForbiddenError }));
 // #1900: the route validates against the REGISTRY, not a hardcoded union, so
 // the stub decides what is installed — including a connector nothing in app/

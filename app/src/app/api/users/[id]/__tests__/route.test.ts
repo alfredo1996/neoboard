@@ -17,6 +17,8 @@ const mockRequireAdmin =
   vi.fn<() => Promise<{ userId: string; tenantId: string }>>();
 
 const mockAuditRequest = vi.fn();
+const mockToolsOfCreator = vi.fn();
+const mockAuditTools = vi.fn();
 
 const mockDb = {
   select: vi.fn(),
@@ -44,6 +46,10 @@ vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/audit/audit", () => ({
   auditRequest: mockAuditRequest,
   auditLog: vi.fn(),
+}));
+vi.mock("@/lib/mcp/template-lock", () => ({
+  toolsOfCreator: mockToolsOfCreator,
+  auditTools: mockAuditTools,
 }));
 vi.mock("next/server", () => nextResponseMockFactory());
 
@@ -198,6 +204,88 @@ describe("PATCH /api/users/[id]", () => {
     expectScopedToTenant(roleRead.calls.where[0][0], "u2");
     expect(update.calls.where).toHaveLength(1);
     expectScopedToTenant(update.calls.where[0][0], "u2");
+  });
+
+  describe("Can manage tools (#2419, AC1)", () => {
+    const row = (over: object) => ({
+      id: "u2",
+      name: "Bob",
+      email: "bob@example.com",
+      role: "creator",
+      canWrite: true,
+      canManageTools: true,
+      createdAt: new Date(),
+      ...over,
+    });
+
+    it("turns the option on for a creator and audits it as a change of that option", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      const update = makeUpdateChain([row({})]);
+      mockDb.update.mockReturnValue(update);
+
+      const res = await PATCH(
+        makeRequest({ canManageTools: true }),
+        makeParams("u2"),
+      );
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.canManageTools).toBe(true);
+      expectScopedToTenant(update.calls.where[0][0], "u2");
+      const [, entry] = mockAuditRequest.mock.calls[0];
+      expect(entry).toMatchObject({
+        action: "user.update",
+        resourceId: "u2",
+        details: { canManageTools: true },
+      });
+    });
+
+    it("refuses the option for a reader, and writes nothing", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "reader" }]));
+      const update = makeUpdateChain([row({ role: "reader" })]);
+      mockDb.update.mockReturnValue(update);
+
+      const res = await PATCH(
+        makeRequest({ canManageTools: true }),
+        makeParams("u2"),
+      );
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe(
+        "A reader cannot manage tools",
+      );
+      expect(mockDb.update).not.toHaveBeenCalled();
+    });
+
+    it("names the option a reader demotion took away in the audit row (C3)", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      mockDb.update.mockReturnValue(
+        makeUpdateChain([row({ role: "reader", canManageTools: false })]),
+      );
+      await PATCH(makeRequest({ role: "reader" }), makeParams("u2"));
+      expect(mockAuditRequest.mock.calls[0][1]).toMatchObject({
+        action: "user.update",
+        details: { canManageTools: false },
+      });
+    });
+
+    it("takes the option away when a user becomes a reader", async () => {
+      mockRequireAdmin.mockResolvedValue(ADMIN);
+      mockDb.select.mockReturnValue(makeSelectChain([{ role: "creator" }]));
+      const update = makeUpdateChain([
+        row({ role: "reader", canManageTools: false }),
+      ]);
+      mockDb.update.mockReturnValue(update);
+
+      await PATCH(makeRequest({ role: "reader" }), makeParams("u2"));
+
+      expect(update.calls.set[0][0]).toMatchObject({
+        role: "reader",
+        canManageTools: false,
+      });
+    });
   });
 
   it("emits both user.update and user.role.change on a privilege change (#1234)", async () => {
@@ -455,6 +543,7 @@ describe("DELETE /api/users/[id]", () => {
     vi.doMock("@/lib/db", () => ({ db: mockDb }));
     vi.doMock("next/server", () => nextResponseMockFactory());
     vi.mock("@/lib/auth/errors", () => ({ UnauthorizedError, ForbiddenError }));
+    mockToolsOfCreator.mockResolvedValue([]);
     const mod = await import("../route");
     DELETE = mod.DELETE;
   });
@@ -498,6 +587,32 @@ describe("DELETE /api/users/[id]", () => {
     expect(body.error).toBeNull();
     expect(chain.calls.where).toHaveLength(1);
     expectScopedToTenant(chain.calls.where[0][0], "u1");
+  });
+
+  it("audits one tool.delete row per tool that goes with the user's templates (F2)", async () => {
+    mockRequireAdmin.mockResolvedValue(ADMIN);
+    const tools = [{ id: "tool1", slug: "actors" }];
+    mockToolsOfCreator.mockResolvedValue(tools);
+    mockDb.delete.mockReturnValue(makeDeleteChain([{ id: "u1" }]));
+
+    await DELETE(makeRequest({}), makeParams("u1"));
+
+    expect(mockToolsOfCreator).toHaveBeenCalledWith("tenant-x", "u1");
+    expect(mockAuditTools).toHaveBeenCalledWith(
+      expect.anything(),
+      ADMIN,
+      tools,
+      "tool.delete",
+      { cause: "user deleted", userId: "u1" },
+    );
+  });
+
+  it("audits no tool row when no user was deleted", async () => {
+    mockRequireAdmin.mockResolvedValue(ADMIN);
+    mockToolsOfCreator.mockResolvedValue([{ id: "tool1", slug: "a" }]);
+    mockDb.delete.mockReturnValue(makeDeleteChain([]));
+    await DELETE(makeRequest({}), makeParams("u1"));
+    expect(mockAuditTools).not.toHaveBeenCalled();
   });
 
   it("logs a hard delete as user.delete, not user.disable (#2006)", async () => {

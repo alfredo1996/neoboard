@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { requireSession } from "@/lib/auth/session";
 import { handleRouteError, unauthorized } from "@/lib/api/api-utils";
 import { createMcpServer } from "@/lib/mcp/tools";
+import { registerSavedTools } from "@/lib/mcp/saved-tools";
 import { logRoute } from "@/lib/api/log-route";
 
 /**
@@ -27,6 +28,7 @@ async function handle(request: Request): Promise<Response> {
     // the per-user caps bound it. Upgrade: a request-id registry shared across
     // requests, if that ever matters.
     const server = createMcpServer(session, request);
+    await registerSavedTools(server, session, request);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

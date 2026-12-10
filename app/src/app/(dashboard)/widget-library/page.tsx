@@ -55,12 +55,22 @@ import type { WidgetTemplate } from "@/lib/db/schema";
 import { useConnectors } from "@/hooks/use-connectors";
 import { connectorLabel } from "@/lib/connector/connector-label";
 import { WidgetEditorModal } from "@/components/widget-editor-modal";
+import { useCanManageTools } from "@/hooks/use-tools";
 import {
+  canChangeTemplate,
   templateConnectionLabel,
   templateFilters,
   matchesTemplateSearch,
   templateListMeta,
 } from "./template-list";
+
+/** What Delete says: widgets keep working; a tool built on it goes (#2419). */
+function deleteConsequences(toolNames: readonly string[] | undefined) {
+  const base = "Widgets already made from it keep working.";
+  if (!toolNames?.length) return base;
+  const names = toolNames.join(", ");
+  return `${base} The ${toolNames.length === 1 ? "tool" : "tools"} ${names} ${toolNames.length === 1 ? "is" : "are"} deleted with it.`;
+}
 
 export default function WidgetLibraryPage() {
   const router = useRouter();
@@ -70,6 +80,7 @@ export default function WidgetLibraryPage() {
   // The server refuses template create, edit and delete without write (#2313).
   const canWrite = effectiveCanWrite(role, session?.user?.canWrite);
 
+  const canManageTools = useCanManageTools();
   const { toast } = useToast();
   const { data: templates, isLoading } = useWidgetTemplates();
   const deleteTemplate = useDeleteWidgetTemplate();
@@ -145,8 +156,16 @@ export default function WidgetLibraryPage() {
     },
   );
 
-  function canEditOrDelete(template: WidgetTemplate) {
-    return canWrite && (role === "admin" || template.createdBy === userId);
+  const managesTools = role === "admin" || canManageTools;
+  function canEditOrDelete(
+    template: WidgetTemplate & { toolNames?: string[] },
+  ) {
+    return canChangeTemplate(template, {
+      canWrite,
+      role,
+      userId,
+      manager: managesTools,
+    });
   }
 
   const handleCreate: MouseEventHandler<HTMLButtonElement> = (e) => {
@@ -360,7 +379,18 @@ export default function WidgetLibraryPage() {
                   <ListRow
                     key={template.id}
                     title={template.name}
-                    description={template.description ?? undefined}
+                    description={
+                      template.toolNames?.length ? (
+                        <>
+                          {template.description}
+                          <span className="mt-1 block">
+                            <Tag>Tool {template.toolNames.join(", ")}</Tag>
+                          </span>
+                        </>
+                      ) : (
+                        (template.description ?? undefined)
+                      )
+                    }
                     meta={[
                       getChartConfig(template.chartType)?.label ??
                         template.chartType,
@@ -423,6 +453,13 @@ export default function WidgetLibraryPage() {
                                 Test query
                               </DropdownMenuItem>
                             )}
+                            {!canChange && template.toolNames?.length ? (
+                              <p className="max-w-[16rem] px-2 py-1.5 text-xs text-muted-foreground">
+                                Used by the tool {template.toolNames.join(", ")}
+                                . Someone who manages tools can change or delete
+                                it.
+                              </p>
+                            ) : null}
                             {canChange && (
                               <DropdownMenuItem
                                 onClick={() =>
@@ -468,7 +505,9 @@ export default function WidgetLibraryPage() {
         action="Delete"
         object="template"
         name={templates?.find((t) => t.id === deleteTarget)?.name}
-        consequences="Widgets already made from it keep working."
+        consequences={deleteConsequences(
+          templates?.find((t) => t.id === deleteTarget)?.toolNames,
+        )}
         returnFocusTo={returnFocusTo}
         onConfirm={() => {
           if (deleteTarget) {

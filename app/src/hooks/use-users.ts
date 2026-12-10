@@ -10,6 +10,8 @@ export interface UserListItem {
   email: string | null;
   role: UserRole;
   canWrite: boolean;
+  /** An admin allowed this user to manage MCP tools (#2419). */
+  canManageTools: boolean;
   /** Set while the account is disabled: no sign-in, no API keys (#2006). */
   disabledAt: string | null;
   createdAt: string;
@@ -61,7 +63,12 @@ export function useCreateUser() {
 /** PATCH /api/users/:id with the fields to change. */
 async function patchUser(
   id: string,
-  fields: { role?: UserRole; canWrite?: boolean; disabled?: boolean },
+  fields: {
+    role?: UserRole;
+    canWrite?: boolean;
+    canManageTools?: boolean;
+    disabled?: boolean;
+  },
 ) {
   const res = await fetch(`/api/users/${id}`, {
     method: "PATCH",
@@ -89,6 +96,24 @@ export function useUpdateUserCanWrite() {
   return useMutation({
     mutationFn: ({ id, canWrite }: { id: string; canWrite: boolean }) =>
       patchUser(id, { canWrite }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+}
+
+/** Allow a creator to manage MCP tools, or take it away (#2419). */
+export function useUpdateUserCanManageTools() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      canManageTools,
+    }: {
+      id: string;
+      canManageTools: boolean;
+    }) => patchUser(id, { canManageTools }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },

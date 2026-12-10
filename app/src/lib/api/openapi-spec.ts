@@ -161,6 +161,10 @@ const SPEC = {
     },
     { name: "API Keys", description: "Programmatic API key management" },
     { name: "MCP", description: "Model Context Protocol server for agents" },
+    {
+      name: "Tools",
+      description: "Saved queries published as read-only MCP tools",
+    },
   ],
   paths: {
     // ── Connections ────────────────────────────────────────────────────
@@ -1435,6 +1439,98 @@ const SPEC = {
         responses: {
           200: jsonResponse(
             "Key revoked",
+            "#/components/schemas/SuccessResult",
+          ),
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          500: R.serverError,
+        },
+      },
+    },
+
+    // ── MCP tools ─────────────────────────────────────────────────────
+    "/api/tools": {
+      get: {
+        tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
+        summary: "List MCP tools",
+        description:
+          "Every tool of the workspace, on or off, by name. Never the query text. " +
+          "Admins and users with `canManageTools` only, and only in a signed-in browser session: " +
+          "a request with an API key answers 403, a tool manager's too.",
+        responses: {
+          200: jsonResponse("Tools", {
+            type: "array",
+            items: { $ref: "#/components/schemas/McpTool" },
+          }),
+          401: R.unauthorized,
+          403: R.forbidden,
+          500: R.serverError,
+        },
+      },
+      post: {
+        tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
+        summary: "Publish a saved query as an MCP tool",
+        description:
+          "Makes a Widget Library template that has a query (not a form) callable as `saved_<slug>` at /api/mcp. " +
+          "The tool is read-only: the query runs with read access, unchanged. " +
+          "The connection must be one the caller can use, of the kind the query is written for. " +
+          "A refusal pinned to one field answers 400 with `error.details.field` (`slug`, `templateId`, `connectionId`). " +
+          "Admins and users with `canManageTools` only, in a browser session; an API key answers 403.",
+        requestBody: jsonBody("#/components/schemas/CreateMcpToolRequest"),
+        responses: {
+          201: jsonResponse(
+            "The created tool",
+            "#/components/schemas/McpToolRecord",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          413: R.tooLarge,
+          500: R.serverError,
+        },
+      },
+    },
+    "/api/tools/{id}": {
+      parameters: [{ $ref: "#/components/parameters/IdPath" }],
+      patch: {
+        tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
+        summary: "Change an MCP tool",
+        description:
+          "Changes the description, connection, database, parameter types or whether the tool is on. " +
+          "The name is not editable. A tool on a connection the caller cannot use answers 403. " +
+          "Admins and users with `canManageTools` only, in a browser session; an API key answers 403.",
+        requestBody: jsonBody("#/components/schemas/UpdateMcpToolRequest"),
+        responses: {
+          200: jsonResponse(
+            "The changed tool",
+            "#/components/schemas/McpToolRecord",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          413: R.tooLarge,
+          500: R.serverError,
+        },
+      },
+      delete: {
+        tags: ["Tools"],
+        // Browser only: the global default also offers a key, which these refuse.
+        security: [{ CookieAuth: [] }],
+        summary: "Delete an MCP tool",
+        description:
+          "Removes the tool from the next `tools/list`. The saved query stays in the library. " +
+          "Admins and users with `canManageTools` only, in a browser session; an API key answers 403.",
+        responses: {
+          200: jsonResponse(
+            "Tool deleted",
             "#/components/schemas/SuccessResult",
           ),
           401: R.unauthorized,
@@ -3087,11 +3183,17 @@ const SPEC = {
           "email",
           "role",
           "canWrite",
+          "canManageTools",
           "disabledAt",
           "lastLoginAt",
           "createdAt",
         ],
         properties: {
+          canManageTools: {
+            type: "boolean",
+            description:
+              "The stored option: an admin allowed this user to manage MCP tools. Admins always do and readers never, whatever it holds.",
+          },
           id: { type: "string" },
           name: {
             type: "string",
@@ -3164,10 +3266,15 @@ const SPEC = {
       UpdateUserRequest: {
         type: "object",
         description:
-          "At least one of `role`, `canWrite` and `disabled` is required (400 otherwise); other keys, `name` included, are ignored.",
+          "At least one of `role`, `canWrite`, `canManageTools` and `disabled` is required (400 otherwise); other keys, `name` included, are ignored.",
         properties: {
           role: { type: "string", enum: ["admin", "creator", "reader"] },
           canWrite: { type: "boolean" },
+          canManageTools: {
+            type: "boolean",
+            description:
+              "Allow a creator to publish saved queries as MCP tools. Refused (400) for a reader; set to false when a user becomes one.",
+          },
           disabled: {
             type: "boolean",
             description:
@@ -3178,8 +3285,21 @@ const SPEC = {
       UserProfile: {
         type: "object",
         description: "The caller's own user, as GET /api/users/me answers it.",
-        required: ["id", "name", "email", "role", "canWrite", "createdAt"],
+        required: [
+          "id",
+          "name",
+          "email",
+          "role",
+          "canWrite",
+          "canManageTools",
+          "createdAt",
+        ],
         properties: {
+          canManageTools: {
+            type: "boolean",
+            description:
+              "Whether the caller manages MCP tools, as the tool routes decide it: admins always, readers never, a creator when an admin allowed it and they can write.",
+          },
           id: { type: "string" },
           name: {
             type: "string",
@@ -3195,6 +3315,107 @@ const SPEC = {
               "The stored write flag. It only matters for creators: admins always write and readers never do, whatever it holds.",
           },
           createdAt: { type: "string", format: "date-time" },
+        },
+      },
+      McpToolParam: {
+        type: "object",
+        required: ["type"],
+        properties: {
+          type: { type: "string", enum: ["text", "number", "boolean"] },
+          description: { type: "string", maxLength: 200 },
+        },
+      },
+      McpTool: {
+        type: "object",
+        description: "A tool as the Tools tab lists it. Never the query text.",
+        required: ["id", "slug", "name", "description", "enabled", "params"],
+        properties: {
+          id: { type: "string" },
+          slug: { type: "string", pattern: "^[a-z][a-z0-9_]{0,47}$" },
+          name: { type: "string", description: "`saved_<slug>`." },
+          description: { type: "string", maxLength: 300 },
+          enabled: { type: "boolean" },
+          templateId: { type: "string" },
+          templateName: { type: "string" },
+          connectionId: { type: "string" },
+          connectionName: { type: "string" },
+          connectionType: { type: "string" },
+          database: { type: "string", nullable: true },
+          params: {
+            type: "object",
+            additionalProperties: {
+              $ref: "#/components/schemas/McpToolParam",
+            },
+          },
+          paramNames: {
+            type: "array",
+            items: { type: "string" },
+            description: "The query's `$param_` names, in order.",
+          },
+          createdByName: { type: "string", nullable: true },
+          createdAt: {
+            type: "string",
+            format: "date-time",
+            nullable: true,
+          },
+        },
+      },
+      McpToolRecord: {
+        type: "object",
+        description: "The stored tool, as POST and PATCH answer it.",
+        required: ["id", "slug", "description", "enabled"],
+        properties: {
+          id: { type: "string" },
+          slug: { type: "string" },
+          description: { type: "string" },
+          enabled: { type: "boolean" },
+          templateId: { type: "string" },
+          connectionId: { type: "string" },
+          database: { type: "string", nullable: true },
+          params: {
+            type: "object",
+            additionalProperties: {
+              $ref: "#/components/schemas/McpToolParam",
+            },
+          },
+        },
+      },
+      CreateMcpToolRequest: {
+        type: "object",
+        required: ["templateId", "connectionId", "slug", "description"],
+        properties: {
+          templateId: { type: "string" },
+          connectionId: { type: "string" },
+          database: { type: "string", nullable: true },
+          slug: {
+            type: "string",
+            description:
+              "Lower-case letters, digits and underscores, starting with a letter, up to 48; unique in the workspace.",
+          },
+          description: { type: "string", minLength: 1, maxLength: 300 },
+          params: {
+            type: "object",
+            description:
+              "Type and description for each `$param_` name of the query; a name left out is a text parameter. `limit` cannot be a parameter name.",
+            additionalProperties: {
+              $ref: "#/components/schemas/McpToolParam",
+            },
+          },
+        },
+      },
+      UpdateMcpToolRequest: {
+        type: "object",
+        properties: {
+          description: { type: "string", minLength: 1, maxLength: 300 },
+          connectionId: { type: "string" },
+          database: { type: "string", nullable: true },
+          enabled: { type: "boolean" },
+          params: {
+            type: "object",
+            additionalProperties: {
+              $ref: "#/components/schemas/McpToolParam",
+            },
+          },
         },
       },
       UpdateProfileRequest: {

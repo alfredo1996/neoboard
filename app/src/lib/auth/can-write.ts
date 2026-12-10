@@ -14,6 +14,22 @@ export function effectiveCanWrite(
 }
 
 /**
+ * Who may manage MCP tools (#2419): admins always; a reader never; a creator
+ * only when an admin allowed it and they can still write. The server's
+ * `isToolManager` and the Settings tab call this, so the tab cannot offer what
+ * the routes refuse.
+ */
+export function effectiveCanManageTools(
+  role: string | undefined,
+  canManageTools: boolean | null | undefined,
+  canWrite: boolean | null | undefined,
+): boolean {
+  if (role === "admin") return true;
+  if (role === "reader") return false;
+  return canManageTools === true && effectiveCanWrite(role, canWrite);
+}
+
+/**
  * Who may manage connections (create, edit, share, delete): creators and
  * admins, never readers (#971, #1995). The server's
  * `assertCanManageConnections` and the Connections page both call this so the

@@ -60,6 +60,26 @@ Write the query in the connection's own language, the one `list_connections` rep
 
 There is no tool that creates or changes dashboards or data.
 
+## Saved queries as tools
+
+A saved query from the Widget Library can be published as a tool of its own, named `saved_<name>`, with a description and typed arguments. The assistant then calls `saved_actors_per_movie` with `{"year": 1999}` instead of writing the query itself. The tools you publish appear beside the five above in the list your assistant sees.
+
+**Publish one.** Open **Settings → Tools** and choose **New tool**. You need to be an admin, or a Creator an admin has allowed to manage tools (see [Managing users](/security/managing-users/)). The tab does not show for anyone else.
+
+1. Pick a saved query that has a query. Forms are not offered: a tool only reads.
+2. Pick a connection you can use, of the kind the query is written for, and optionally a database.
+3. Name it. The tool is called `saved_` followed by lower-case letters, digits and underscores (up to 48 characters), unique in your workspace.
+4. Describe it in one sentence. The assistant reads it to decide when to call the tool.
+5. Give each `$param_<name>` of the query a type, **Text**, **Number** or **Yes / no**, and an optional description. The type matters: Neo4j-style comparisons never treat the text `"1999"` as the number 1999, so a number parameter must be a number.
+
+Every parameter is required, and a tool takes no argument it does not declare. It also takes `limit`, as `run_query` does (100 by default, up to the connection's own cap). A parameter of the query cannot be called `limit`.
+
+**What a call does.** The saved query runs exactly as saved, in a read-only transaction or session, with each argument bound to its `$param_` name. The assistant never supplies query text, and nothing about a tool can make it write: a saved query that writes is refused by the database, as for `run_query`. The answer has the same shape as `run_query`'s.
+
+**Who can call it.** A key whose user can use the tool's connection: its owner, anyone in the workspace once it is shared, or an admin. A tool on a connection the key's user cannot use is not listed, and calling it by name answers "unknown tool". Creating, changing and deleting tools needs a signed-in browser: a request with an API key, a tool manager's too, is refused. Limiting a key to saved tools needs key scopes, which are not part of this release.
+
+**Change or remove one.** Switch a tool off, edit it or delete it from the ⋯ menu in **Settings → Tools**; it leaves the assistant's list on its next request. A library template a tool uses shows a **Tool** badge, and only someone who manages tools, and can use the connection of every tool on it, can edit or delete it, in a signed-in browser (an API key cannot). An edit that would stop the template working as a tool (a form, an empty query, the name `$param_limit`, another kind of connection) is refused. Deleting the template, its connection or the user who made it deletes the tool; the confirmation names it. A tool on a connection you cannot use is listed with its switch disabled. An assistant sees at most 200 tools, by name.
+
 ## What it cannot do
 
 - **Write.** `run_query` runs in a read-only transaction or session, enforced by the database driver. A `CREATE`, `INSERT` or similar statement comes back as the database's own error and changes nothing. NeoBoard never rewrites or wraps your query.
@@ -68,4 +88,4 @@ There is no tool that creates or changes dashboards or data.
 
 ## Audit
 
-Every tool call that reaches a tool writes one audit entry, `mcp.tool.call`: the tool, the connection, the number of rows and whether it worked. The query text and its parameters are never recorded. A call the protocol layer refuses before any tool runs (an unknown tool name, arguments that do not match the tool's schema) writes no entry.
+Every tool call that reaches a tool writes one audit entry, `mcp.tool.call`: the tool (a saved tool by its `saved_` name), the connection, the number of rows and whether it worked. The query text and its parameters are never recorded. Creating, changing (switching on or off included) and deleting a tool each write one entry, `tool.create`, `tool.update` and `tool.delete`, naming the tool, its template and its connection and never the query; a tool that goes with its template, connection or user gets its own `tool.delete` entry. A call the protocol layer refuses before any tool runs (an unknown tool name, arguments that do not match the tool's schema) writes no entry.

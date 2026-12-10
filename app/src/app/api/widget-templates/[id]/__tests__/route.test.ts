@@ -25,6 +25,7 @@ const mockDb = {
   select: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
+  transaction: (cb: (tx: unknown) => unknown) => cb(mockDb),
 };
 
 class UnauthorizedError extends Error {
@@ -44,6 +45,16 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("next/server", () => nextResponseMockFactory());
+// The owner rule is under test here; tool-lock.test.ts has the tool lock.
+vi.mock("@/lib/mcp/template-lock", () => ({
+  auditTools: vi.fn(),
+  templateTools: async () => ({
+    tools: [],
+    mayChange: false,
+    connectionTypes: [],
+  }),
+}));
+vi.mock("@/lib/audit/audit", () => ({ auditRequest: vi.fn() }));
 vi.mock("@/lib/auth/errors", () => ({ UnauthorizedError, ForbiddenError }));
 
 /**

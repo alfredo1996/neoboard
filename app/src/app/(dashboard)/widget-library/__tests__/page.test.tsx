@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   fireEvent,
   render,
@@ -50,6 +50,7 @@ type Template = Omit<(typeof BASE_TEMPLATES)[number], "tags"> & {
   tags: string[];
   description?: string;
   connectionId?: string;
+  toolNames?: string[];
 };
 let templates: Template[] = BASE_TEMPLATES;
 let connections: { id: string; name: string }[] = [];
@@ -63,6 +64,10 @@ vi.mock("@/hooks/use-connections", () => ({
     connectionsFailed
       ? { data: undefined, isError: true }
       : { data: connections, isError: false },
+}));
+let managesTools = false;
+vi.mock("@/hooks/use-tools", () => ({
+  useCanManageTools: () => managesTools,
 }));
 let latestCreate = 0;
 vi.mock("@/hooks/use-widget-templates", () => {
@@ -171,16 +176,18 @@ vi.mock("@neoboard/components", () => {
       open,
       onOpenChange,
       onConfirm,
+      consequences,
       returnFocusTo,
     }: ConfirmDialogProps) {
       React.useEffect(() => {
         if (!open) returnFocusTo?.focus();
       }, [open, returnFocusTo]);
       return open ? (
-        <>
+        <div role="dialog">
+          <p>{consequences}</p>
           <button onClick={() => onOpenChange(false)}>Cancel</button>
           <button onClick={onConfirm}>Delete</button>
-        </>
+        </div>
       ) : null;
     },
     // The menu's items render in place: jsdom cannot open a Radix menu.
@@ -408,6 +415,56 @@ describe("WidgetLibraryPage — kit rows (#2254)", () => {
       "Delete…",
     ]);
     expect(items("Orphaned")).toEqual(["Use in Dashboard", "Duplicate"]);
+  });
+
+  describe("a template a tool uses (#2419, AC12)", () => {
+    const items = (name: string) =>
+      within(rowOf(name))
+        .queryAllByRole("menuitem")
+        .map((i) => i.textContent);
+
+    beforeEach(() => {
+      templates = [
+        { ...BASE_TEMPLATES[0], toolNames: ["saved_budget"] } as Template,
+      ];
+    });
+    afterEach(() => {
+      templates = BASE_TEMPLATES;
+      managesTools = false;
+    });
+
+    it("shows the badge, and locks its owner out of Edit and Delete with a line saying why", () => {
+      render(<WidgetLibraryPage />);
+      const row = within(rowOf("Budget rows"));
+      expect(row.getByText("Tool saved_budget")).toBeInTheDocument();
+      expect(items("Budget rows")).toEqual(["Use in Dashboard", "Duplicate"]);
+      expect(
+        row.getByText(/Used by the tool saved_budget\./),
+      ).toHaveTextContent("Someone who manages tools can change or delete it.");
+    });
+
+    it("names the tool in the Delete confirmation: it goes with the template (F2)", () => {
+      managesTools = true;
+      render(<WidgetLibraryPage />);
+      const row = within(rowOf("Budget rows"));
+      fireEvent.click(row.getByRole("menuitem", { name: "Delete…" }));
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "The tool saved_budget is deleted with it.",
+      );
+    });
+
+    it("gives Edit and Delete to a tool manager, whoever made the template", () => {
+      managesTools = true;
+      sessionUser = { id: "someone-else", role: "creator" };
+      render(<WidgetLibraryPage />);
+      expect(items("Budget rows")).toEqual([
+        "Use in Dashboard",
+        "Duplicate",
+        "Edit",
+        "Delete…",
+      ]);
+      sessionUser = { id: "u1", role: "creator" };
+    });
   });
 });
 
