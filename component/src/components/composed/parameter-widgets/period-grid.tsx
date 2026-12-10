@@ -60,7 +60,7 @@ type CellState = "selected" | "between" | "idle";
 function cellState(selected: readonly string[], v: string): CellState {
   if (selected.includes(v)) return "selected";
   const lo = ordinal(selected[0] ?? "", false);
-  const hi = ordinal(selected[selected.length - 1] ?? "", true);
+  const hi = ordinal(selected.at(-1) ?? "", true);
   const o = ordinal(v, false);
   const between =
     lo !== undefined &&
