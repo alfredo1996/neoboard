@@ -148,6 +148,8 @@ On a chart, both convert to the same NeoBoard structure:
 
 `navigate`-type actions also convert to NeoBoard's `navigate-to-page` action.
 
+On a table, a `navigate` action that names a `field` becomes a `navigate-to-page` rule on that column, beside the parameter rules. Its page id is carried over as it is, so check that it matches a page of the imported dashboard.
+
 ### Table actions
 
 On a table, the action becomes a rule: `field` is the column that is a link (only its cells are clickable), and `value` is the column of that row the parameter is set to. When `value` is empty or the same as `field`, the parameter is set to the clicked cell. If `value` names a column the query does not return, the click does nothing, where NeoDash set the clicked cell.
@@ -200,11 +202,15 @@ You can override this from the **Auto-refresh** dropdown on the dashboard toolba
 
 ## Known limitations
 
-### Only the first action rule of a report is imported
+### Some click action rules are not imported
 
-A NeoDash report can carry several action rules. A table can have two on the same column, for example, so that one click sets two parameters, each from its own column of the row. NeoBoard imports the first rule and drops the others. The **Import notes** shown when the import finishes name each widget that lost rules, and how many. In the source JSON, such a report has an `actionsRules` array with more than one entry.
+Everything the importer sets aside is listed in the **Import notes** after the import. What is still true:
 
-Add what is missing by hand after the import: open the widget and, in Behavior, under Interaction, add a rule to its Click action. On a table each cell runs the first rule on its column, so one click still sets one parameter. To carry several columns in one click, build one value from them in the query, as the table's [click actions](/charts/table#click-actions) describe.
+- On a table, every rule that sets a parameter on a column is imported, and a click on that column runs all of them.
+- A row-checkbox rule (NeoDash condition `rowCheck`) is dropped and named in the Import notes: a NeoBoard table has no row checkboxes.
+- On a table, a rule with no `field` (NeoDash: every column) is imported only when no other rule names a column, and then only the first; the rest are dropped and named in the Import notes, because a NeoBoard table rule needs a column.
+- A chart imports only its first rule; the others are named in the Import notes.
+- A rule NeoBoard cannot convert, such as one that sets the page, is named in the Import notes.
 
 ### Queries that referenced NeoDash-only built-ins
 
@@ -278,7 +284,7 @@ done
 
 **Click actions on tables don't update parameters**
 - Confirm the imported widget has a click action: open it and look in Behavior, under Interaction
-- If the source report had more than one entry in `actionsRules`, only the first one is imported, and the **Import notes** said so — see [Known limitations](#known-limitations)
+- Check the **Import notes**: a row-checkbox rule, a rule that cannot be converted, and every rule after the first on a chart are named there — see [Known limitations](#known-limitations)
 
 **Layout looks wrong**
 - Grid positions are preserved from NeoDash, but NeoBoard uses a 12-column grid

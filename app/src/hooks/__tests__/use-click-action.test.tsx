@@ -217,6 +217,41 @@ describe("useClickAction — renderHook", () => {
     expect(entry.sourceWidgetId).toBe("w4");
   });
 
+  it("one click on a table column with two rules puts both parameters in the store (#2649)", () => {
+    const rule = (id: string, name: string, valueColumn: string) => ({
+      id,
+      triggerColumn: "Select",
+      type: "set-parameter",
+      parameterMapping: { parameterName: name, sourceField: "Select" },
+      valueColumn,
+    });
+    const widget = {
+      id: "w6",
+      chartType: "table",
+      settings: {
+        clickAction: {
+          type: "set-parameter",
+          rules: [rule("a", "model", "m"), rule("b", "version", "v")],
+        },
+      },
+    } as unknown as DashboardWidget;
+
+    const { result } = renderHook(() => useClickAction(widget));
+    act(() => {
+      result.current.handleChartClick({
+        _clickedColumn: "Select",
+        _clickedValue: "x",
+        _clickedRow: { m: "M1", v: 15 },
+      });
+    });
+
+    const params = useParameterStore.getState().parameters;
+    expect([params["model"]?.value, params["version"]?.value]).toEqual([
+      "M1",
+      15,
+    ]);
+  });
+
   it("handleChartClick does nothing when no click action configured", () => {
     const widget = {
       id: "w5",

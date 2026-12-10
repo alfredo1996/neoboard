@@ -851,19 +851,57 @@ describe("resolveClickActions: table valueColumn (#2624)", () => {
     expect(result?.setParameter?.value).toBeNull();
   });
 
-  it("only the first rule on the clicked column runs", () => {
+  const second = (over = {}) =>
+    rule({
+      id: "r2",
+      parameterMapping: { parameterName: "other", sourceField: "x" },
+      ...over,
+    });
+
+  it("every rule on the clicked column runs, each from its own valueColumn (#2649)", () => {
     const result = resolveClickActions(
       tableWidget([
         rule({ valueColumn: "id" }),
-        rule({
-          id: "r2",
-          parameterMapping: { parameterName: "other", sourceField: "x" },
-        }),
+        second({ valueColumn: "email" }),
       ]),
+      click(),
+    );
+    expect(result?.setParameter).toBeUndefined();
+    expect(
+      result?.setParameters?.map((p) => [p.parameterName, p.value]),
+    ).toEqual([
+      ["customer", 42],
+      ["other", "a@x.io"],
+    ]);
+  });
+
+  it("a rule on another column does not run", () => {
+    const result = resolveClickActions(
+      tableWidget([rule(), second({ triggerColumn: "email" })]),
       click(),
     );
     expect(result?.setParameter?.parameterName).toBe("customer");
     expect(result?.setParameters).toBeUndefined();
+  });
+
+  it("a missing value column leaves the other rule working", () => {
+    const result = resolveClickActions(
+      tableWidget([rule({ valueColumn: "gone" }), second()]),
+      click(),
+    );
+    expect(result?.setParameter?.parameterName).toBe("other");
+    expect(result?.setParameters).toBeUndefined();
+  });
+
+  it("two rules that open a page: the later one wins", () => {
+    const nav = (id: string, targetPageId: string) =>
+      rule({ id, type: "navigate-to-page", targetPageId });
+    expect(
+      resolveClickActions(
+        tableWidget([nav("a", "p1"), nav("b", "p2")]),
+        click(),
+      )?.navigateToPageId,
+    ).toBe("p2");
   });
 
   it("a legacy single action (no rules) keeps setting the clicked cell", () => {
