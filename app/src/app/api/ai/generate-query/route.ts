@@ -78,7 +78,24 @@ function providerFailure(e: ProviderError) {
   });
 }
 
-/** POST: one sentence in, one query out. Never touches the database. */
+function failure(e: unknown) {
+  if (e instanceof ModelProviderNotConfiguredError) {
+    return refuse("BAD_REQUEST", "No model provider is saved.", {
+      reason: "not_configured",
+    });
+  }
+  if (e instanceof ProviderError) return providerFailure(e);
+  if (e instanceof GroundingStructureUnavailableError) {
+    return refuse(
+      "CONNECTOR_UNAVAILABLE",
+      "The connection's structure cannot be read.",
+      { reason: "structure" },
+    );
+  }
+  return handleRouteError(e);
+}
+
+/** POST: one sentence in, one query out. Runs no user query and reads no rows. */
 export async function POST(request: Request) {
   try {
     const session = await requireSession();
@@ -136,19 +153,8 @@ export async function POST(request: Request) {
     }
     return apiSuccess({ query, terms: termsFound(query, model.terms) });
   } catch (e) {
-    if (e instanceof ModelProviderNotConfiguredError) {
-      return refuse("BAD_REQUEST", "No model provider is saved.", {
-        reason: "not_configured",
-      });
-    }
-    if (e instanceof ProviderError) return providerFailure(e);
-    if (e instanceof GroundingStructureUnavailableError) {
-      return refuse(
-        "CONNECTOR_UNAVAILABLE",
-        "The connection's structure cannot be read.",
-        { reason: "structure" },
-      );
-    }
-    return handleRouteError(e);
+    // Nobody is listening: the cancel is not a server error (#2444).
+    if (request.signal?.aborted) return new Response(null, { status: 499 });
+    return failure(e);
   }
 }

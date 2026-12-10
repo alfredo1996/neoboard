@@ -12,6 +12,7 @@ import {
   allReferencedParamsReady,
 } from "@/hooks/use-widget-query";
 import type { DashboardWidget } from "@/lib/db/schema";
+import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 /**
  * Rows the widget editor's preview shows (#1043). Sent as the request's
@@ -132,6 +133,15 @@ export function useAutoPreview({
       if (savingRef.current) return;
       const input = buildRunInput();
       if (!input) return;
+      // Text a Describe wrote runs only when the user presses Run (#2418):
+      // all three automatic runs pass here, and a model's answer must not
+      // run under the user's session unread. A hand edit makes it theirs.
+      const editor = useWidgetEditorStore.getState();
+      if (auto) {
+        if (editor.describeUnrun === queryRef.current) return;
+      } else {
+        editor.markDescribeRun();
+      }
       const key = JSON.stringify(input);
       if (auto && key === lastRunRef.current) return;
       lastRunRef.current = key;
@@ -231,6 +241,7 @@ export function useAutoPreview({
     const input = buildRunInput();
     if (!input) return;
     const ran = JSON.stringify(input);
+    useWidgetEditorStore.getState().markDescribeRun();
     savingRef.current = true;
     // Recorded like any run, so replaying the held-back preview after a failed
     // save skips it when nothing changed: its failure is already shown.

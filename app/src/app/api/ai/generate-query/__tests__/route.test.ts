@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
-import { MAX_MODEL_CHARS } from "@/lib/ai/generate-query";
+import { GENERATE_TIMEOUT_MS, MAX_MODEL_CHARS } from "@/lib/ai/generate-query";
+import { COMPLETE_MAX_TOKENS } from "@/lib/ai/store";
 
 const m = vi.hoisted(() => ({
   session: vi.fn(),
@@ -195,5 +196,53 @@ describe("POST /api/ai/generate-query", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).error.details.reason).toBe("rate_limited");
     expect(m.complete).toHaveBeenCalledTimes(10);
+  });
+
+  it("hands the provider a signal that fires when the caller goes away", async () => {
+    const gone = new AbortController();
+    await POST({ ...req(body()), signal: gone.signal } as Request);
+    const signal: AbortSignal = m.complete.mock.calls[0][2];
+    expect(signal.aborted).toBe(false);
+    gone.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("hands the provider a signal that fires at the deadline", async () => {
+    const deadline = new AbortController();
+    const spy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal);
+    try {
+      await POST(req(body()));
+      expect(spy).toHaveBeenCalledWith(GENERATE_TIMEOUT_MS);
+    } finally {
+      spy.mockRestore();
+    }
+    const signal: AbortSignal = m.complete.mock.calls[0][2];
+    expect(signal.aborted).toBe(false);
+    deadline.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("answers 499 and logs no error when the caller cancelled", async () => {
+    const gone = new AbortController();
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.complete.mockImplementation(async () => {
+      gone.abort();
+      throw new DOMException("aborted", "AbortError");
+    });
+    const res = await POST({ ...req(body()), signal: gone.signal } as Request);
+    expect(res.status).toBe(499);
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("keeps the whole model plus the answer inside a 32k context", () => {
+    // About 3 characters a token for compact JSON; 2k tokens for the
+    // instructions and the sentence.
+    const modelTokens = MAX_MODEL_CHARS / 3;
+    expect(modelTokens + COMPLETE_MAX_TOKENS + 2_000).toBeLessThanOrEqual(
+      32_000,
+    );
   });
 });

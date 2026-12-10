@@ -50,9 +50,15 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       // "prose" gets prose back, to see a refusal. Anything else gets "ok".
       let content = "ok";
       if (body.includes("one fenced code block")) {
-        content = body.includes("write prose")
-          ? "Sure, here is some prose with no query."
-          : "```cypher\nMATCH (m:Movie) WHERE m.released >= 1990 RETURN m.released AS year, count(m) AS movies ORDER BY year\n```";
+        if (body.includes("write prose")) {
+          content = "Sure, here is some prose with no query.";
+        } else if (body.includes("per decade")) {
+          content =
+            "```cypher\nMATCH (m:Movie) RETURN m.released / 10 * 10 AS decade, count(m) AS movies ORDER BY decade\n```";
+        } else {
+          content =
+            "```cypher\nMATCH (m:Movie) WHERE m.released >= 1990 RETURN m.released AS year, count(m) AS movies ORDER BY year\n```";
+        }
       }
       send(200, { choices: [{ message: { content } }] });
     });

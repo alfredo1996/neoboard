@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { DescribeRow } from "./describe-row";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
@@ -176,11 +176,11 @@ export function QueryEditorPanel({
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
-  // The last Describe: the terms found in its query and the query it replaced.
-  const [note, setNote] = useState<{
-    terms: { kind: string; key: string }[];
-    previous: string | null;
-  } | null>(null);
+  // The last Describe's note lives in the store, so it outlasts this panel's
+  // unmounting when the user visits Style or Behavior (#2418).
+  const note = useWidgetEditorStore((s) => s.describeNote);
+  const writeDescribed = useWidgetEditorStore((s) => s.writeDescribed);
+  const restoreDescribed = useWidgetEditorStore((s) => s.restoreDescribed);
   // Prefetch schema for autocompletion. The hook caches for 10 min
   // and also writes to the Zustand store for synchronous reads.
   const { isFetching, refreshSchema } = useConnectionSchema(connectionId);
@@ -374,10 +374,7 @@ export function QueryEditorPanel({
       <DescribeRow
         connectionId={connectionId}
         chartType={chartType}
-        onWritten={(written, terms) => {
-          setNote({ terms, previous: query === "" ? null : query });
-          onQueryChange(written);
-        }}
+        onWritten={writeDescribed}
       />
       <span id="editor-query-label" className="sr-only">
         Query
@@ -424,7 +421,7 @@ export function QueryEditorPanel({
       />
       {note && (
         <div
-          className="rounded-md bg-primary/10 px-3 py-2 text-xs"
+          className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground"
           data-testid="describe-note"
         >
           Written from your description.
@@ -442,10 +439,7 @@ export function QueryEditorPanel({
               <button
                 type="button"
                 className="font-semibold underline"
-                onClick={() => {
-                  onQueryChange(note.previous ?? "");
-                  setNote(null);
-                }}
+                onClick={restoreDescribed}
               >
                 Restore previous query
               </button>

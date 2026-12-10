@@ -10,6 +10,9 @@ import {
   type GeneratedQuery,
 } from "@/hooks/use-generate-query";
 
+const HELP =
+  "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's model provider.";
+
 const NO_PROVIDER =
   "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
 
@@ -35,44 +38,43 @@ export function DescribeRow({
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  // A call is for one connection and one chart type: when either changes, or
+  // the editor closes, it is abandoned and its answer dropped (#2418).
+  useEffect(() => () => controller.current?.abort(), [connectionId, chartType]);
 
   if (chartType === "form") return null;
 
   const noProvider = available === false;
   const noConnection = !connectionId;
   const disabled = noProvider || noConnection;
-  const help = noConnection
-    ? "Choose a connection first."
-    : noProvider
-      ? NO_PROVIDER
-      : null;
+  let help = HELP;
+  if (noProvider) help = NO_PROVIDER;
+  if (noConnection) help = "Choose a connection first.";
 
-  async function write() {
+  function write() {
     if (pending || disabled || !sentence.trim()) return;
     const ctl = new AbortController();
     controller.current = ctl;
     setPending(true);
     setError(null);
-    try {
-      const out = await generateQuery(
-        { connectionId, chartType, sentence },
-        ctl.signal,
-      );
-      onWritten(out.query, out.terms);
-    } catch (e) {
-      if (ctl.signal.aborted) return;
-      setError(
-        e instanceof DescribeError
-          ? e.message
-          : "Describe could not write a query. Try again.",
-      );
-    } finally {
-      if (controller.current === ctl) {
-        controller.current = null;
-        setPending(false);
-      }
-    }
+    generateQuery({ connectionId, chartType, sentence }, ctl.signal)
+      .then((out) => {
+        if (!ctl.signal.aborted) onWritten(out.query, out.terms);
+      })
+      .catch((e: unknown) => {
+        if (ctl.signal.aborted) return;
+        setError(
+          e instanceof DescribeError
+            ? e.message
+            : "Describe could not write a query. Try again.",
+        );
+      })
+      .finally(() => {
+        if (controller.current === ctl) {
+          controller.current = null;
+          setPending(false);
+        }
+      });
   }
 
   return (
@@ -111,18 +113,12 @@ export function DescribeRow({
           </Button>
         )}
       </div>
-      {help ? (
-        <p className="text-xs text-muted-foreground">{help}</p>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Sends your sentence and this connection&apos;s model (names and
-          descriptions, no data) to the workspace&apos;s model provider.
-        </p>
-      )}
-      {error && (
+      {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">{help}</p>
       )}
     </div>
   );

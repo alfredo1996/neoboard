@@ -15,7 +15,7 @@ import {
 
 /** Cap for Test: one tiny request must answer inside this (#2417). */
 export const TEST_TIMEOUT_MS = 15_000;
-const COMPLETE_MAX_TOKENS = 16_000;
+export const COMPLETE_MAX_TOKENS = 16_000;
 
 /** Thrown by `complete()` when the tenant has saved no provider. */
 export class ModelProviderNotConfiguredError extends Error {

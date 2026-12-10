@@ -847,4 +847,77 @@ describe("card options (#2394)", () => {
     getState().setDescription("x");
     expect(editorSnapshot(getState())).not.toBe(mid);
   });
+
+  describe("Describe (#2418)", () => {
+    const terms = [{ kind: "entity", key: "Movie" }];
+
+    it("keeps the text in the editor when the answer lands, not the text at Write", () => {
+      getState().setQuery("first");
+      // The user types while the model works; the answer then lands.
+      getState().setQuery("typed meanwhile");
+      getState().writeDescribed("MATCH (m:Movie) RETURN m", terms);
+      expect(getState().query).toBe("MATCH (m:Movie) RETURN m");
+      expect(getState().describeNote).toEqual({
+        terms,
+        previous: "typed meanwhile",
+        previousUnrun: false,
+      });
+      expect(getState().describeUnrun).toBe("MATCH (m:Movie) RETURN m");
+    });
+
+    it("has no previous query over an empty editor", () => {
+      getState().writeDescribed("q", terms);
+      expect(getState().describeNote?.previous).toBeNull();
+    });
+
+    it("clears the note and the unrun flag; a run clears only the flag", () => {
+      getState().writeDescribed("q", terms);
+      getState().markDescribeRun();
+      expect(getState().describeUnrun).toBeNull();
+      expect(getState().describeNote).not.toBeNull();
+      getState().clearDescribe();
+      expect(getState().describeNote).toBeNull();
+    });
+
+    it.each(["resetForAdd", "loadFromWidget"])(
+      "%s drops the last editor's note",
+      (action) => {
+        getState().writeDescribed("q", terms);
+        if (action === "resetForAdd") getState().resetForAdd();
+        else
+          getState().loadFromWidget({
+            id: "w1",
+            chartType: "table",
+            connectionId: "c",
+            query: "q",
+            settings: {},
+          });
+        expect(getState().describeNote).toBeNull();
+        expect(getState().describeUnrun).toBeNull();
+      },
+    );
+
+    it("restoring puts the previous text back, one step, and the note goes", () => {
+      getState().setQuery("mine");
+      getState().writeDescribed("first answer", terms);
+      getState().restoreDescribed();
+      expect(getState().query).toBe("mine");
+      expect(getState().describeNote).toBeNull();
+      expect(getState().describeUnrun).toBeNull();
+    });
+
+    it("restoring an earlier Describe answer that never ran keeps it unrun", () => {
+      getState().writeDescribed("first answer", terms);
+      getState().writeDescribed("second answer", terms);
+      getState().restoreDescribed();
+      expect(getState().query).toBe("first answer");
+      expect(getState().describeUnrun).toBe("first answer");
+    });
+
+    it("is not an edit: the close-without-saving check ignores it", () => {
+      const before = editorSnapshot(getState());
+      getState().writeDescribed("", terms);
+      expect(editorSnapshot(getState())).toBe(before);
+    });
+  });
 });

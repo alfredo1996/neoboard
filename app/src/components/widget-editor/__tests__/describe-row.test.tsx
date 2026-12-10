@@ -115,6 +115,8 @@ describe("DescribeRow", () => {
       fireEvent.click(write());
       expect(await screen.findByText(new RegExp(words))).toBeInTheDocument();
       expect(onWritten).not.toHaveBeenCalled();
+      // The refusal takes the help line's place.
+      expect(screen.queryByText(/no data\) to the workspace/)).toBeNull();
     },
   );
 
@@ -156,4 +158,40 @@ describe("DescribeRow", () => {
     unmount();
     expect(signal!.aborted).toBe(true);
   });
+
+  it.each([
+    ["connection", { connectionId: "c2" }],
+    ["chart type", { chartType: "form" }],
+  ])(
+    "aborts the call and writes nothing when the %s changes meanwhile",
+    async (_name, change) => {
+      let signal: AbortSignal | undefined;
+      let answer: (r: Response) => void = () => {};
+      fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => {
+        if (init?.method !== "POST") return available(true);
+        signal = init.signal as AbortSignal;
+        return new Promise<Response>((res) => (answer = res));
+      });
+      const { onWritten, rerender } = setup();
+      await waitFor(() => expect(field()).toBeEnabled());
+      fireEvent.change(field(), { target: { value: "x" } });
+      fireEvent.click(write());
+      await waitFor(() => expect(signal).toBeDefined());
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <DescribeRow
+            connectionId="c1"
+            chartType="bar"
+            onWritten={onWritten}
+            {...change}
+          />
+        </QueryClientProvider>,
+      );
+      expect(signal!.aborted).toBe(true);
+      // An answer that still arrives is dropped.
+      answer(json(200, { data: { query: "MATCH (n) RETURN n", terms: [] } }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(onWritten).not.toHaveBeenCalled();
+    },
+  );
 });

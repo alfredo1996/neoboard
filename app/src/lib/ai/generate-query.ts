@@ -10,10 +10,13 @@ export const MAX_SENTENCE = 500;
 export const GENERATE_TIMEOUT_MS = 60_000;
 /**
  * Largest model, in characters of its serialised terms, that is sent whole.
+ * Compact JSON runs about 3 characters a token, so 36,000 is about 12k tokens;
+ * with the 16k-token answer allowance (COMPLETE_MAX_TOKENS) and about 2k for
+ * the instructions and the sentence that is 30k, inside a 32k-context model.
  * ponytail: ceiling; the whole model goes in every prompt. Upgrade path: pick
  * the terms relevant to the sentence instead of refusing a larger model.
  */
-export const MAX_MODEL_CHARS = 60_000;
+export const MAX_MODEL_CHARS = 36_000;
 
 const NAMES = ["kind", "key", "parentKey", "type"] as const;
 
@@ -61,9 +64,14 @@ export function parseAnswer(text: string): string | null {
   const t = text.trim();
   if (!t.startsWith(FENCE) || !t.endsWith(FENCE) || t.length < 6) return null;
   const inner = t.slice(3, -3);
-  if (inner.includes(FENCE)) return null;
+  // A longer fence leaves a stray backtick at an end; a third fence is a second block.
+  if (inner.includes(FENCE) || inner.startsWith("`") || inner.endsWith("`")) {
+    return null;
+  }
   const nl = inner.indexOf("\n");
   if (nl < 0) return null;
+  // The fence line is nothing, or one bare language word: not code, not prose.
+  if (!/^\w*$/.test(inner.slice(0, nl).trim())) return null;
   const query = inner.slice(nl + 1).trim();
   return query === "" ? null : query;
 }

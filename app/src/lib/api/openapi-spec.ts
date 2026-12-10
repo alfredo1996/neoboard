@@ -61,6 +61,13 @@ function jsonResponse(description: string, data: string | object) {
   };
 }
 
+/** One refusal of the Describe route, in its own words (#2418). */
+function describeRefusal(description: string) {
+  return bodyResponse(description, {
+    $ref: "#/components/schemas/ErrorResponse",
+  });
+}
+
 /** A response whose schema already describes the whole body. */
 function bodyResponse(description: string, schema: object) {
   return {
@@ -1175,7 +1182,7 @@ const SPEC = {
         description:
           "Not for a reader, and not for a form widget (#2418). Sends the sentence and the connection's model (names, types, " +
           "descriptions and joins; never rows, credentials or hidden terms) to the workspace's model provider in one completion, " +
-          "and answers the one query in its reply, with the model's names found in it. Never touches the database. At most 10 " +
+          "and answers the one query in its reply, with the model's names found in it. Runs no user query and reads no rows. At most 10 " +
           "per user per minute (503 `rate_limited`), a sentence of at most 500 characters, 60 seconds for the provider. A refusal " +
           "carries `error.details.reason`: `not_configured`, `not_a_query` (422), `model_too_large` (413, with `terms`), " +
           "`rate_limited`, `structure`, `timeout` (408) or `provider`. The provider's own text is never returned. Writes one " +
@@ -1186,15 +1193,27 @@ const SPEC = {
             "The query and the terms found",
             "#/components/schemas/GeneratedQuery",
           ),
-          400: R.badRequest,
+          400: describeRefusal(
+            "Not a valid request (the form chart type, an empty or over-long sentence), or `error.details.reason` is `not_configured`: the workspace has no model provider saved.",
+          ),
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
-          408: R.timeout,
-          413: R.tooLarge,
-          422: R.queryError,
-          502: R.connectorDown,
-          503: R.busy,
+          408: describeRefusal(
+            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
+          ),
+          413: describeRefusal(
+            "`error.details.reason` is `model_too_large`: the connection's model has too many terms (`error.details.terms`) to send in one request. Nothing was sent.",
+          ),
+          422: describeRefusal(
+            "`error.details.reason` is `not_a_query`: the provider's answer was not exactly one fenced query. Its text is not returned.",
+          ),
+          502: describeRefusal(
+            "`error.details.reason` is `structure` (the connection's structure cannot be read) or `provider` (the provider failed; `error.details.code` is its error code, never its text).",
+          ),
+          503: describeRefusal(
+            "`error.details.reason` is `rate_limited`: more than 10 descriptions by this user in a minute. `Retry-After` says how long to wait.",
+          ),
           500: R.serverError,
         },
       },

@@ -15,7 +15,6 @@ export function useDescribeAvailable(enabled = true) {
           await fetch(URL, { signal }),
         )
       ).available,
-    staleTime: 60_000,
     enabled,
   });
 }
