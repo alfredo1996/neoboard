@@ -1431,6 +1431,73 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
     ).toBe(true);
   });
 
+  it("a navigate rule on a column imports beside a parameter rule (#2649)", () => {
+    const { rules, notes } = rulesOf(
+      tableWith([
+        {
+          field: "Name",
+          customization: { type: "navigate", pageId: "p2" },
+        },
+        setVar("Select", "uid", "model"),
+      ]),
+    );
+    expect(rules?.map((r) => [r.type, r.triggerColumn])).toEqual([
+      ["navigate-to-page", "Name"],
+      ["set-parameter", "Select"],
+    ]);
+    expect(rules?.[0].targetPageId).toBe("p2");
+    expect(notes.some((n) => /dropped/.test(n))).toBe(false);
+  });
+
+  it("a rule with no column beside column rules is dropped with a note that says why", () => {
+    const { rules, notes } = rulesOf(
+      tableWith([setVar("", "", "pa"), setVar("B", "B", "pb")]),
+    );
+    expect(rules?.map((r) => r.triggerColumn)).toEqual(["B"]);
+    expect(notes).toEqual([
+      '"Standard selection": dropped 1 click action rule(s) with no column: a table rule needs one',
+    ]);
+  });
+
+  it("with no column anywhere the first rule stays and the rest are named truthfully", () => {
+    const { clickAction, notes } = rulesOf(
+      tableWith([setVar("", "", "pa"), setVar("", "", "pb")]),
+    );
+    expect(clickAction).toMatchObject({
+      parameterMapping: { parameterName: "pa" },
+    });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/dropped 1 .*no column/);
+    expect(notes[0]).not.toMatch(/could not be converted/);
+  });
+
+  it("a null entry in actionsRules is skipped, not a crash", () => {
+    const { rules } = rulesOf(
+      tableWith([null as never, setVar("B", "B", "pb")]),
+    );
+    expect(rules?.map((r) => r.triggerColumn)).toEqual(["B"]);
+  });
+
+  it("a chart whose only rule cannot be converted is named in a note", () => {
+    const nd = makeNeoDash([
+      makeReport({
+        type: "bar",
+        title: "Bars",
+        query: "MATCH (n) RETURN n",
+        settings: {
+          actionsRules: [
+            { condition: "Click", field: "A", customization: "set page" },
+          ],
+        },
+      }),
+    ]);
+    const { clickAction, notes } = rulesOf(nd);
+    expect(clickAction).toBeUndefined();
+    expect(notes).toEqual([
+      '"Bars": dropped 1 click action rule(s) that could not be converted',
+    ]);
+  });
+
   it("a rowCheck rule first and a Click rule second: the click imports, the checkbox rule is named", () => {
     const { rules, notes } = rulesOf(
       tableWith([
