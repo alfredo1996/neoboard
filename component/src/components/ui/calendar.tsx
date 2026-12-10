@@ -19,20 +19,25 @@ import { Button, buttonVariants } from "@/components/ui/button";
 
 type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
+/** The selected dates, in picking order. */
+function selectedDates(props: CalendarProps): unknown[] {
+  const { selected } = props as {
+    selected?: Date | Date[] | { from?: Date; to?: Date };
+  };
+  if (selected instanceof Date) return [selected];
+  if (Array.isArray(selected)) return selected;
+  return selected ? [selected.from, selected.to] : [];
+}
+
 /** The dates the caller already shows or bounds with, in picking order. */
 function shownDates(props: CalendarProps): unknown[] {
-  const { selected, month, defaultMonth, startMonth, endMonth } = props as {
-    selected?: Date | Date[] | { from?: Date; to?: Date };
+  const { month, defaultMonth, startMonth, endMonth } = props as {
     month?: Date;
     defaultMonth?: Date;
     startMonth?: Date;
     endMonth?: Date;
   };
-  let picked: unknown[] = [];
-  if (selected instanceof Date) picked = [selected];
-  else if (Array.isArray(selected)) picked = selected;
-  else if (selected) picked = [selected.from, selected.to];
-  return [...picked, month, defaultMonth, startMonth, endMonth];
+  return [...selectedDates(props), month, defaultMonth, startMonth, endMonth];
 }
 
 /**
@@ -63,13 +68,13 @@ function Calendar({
     ...rest
   } = props;
   // Opens on the stored date, not today, when the caller names no month.
-  const firstValid = shownDates(props).find(
+  const firstValid = selectedDates(props).find(
     (d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()),
   );
   // The wrapper holds the displayed month (uncontrolled callers) so the menu
   // window can always include it and navigation can stay inside it.
   const [held, setHeld] = React.useState<Date>(
-    () => defaultMonth ?? firstValid ?? new Date(),
+    () => defaultMonth ?? firstValid ?? props.today ?? new Date(),
   );
   const shown = controlledMonth ?? held;
   const menus: { startMonth?: Date; endMonth?: Date } =

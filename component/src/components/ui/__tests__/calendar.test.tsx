@@ -123,6 +123,27 @@ describe("Calendar header menus", () => {
     expect((months[0] as HTMLSelectElement).value).toBe("10");
   });
 
+  it("opens on the caller's today when nothing else names a month", () => {
+    render(<Calendar mode="single" today={new Date(2024, 5, 15)} />);
+    expect(
+      screen.getByRole("button", { name: /June 15th, 2024/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not open on a navigation bound when today is inside the range", () => {
+    render(
+      <Calendar
+        mode="single"
+        today={new Date(2024, 5, 15)}
+        startMonth={new Date(2020, 0, 1)}
+        endMonth={new Date(2030, 11, 1)}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /June 15th, 2024/ }),
+    ).toBeInTheDocument();
+  });
+
   it("opens on the stored date when defaultMonth is passed as undefined", () => {
     render(
       <Calendar
