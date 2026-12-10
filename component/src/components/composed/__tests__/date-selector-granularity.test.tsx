@@ -243,7 +243,7 @@ describe("date selectors' review fixes (#2629)", () => {
   const monthCells = () =>
     screen
       .getAllByRole("button", { name: /^\w+ 2019$/ })
-      .filter((b) => b.className.includes("bg-accent"))
+      .filter((b) => b.dataset.state === "between")
       .map((b) => b.getAttribute("aria-label"));
   const openMonthRange = (from: string, to: string) => {
     render(
@@ -266,6 +266,19 @@ describe("date selectors' review fixes (#2629)", () => {
   ])("From %s To %s highlights %i months between", (from, to, n) => {
     openMonthRange(from, to);
     expect(monthCells()).toHaveLength(n);
+  });
+
+  it("a Month range with only To set shows the To bound", () => {
+    render(
+      <DateRangeParameter
+        parameterName="r"
+        from=""
+        to="2019-06"
+        granularity="month"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Pick a date range…")).toBeNull();
   });
 
   it("a value that is no day shows as given in Day mode", () => {

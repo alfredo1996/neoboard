@@ -105,7 +105,8 @@ function periodRangeLabel(
   granularity: DateGranularity,
   locale: string | undefined,
 ): string {
-  if (!from) return PLACEHOLDER;
+  if (!from)
+    return to ? formatPeriod(to, granularity, locale, "short") : PLACEHOLDER;
   const start = formatPeriod(from, granularity, locale, "short");
   if (!to || to === from) return start;
   return `${start} – ${formatPeriod(to, granularity, locale, "short")}`;

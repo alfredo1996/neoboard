@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Locale } from "date-fns";
 import { de } from "date-fns/locale/de";
 import { enGB } from "date-fns/locale/en-GB";
@@ -9,6 +9,11 @@ import { es } from "date-fns/locale/es";
 import { fr } from "date-fns/locale/fr";
 import { it } from "date-fns/locale/it";
 import { Button } from "@/components/ui/button";
+import {
+  DROPDOWN_CLASS,
+  DROPDOWN_LABEL_CLASS,
+  DROPDOWN_ROOT_CLASS,
+} from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import {
   monthName,
@@ -85,6 +90,7 @@ function PeriodCell({
       variant="ghost"
       aria-label={label}
       aria-pressed={state === "selected"}
+      data-state={state}
       className={cn(cellClasses, STATE_CLASSES[state])}
       onClick={onClick}
     >
@@ -197,18 +203,24 @@ export function PeriodGrid({
         >
           <ChevronLeft className="size-4" />
         </Button>
-        <select
-          aria-label="Choose the year"
-          className="h-8 rounded-md border border-input bg-background px-2 text-sm font-medium"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-        >
-          {years.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+        <span className={DROPDOWN_ROOT_CLASS}>
+          <select
+            aria-label="Choose the year"
+            className={DROPDOWN_CLASS}
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <span aria-hidden="true" className={DROPDOWN_LABEL_CLASS}>
+            {year}
+            <ChevronDown />
+          </span>
+        </span>
         <Button
           type="button"
           variant="ghost"
