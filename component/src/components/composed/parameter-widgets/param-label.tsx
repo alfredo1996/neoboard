@@ -67,6 +67,33 @@ export function useOnPick(): (() => void) | undefined {
 }
 
 /**
+ * A card that shows the selector's title names it (#2645): the widget draws no
+ * label line, so fields in a row of titled cards share one top, and its
+ * controls are named by the title. Not inline (the popover draws a hidden
+ * label) and not form-labelled (`labelledBy`). `name` is what a secondary
+ * control ("Clear <name>", "<name> minimum") is named after.
+ */
+export function useCardTitle(): string | undefined {
+  const label = useParamLabelScope();
+  // `||`: an empty title names nothing, so the parameter name stays (CR2).
+  return useInlineScope() ? undefined : label || undefined;
+}
+
+export function useTitledName(
+  parameterName: string,
+  labelledBy?: string,
+  labelId = labelledBy,
+) {
+  const cardTitle = useCardTitle();
+  const title = labelledBy ? undefined : cardTitle;
+  return {
+    name: title ?? humanizeParamName(parameterName),
+    /** The control's own name: the title, else the label it points at. */
+    nameProps: title ? { "aria-label": title } : { "aria-labelledby": labelId },
+  };
+}
+
+/**
  * The label every parameter widget draws for itself (#2213): the parameter
  * key as words in sentence case, never the raw key in capitals.
  */
@@ -80,6 +107,7 @@ export function ParamLabel({
   >
 >) {
   const inline = useInlineScope();
+  if (useCardTitle()) return null; // titled card (#2645)
   return (
     <Label
       {...props}
