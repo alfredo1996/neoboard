@@ -21,8 +21,9 @@ type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
 /** The dates the caller already shows or bounds with, in picking order. */
 function shownDates(props: CalendarProps): unknown[] {
-  const { selected, defaultMonth, startMonth, endMonth } = props as {
+  const { selected, month, defaultMonth, startMonth, endMonth } = props as {
     selected?: Date | Date[] | { from?: Date; to?: Date };
+    month?: Date;
     defaultMonth?: Date;
     startMonth?: Date;
     endMonth?: Date;
@@ -31,7 +32,7 @@ function shownDates(props: CalendarProps): unknown[] {
   if (selected instanceof Date) picked = [selected];
   else if (Array.isArray(selected)) picked = selected;
   else if (selected) picked = [selected.from, selected.to];
-  return [...picked, defaultMonth, startMonth, endMonth];
+  return [...picked, month, defaultMonth, startMonth, endMonth];
 }
 
 /**
@@ -55,20 +56,33 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const defaultClassNames = getDefaultClassNames();
-  const dates = shownDates(props);
+  const {
+    month: controlledMonth,
+    defaultMonth,
+    onMonthChange,
+    ...rest
+  } = props;
   // Opens on the stored date, not today, when the caller names no month.
-  const firstValid = dates.find(
+  const firstValid = shownDates(props).find(
     (d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()),
   );
-  const menus =
+  // The wrapper holds the displayed month (uncontrolled callers) so the menu
+  // window can always include it and navigation can stay inside it.
+  const [held, setHeld] = React.useState<Date>(
+    () => defaultMonth ?? firstValid ?? new Date(),
+  );
+  const shown = controlledMonth ?? held;
+  const menus: { startMonth?: Date; endMonth?: Date } =
     captionLayout === "label"
       ? {}
-      : {
-          ...yearMenuWindow(dates, props.numberOfMonths),
-          ...(props.month || props.defaultMonth || !firstValid
-            ? {}
-            : { defaultMonth: firstValid }),
-        };
+      : yearMenuWindow([...shownDates(props), shown]);
+  // The first month never sits so late that a multi-month view runs past the
+  // last menu month (December of the last year).
+  const last = menus.endMonth;
+  const n = props.numberOfMonths ?? 1;
+  const latestFirst =
+    last && new Date(last.getFullYear(), last.getMonth() - (n - 1), 1);
+  const month = latestFirst && shown > latestFirst ? latestFirst : shown;
 
   return (
     <DayPicker
@@ -217,7 +231,12 @@ function Calendar({
         ...components,
       }}
       {...menus}
-      {...props}
+      {...rest}
+      month={month}
+      onMonthChange={(m) => {
+        setHeld(m);
+        onMonthChange?.(m);
+      }}
     />
   );
 }

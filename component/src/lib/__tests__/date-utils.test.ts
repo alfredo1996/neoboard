@@ -75,20 +75,13 @@ describe("yearMenuWindow", () => {
   const today = new Date(2026, 11, 9);
 
   it("runs from 30 years back to 5 ahead of today", () => {
-    const w = yearMenuWindow([], 1, today);
+    const w = yearMenuWindow([], today);
     expect(w.startMonth).toEqual(new Date(2026 - YEARS_BACK, 0, 1));
     expect(w.endMonth).toEqual(new Date(2026 + YEARS_AHEAD, 11, 1));
-    expect(yearMenuWindow([], 2, today).endMonth).toEqual(
-      new Date(2026 + YEARS_AHEAD + 1, 0, 1),
-    );
   });
 
   it("widens to a stored date and ignores invalid ones", () => {
-    const w = yearMenuWindow(
-      [new Date(1980, 5, 1), new Date("x"), 7],
-      1,
-      today,
-    );
+    const w = yearMenuWindow([new Date(1980, 5, 1), new Date("x"), 7], today);
     expect(w.startMonth.getFullYear()).toBe(1980);
     expect(w.endMonth.getFullYear()).toBe(2031);
   });

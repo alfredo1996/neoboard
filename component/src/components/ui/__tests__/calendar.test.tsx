@@ -95,6 +95,63 @@ describe("Calendar header menus", () => {
     expect(screen.getAllByRole("combobox", { name: /month/i })).toHaveLength(2);
   });
 
+  it("keeps the displayed month when the selection is cleared", () => {
+    const { rerender } = render(
+      <Calendar mode="single" selected={new Date(2040, 5, 1)} />,
+    );
+    rerender(<Calendar mode="single" selected={undefined} />);
+    expect(
+      screen.getByRole("button", { name: /June 1st, 2040/ }),
+    ).toBeInTheDocument();
+    expect(yearOptions()).toContain(2040);
+  });
+
+  it("offers no year past the last one and still shows two months from its December", () => {
+    render(<Calendar mode="range" numberOfMonths={2} />);
+    const options = (
+      screen.getAllByRole("combobox", { name: /year/i })[0] as HTMLSelectElement
+    ).options;
+    expect(Number(options[options.length - 1].value)).toBe(thisYear + 5);
+    fireEvent.change(screen.getAllByRole("combobox", { name: /year/i })[0], {
+      target: { value: String(thisYear + 5) },
+    });
+    fireEvent.change(screen.getAllByRole("combobox", { name: /month/i })[0], {
+      target: { value: "11" },
+    });
+    const months = screen.getAllByRole("combobox", { name: /month/i });
+    expect(months).toHaveLength(2);
+    expect((months[0] as HTMLSelectElement).value).toBe("10");
+  });
+
+  it("opens on the stored date when defaultMonth is passed as undefined", () => {
+    render(
+      <Calendar
+        mode="range"
+        selected={{ from: undefined, to: new Date(1980, 5, 15) }}
+        defaultMonth={undefined}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /June 15th, 1980/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a controlled month outside the window", () => {
+    render(<Calendar mode="single" month={new Date(1980, 5, 1)} />);
+    expect(
+      screen.getByRole("button", { name: /June 1st, 1980/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the caller when the month changes", () => {
+    const onMonthChange = vi.fn();
+    render(<Calendar mode="single" onMonthChange={onMonthChange} />);
+    fireEvent.change(screen.getByRole("combobox", { name: /year/i }), {
+      target: { value: String(thisYear - 1) },
+    });
+    expect(onMonthChange).toHaveBeenCalledOnce();
+  });
+
   describe("month names", () => {
     afterEach(() => vi.restoreAllMocks());
     it("are English whatever the browser language", () => {
