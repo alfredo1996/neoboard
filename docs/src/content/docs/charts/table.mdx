@@ -68,7 +68,7 @@ In Behavior, under Interaction, switch on Click action and add a rule per column
 - **Value from**: the column of the clicked row that the parameter gets. It reads "Clicked cell" until you pick one, which sets the parameter to the cell you clicked.
 - **Parameter**: the parameter to set.
 
-A column the query returns but the table does not draw can still be a "Value from". Pick it in Hidden Columns. Each cell runs the first rule on its column.
+A column the query returns but the table does not draw can still be a "Value from". Pick it in Hidden Columns. A click runs every rule on the cell's column, in list order, so one click can set several parameters. If two rules set the same parameter, or both open a page, the later one wins.
 
 To set a parameter to a value made of several columns, build it in the query and hide it. A reader clicks a name and the parameter gets the key:
 

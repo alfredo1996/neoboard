@@ -75,49 +75,101 @@ function convertReportActions(
   widgetTitle?: string,
   isTable = false,
 ): Record<string, unknown> | undefined {
-  const rules = settings.actionsRules;
-  if (!Array.isArray(rules) || rules.length === 0) return undefined;
+  if (!Array.isArray(settings.actionsRules)) return undefined;
+  // A null or non-object entry is not a rule.
+  const objects = settings.actionsRules.filter(
+    (r): r is Record<string, unknown> => !!r && typeof r === "object",
+  );
+  const name = widgetTitle ?? "Untitled widget";
+  const rules = isTable ? withoutRowChecks(objects, name, notes) : objects;
+  if (rules.length === 0) return undefined;
 
-  // NeoDash allows many value-conditional rules; only the first is imported.
-  // Surface the rest as a non-blocking note rather than silently dropping
-  // them (#882).
-  if (rules.length > 1 && notes) {
-    notes.push(
-      `"${widgetTitle ?? "Untitled widget"}": dropped ${rules.length - 1} ` +
-        `secondary click action rule(s); only the first is imported`,
-    );
+  if (!isTable) {
+    // A chart imports its first rule as the legacy single action (#882).
+    if (rules.length > 1) {
+      notes?.push(
+        `"${name}": dropped ${rules.length - 1} secondary click action ` +
+          `rule(s); a chart imports only its first`,
+      );
+    }
+    const first = convertRule(rules[0]);
+    if (!first) notes?.push(unconvertibleNote(name, 1));
+    return first;
   }
-
-  // Take the first rule as the primary click action
-  const rule = rules[0] as Record<string, unknown>;
-  const action = convertRule(rule);
 
   // A table action names the column you click (`field`) and the column the
-  // value comes from (`value`). Only the rule shape carries both (#2631).
-  // NeoDash trims both sides of the column match; an empty field means every
-  // column, which the legacy action already is.
-  const field = typeof rule.field === "string" ? rule.field.trim() : "";
-  if (isTable && action?.type === "set-parameter" && field) {
-    // A blank value falls back to the clicked cell, as in NeoDash.
-    const value =
-      typeof rule.value === "string" && rule.value.trim() ? rule.value : "";
-    return {
-      type: action.type,
-      rules: [
-        {
-          id: randomId(),
-          triggerColumn: field,
-          ...action,
-          parameterMapping: {
-            ...(action.parameterMapping as Record<string, unknown>),
-            sourceField: field,
-          },
-          ...(value && value !== field ? { valueColumn: value } : {}),
-        },
-      ],
-    };
+  // value comes from (`value`). Only the rule shape carries both (#2631), and
+  // a click runs every rule on its column (#2649). An empty field means every
+  // column, which only the legacy action can express.
+  const converted = rules.map((rule) => ({ rule, action: convertRule(rule) }));
+  const tableRules = converted.flatMap(({ rule, action }) => {
+    const r = toTableRule(rule, action);
+    return r ? [r] : [];
+  });
+  const unconvertible = converted.filter((c) => !c.action).length;
+  const noColumn = converted.length - unconvertible - tableRules.length;
+  // No rule carries a column: the first convertible rule stays the legacy action.
+  const legacy = tableRules.length
+    ? undefined
+    : converted.find((c) => c.action)?.action;
+  if (unconvertible) notes?.push(unconvertibleNote(name, unconvertible));
+  const lost = noColumn - (legacy ? 1 : 0);
+  if (lost > 0) {
+    notes?.push(
+      `"${name}": dropped ${lost} click action rule(s) with no column: ` +
+        "a table rule needs one",
+    );
   }
-  return action;
+  // The action's own type is its first rule's, as the editor saves it.
+  if (tableRules.length) return { type: tableRules[0].type, rules: tableRules };
+  return legacy;
+}
+
+function unconvertibleNote(name: string, count: number): string {
+  return `"${name}": dropped ${count} click action rule(s) that could not be converted`;
+}
+
+// NeoDash runs a "rowCheck" rule on a row checkbox, never on a click (#2638).
+// A table has no row checkboxes, so such a rule is named and set aside.
+function withoutRowChecks(
+  rules: Record<string, unknown>[],
+  name: string,
+  notes?: string[],
+): Record<string, unknown>[] {
+  return rules.filter((r) => {
+    if (r.condition !== "rowCheck") return true;
+    notes?.push(
+      `"${name}": dropped a row-checkbox rule — tables have no row checkboxes`,
+    );
+    return false;
+  });
+}
+
+/** One NeoDash rule as a table rule on its column, or undefined when it has none. */
+function toTableRule(
+  rule: Record<string, unknown>,
+  action: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  // NeoDash trims the column match.
+  const field = typeof rule.field === "string" ? rule.field.trim() : "";
+  if (!action || !field) return undefined;
+  if (action.type === "navigate-to-page") {
+    return { id: randomId(), triggerColumn: field, ...action };
+  }
+  if (action.type !== "set-parameter") return undefined;
+  // A blank value falls back to the clicked cell, as in NeoDash.
+  const value =
+    typeof rule.value === "string" && rule.value.trim() ? rule.value : "";
+  return {
+    id: randomId(),
+    triggerColumn: field,
+    ...action,
+    parameterMapping: {
+      ...(action.parameterMapping as Record<string, unknown>),
+      sourceField: field,
+    },
+    ...(value && value !== field ? { valueColumn: value } : {}),
+  };
 }
 
 function convertRule(
