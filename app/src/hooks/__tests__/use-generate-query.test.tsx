@@ -22,7 +22,11 @@ describe("useDescribeAvailable", () => {
       .mockImplementationOnce(async () => answer(false))
       .mockImplementationOnce(async () => answer(true));
     vi.stubGlobal("fetch", fetchMock);
-    const client = new QueryClient();
+    // The app's client keeps answers fresh for a minute (components/providers.tsx);
+    // with the default of zero this test would pass whatever the hook asks for.
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: 60 * 1000 } },
+    });
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );

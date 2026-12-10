@@ -16,6 +16,9 @@ export function useDescribeAvailable(enabled = true) {
         )
       ).available,
     enabled,
+    // Asked again each time the editor opens: the app's client keeps answers
+    // for a minute, and a provider just saved in Settings must show at once.
+    staleTime: 0,
   });
 }
 
