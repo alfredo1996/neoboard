@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Tag } from "@/components/ui/tag";
@@ -19,6 +19,14 @@ export interface MultiSelectFieldProps extends Omit<
   readonly maxDisplay: number;
   readonly placeholder: string;
   readonly onRemove: (value: string) => void;
+  /**
+   * Clears every chip: an × inside the field beside the chevron, shown while
+   * something is selected (#2645). Only the parameter multi-select passes it.
+   */
+  readonly onClear?: () => void;
+  /** Naming props of the clear control, from `qualifiedName`. */
+  readonly clearProps?:
+    { "aria-label": string } | { "aria-labelledby": string };
   /** Horizontal padding of the field, shared by the shell and the trigger. */
   readonly padX: string;
   /** Border, width, hover and ring classes of the field. */
@@ -39,12 +47,15 @@ function MultiSelectField({
   maxDisplay,
   placeholder,
   onRemove,
+  onClear,
+  clearProps,
   padX,
   className,
   disabled,
   ...triggerProps
 }: MultiSelectFieldProps) {
   const describedId = React.useId();
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const summary =
     selected.length > 0
       ? `${selected.length} selected: ${selected.map((o) => o.label).join(", ")}`
@@ -66,6 +77,7 @@ function MultiSelectField({
     >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           // NOSONAR: S6819 prefers <select multiple>, which cannot hold chips
           // with their own remove buttons; a combobox button is the pattern.
@@ -96,7 +108,11 @@ function MultiSelectField({
       )}
       <div
         inert={disabled || undefined}
-        className="pointer-events-none relative mr-6 flex min-w-0 flex-1 flex-wrap gap-1 [&_button]:pointer-events-auto"
+        className={cn(
+          "pointer-events-none relative flex min-w-0 flex-1 flex-wrap gap-1 [&_button]:pointer-events-auto",
+          // Room for the chevron, and for the clear × beside it.
+          onClear && selected.length > 0 ? "mr-14" : "mr-6",
+        )}
       >
         {selected.slice(0, maxDisplay).map((option) => (
           <Tag key={option.value} onRemove={() => onRemove(option.value)}>
@@ -109,6 +125,20 @@ function MultiSelectField({
           </span>
         )}
       </div>
+      {onClear && selected.length > 0 && (
+        <button
+          type="button"
+          disabled={disabled}
+          {...clearProps}
+          onClick={() => {
+            onClear();
+            triggerRef.current?.focus(); // the × unmounts with the chips
+          }}
+          className="absolute right-8 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }
