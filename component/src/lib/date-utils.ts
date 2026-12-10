@@ -1,3 +1,5 @@
+import { format } from "date-fns";
+
 /**
  * Parse a "YYYY-MM-DD" string into a Date in local time.
  * Returns undefined if the string is empty, malformed, or produces an invalid date.
@@ -32,6 +34,69 @@ export function formatIsoDate(date: Date): string {
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
+}
+
+export type DateGranularity = "day" | "month" | "year";
+
+const PERIOD = /^(\d{4})(?:-(\d{2}))?$/;
+
+/** `YYYY` or `YYYY-MM` split into numbers (month 1-12); undefined for any other shape. */
+export function parsePeriod(
+  value: string,
+): { year: number; month?: number } | undefined {
+  const m = PERIOD.exec(value);
+  if (!m) return undefined;
+  const month = m[2] === undefined ? undefined : Number(m[2]);
+  if (month !== undefined && (month < 1 || month > 12)) return undefined;
+  return { year: Number(m[1]), month };
+}
+
+/** The value a Month or Year pick writes: `YYYY`, or `YYYY-MM` for a month (1-12). */
+export function periodValue(year: number, month?: number): string {
+  const y = String(year).padStart(4, "0");
+  return month === undefined ? y : `${y}-${String(month).padStart(2, "0")}`;
+}
+
+/** The month's name in the dashboard locale (English US when none). */
+export function monthName(
+  month: number,
+  style: "long" | "short",
+  locale?: string,
+  year?: number,
+): string {
+  return new Intl.DateTimeFormat(locale ?? "en-US", {
+    month: style,
+    year: year === undefined ? undefined : "numeric",
+  }).format(new Date(year ?? 2000, month - 1, 1));
+}
+
+/**
+ * Text of a Month or Year value in the dashboard locale. A value of any other
+ * shape (an old link, #2159) is returned as given. "long" is the single
+ * field's text, "short" the range's.
+ */
+export function formatPeriod(
+  value: string,
+  granularity: DateGranularity,
+  locale?: string,
+  style: "long" | "short" = "long",
+): string {
+  const p = parsePeriod(value);
+  if (!p) return value;
+  if (p.month === undefined) return String(p.year);
+  if (granularity === "year") return value;
+  return monthName(p.month, style, locale, p.year);
+}
+
+/** A day's text: the historic "Mar 15, 2019" without a locale, `Intl` with one. */
+export function formatDayText(date: Date, locale?: string): string {
+  return locale
+    ? new Intl.DateTimeFormat(locale, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }).format(date)
+    : format(date, "MMM d, yyyy");
 }
 
 export const YEARS_BACK = 30;

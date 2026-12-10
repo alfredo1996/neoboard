@@ -494,6 +494,92 @@ describe("ParameterConfigSection", () => {
     expect(screen.getByText("Date Mode")).toBeInTheDocument();
   });
 
+  describe("Granularity (#2629)", () => {
+    const granularitySelect = () =>
+      screen
+        .getByText("Granularity")
+        .parentElement!.querySelector("select") as HTMLSelectElement;
+    const renderDate = (dateSub: string) => {
+      mockStoreState.paramUIType = "date";
+      mockStoreState.dateSub = dateSub;
+      mockStoreState.chartOptions = {
+        granularity: "day",
+        defaultValue: "2019",
+      };
+      render(
+        <ParameterConfigSection
+          seedQueryExecution={baseSeedExecution}
+          seedPreviewOptions={null}
+        />,
+      );
+    };
+
+    it.each(["single", "range"])("is offered for a %s date", (sub) => {
+      renderDate(sub);
+      expect(granularitySelect().value).toBe("day");
+    });
+
+    it("is not offered for a relative date", () => {
+      renderDate("relative");
+      expect(screen.queryByText("Granularity")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["the editor", false, ["period", "period_from", "period_to"]],
+      ["the Widget Library", true, []],
+    ])(
+      "changing it in %s clears the selector's own parameters, only",
+      (_where, isLabMode, cleared) => {
+        mockStoreState.paramUIType = "date";
+        mockStoreState.dateSub = "range";
+        mockStoreState.paramWidgetName = "period";
+        mockStoreState.chartOptions = { granularity: "day" };
+        const all = ["period", "period_from", "period_to", "other"];
+        for (const k of all) {
+          useParameterStore.getState().setParameter(k, "2019", "w", "f");
+        }
+        render(
+          <ParameterConfigSection
+            seedQueryExecution={baseSeedExecution}
+            seedPreviewOptions={null}
+            isLabMode={isLabMode}
+          />,
+        );
+        fireEvent.change(granularitySelect(), { target: { value: "month" } });
+        const left = Object.keys(useParameterStore.getState().parameters);
+        expect(left.sort()).toEqual(
+          all.filter((k) => !cleared.includes(k)).sort(),
+        );
+        expect(mockSetChartOptions).toHaveBeenCalled();
+        useParameterStore.setState({ parameters: {} });
+      },
+    );
+
+    it("labels the Granularity and Date Mode selects", () => {
+      renderDate("single");
+      expect(screen.getByText("Granularity")).toHaveAttribute(
+        "for",
+        "param-granularity",
+      );
+      expect(screen.getByText("Date Mode")).toHaveAttribute(
+        "for",
+        "param-date-mode",
+      );
+    });
+
+    it("clears the default and sets the granularity when changed", () => {
+      renderDate("single");
+      fireEvent.change(granularitySelect(), { target: { value: "month" } });
+      const update = mockSetChartOptions.mock.calls[0][0] as (
+        prev: Record<string, unknown>,
+      ) => Record<string, unknown>;
+      expect(update({ granularity: "day", defaultValue: "2019" })).toEqual({
+        granularity: "month",
+        defaultValue: undefined,
+      });
+    });
+  });
+
   it("hides date mode selector for non-date types", () => {
     render(
       <ParameterConfigSection

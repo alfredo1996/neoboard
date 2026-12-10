@@ -39,6 +39,8 @@ export interface ParameterWidgetConfig {
   /** For number-range: the step increment */
   rangeStep?: number;
   placeholder?: string;
+  /** For date and date-range: Day (default), Month or Year (#2629). */
+  granularity?: "day" | "month" | "year";
   /** Enable search-as-you-type on select/multi-select (re-queries with $param_search) */
   searchable?: boolean;
   className?: string;
@@ -67,6 +69,7 @@ export function ParameterWidgetRenderer({
   rangeMax = 100,
   rangeStep = 1,
   placeholder,
+  granularity,
   searchable = true,
   className,
   widgetId,
@@ -123,6 +126,7 @@ export function ParameterWidgetRenderer({
         <ParamDate
           parameterName={parameterName}
           actions={actions}
+          granularity={granularity}
           className={className}
         />
       );
@@ -131,6 +135,7 @@ export function ParameterWidgetRenderer({
         <ParamDateRange
           parameterName={parameterName}
           actions={actions}
+          granularity={granularity}
           className={className}
         />
       );

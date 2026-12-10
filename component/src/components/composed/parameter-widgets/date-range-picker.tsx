@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-  format,
   subDays,
   startOfMonth,
   endOfMonth,
@@ -25,7 +24,15 @@ import {
 } from "@/components/ui/control-sizes";
 import { cn } from "@/lib/utils";
 import { qualifiedName, type ExternalLabelProps } from "./external-label";
-import { parseIsoDate, formatIsoDate } from "../../../lib/date-utils";
+import {
+  parseIsoDate,
+  formatIsoDate,
+  formatDayText,
+  formatPeriod,
+  type DateGranularity,
+} from "../../../lib/date-utils";
+import { useFormatLocale } from "../../../lib/format-locale";
+import { PeriodGrid, dayPickerLocale } from "./period-grid";
 
 export interface DateRangeParameterProps extends ExternalLabelProps {
   parameterName: string;
@@ -36,6 +43,8 @@ export interface DateRangeParameterProps extends ExternalLabelProps {
   /** Called when either bound changes. Empty strings mean no selection. */
   onChange: (from: string, to: string) => void;
   className?: string;
+  /** Day (default), Month (YYYY-MM or a bare YYYY) or Year (YYYY) bounds. */
+  granularity?: DateGranularity;
 }
 
 const DATE_PRESETS = [
@@ -72,6 +81,37 @@ const DATE_PRESETS = [
 
 const toIso = formatIsoDate;
 
+const PLACEHOLDER = "Pick a date range…";
+
+// A bound that is no day (an old shape from a link) is shown as given (#2159).
+function dayBound(raw: string, locale: string | undefined): string {
+  const date = parseIsoDate(raw);
+  return date ? formatDayText(date, locale) : raw;
+}
+
+function dayRangeLabel(
+  from: string,
+  to: string,
+  locale: string | undefined,
+): string {
+  if (!from) return to ? dayBound(to, locale) : PLACEHOLDER;
+  const start = dayBound(from, locale);
+  return to ? `${start} – ${dayBound(to, locale)}` : start;
+}
+
+function periodRangeLabel(
+  from: string,
+  to: string,
+  granularity: DateGranularity,
+  locale: string | undefined,
+): string {
+  if (!from)
+    return to ? formatPeriod(to, granularity, locale, "short") : PLACEHOLDER;
+  const start = formatPeriod(from, granularity, locale, "short");
+  if (!to || to === from) return start;
+  return `${start} – ${formatPeriod(to, granularity, locale, "short")}`;
+}
+
 /**
  * Date range picker parameter widget.
  * Sets two ISO date string parameters: {parameterName}_from and {parameterName}_to.
@@ -87,7 +127,10 @@ function DateRangeParameter({
   id,
   describedBy,
   invalid,
+  granularity = "day",
 }: DateRangeParameterProps) {
+  const locale = useFormatLocale();
+  const isDay = granularity === "day";
   const [open, setOpen] = React.useState(false);
   const labelId = labelledBy ?? `param-daterange-label-${parameterName}`;
   const clearId = React.useId();
@@ -107,17 +150,33 @@ function DateRangeParameter({
     if (range?.from && range?.to) setOpen(false);
   };
 
+  // A Month or Year range is two clicks on one grid: From, then To. The step
+  // is read off the value, so a clear or a link from outside resets it.
+  const handlePeriod = (v: string) => {
+    if (!from || to) {
+      onChange(v, "");
+      return;
+    }
+    // The strings sort in time order, so a To before the From swaps them.
+    if (v < from) onChange(v, from);
+    else onChange(from, v);
+    setOpen(false);
+  };
+
+  const handleWhole = (v: string) => {
+    onChange(v, v);
+    setOpen(false);
+  };
+
   const handlePreset = (preset: (typeof DATE_PRESETS)[0]) => {
     const { from: pFrom, to: pTo } = preset.getValue();
     onChange(toIso(pFrom), toIso(pTo));
     setOpen(false);
   };
 
-  let rangeLabel = "Pick a date range…";
-  if (fromDate) {
-    rangeLabel = format(fromDate, "MMM d, yyyy");
-    if (toDate) rangeLabel += ` – ${format(toDate, "MMM d, yyyy")}`;
-  }
+  const rangeLabel = isDay
+    ? dayRangeLabel(from, to, locale)
+    : periodRangeLabel(from, to, granularity, locale);
 
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -143,31 +202,42 @@ function DateRangeParameter({
               <span className="truncate">{rangeLabel}</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <div className="flex">
-              <div className="border-r p-2 space-y-1">
-                {DATE_PRESETS.map((preset) => (
-                  <Button
-                    key={preset.label}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-start text-sm"
-                    onClick={() => handlePreset(preset)}
-                  >
-                    {preset.label}
-                  </Button>
-                ))}
+          <PopoverContent className="w-auto p-0" align="start" {...nameProps}>
+            {isDay ? (
+              <div className="flex">
+                <div className="border-r p-2 space-y-1">
+                  {DATE_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.label}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start text-sm"
+                      onClick={() => handlePreset(preset)}
+                    >
+                      {preset.label}
+                    </Button>
+                  ))}
+                </div>
+                <Calendar
+                  autoFocus
+                  mode="range"
+                  defaultMonth={fromDate}
+                  selected={rangeValue}
+                  onSelect={handleCalendarSelect}
+                  locale={dayPickerLocale(locale)}
+                  numberOfMonths={2}
+                />
               </div>
-              <Calendar
-                autoFocus
-                mode="range"
-                defaultMonth={fromDate}
-                selected={rangeValue}
-                onSelect={handleCalendarSelect}
-                numberOfMonths={2}
+            ) : (
+              <PeriodGrid
+                granularity={granularity}
+                selected={[from, to].filter(Boolean)}
+                locale={locale}
+                onPick={handlePeriod}
+                onPickWhole={handleWhole}
               />
-            </div>
+            )}
           </PopoverContent>
         </Popover>
         {hasValue && (

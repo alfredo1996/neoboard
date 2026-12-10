@@ -50,6 +50,7 @@ function ParameterSelectPluginComponent({
         rangeMin={settings.rangeMin}
         rangeMax={settings.rangeMax}
         rangeStep={settings.rangeStep}
+        granularity={settings.granularity}
         placeholder={settings.placeholder || undefined}
         searchable={settings.searchable}
         widgetId={widgetId}

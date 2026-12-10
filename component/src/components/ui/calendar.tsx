@@ -53,6 +53,15 @@ const CalendarRoot: NonNullable<
   />
 );
 
+// v3.4: `has-[:focus]:` (the v4 `has-focus:` shorthand + `shadow-xs` silently
+// no-op under 3.4, leaving the dropdown with no keyboard-focus ring). Shared
+// with the Month grid's year menu, so the two read as one chip.
+export const DROPDOWN_ROOT_CLASS =
+  "has-[:focus]:border-ring border-input shadow-sm has-[:focus]:ring-ring has-[:focus]:ring-2 relative rounded-md border";
+export const DROPDOWN_CLASS = "bg-popover absolute inset-0 opacity-0";
+export const DROPDOWN_LABEL_CLASS =
+  "[&>svg]:text-muted-foreground flex h-8 items-center gap-1 rounded-md pl-2 pr-1 text-sm [&>svg]:size-3.5";
+
 const CalendarChevron: NonNullable<
   React.ComponentProps<typeof DayPicker>["components"]
 >["Chevron"] = ({ className, orientation, ...props }) => {
@@ -173,22 +182,11 @@ function Calendar({
           "flex h-[--cell-size] w-full items-center justify-center gap-1.5 text-sm font-medium",
           defaultClassNames.dropdowns,
         ),
-        dropdown_root: cn(
-          // v3.4: `has-[:focus]:` (the v4 `has-focus:` shorthand + `shadow-xs`
-          // silently no-op under 3.4, leaving the month/year dropdown with no
-          // keyboard-focus ring).
-          "has-[:focus]:border-ring border-input shadow-sm has-[:focus]:ring-ring has-[:focus]:ring-2 relative rounded-md border",
-          defaultClassNames.dropdown_root,
-        ),
-        dropdown: cn(
-          "bg-popover absolute inset-0 opacity-0",
-          defaultClassNames.dropdown,
-        ),
+        dropdown_root: cn(DROPDOWN_ROOT_CLASS, defaultClassNames.dropdown_root),
+        dropdown: cn(DROPDOWN_CLASS, defaultClassNames.dropdown),
         caption_label: cn(
           "select-none font-medium",
-          captionLayout === "label"
-            ? "text-sm"
-            : "[&>svg]:text-muted-foreground flex h-8 items-center gap-1 rounded-md pl-2 pr-1 text-sm [&>svg]:size-3.5",
+          captionLayout === "label" ? "text-sm" : DROPDOWN_LABEL_CLASS,
           defaultClassNames.caption_label,
         ),
         month_grid: "w-full",

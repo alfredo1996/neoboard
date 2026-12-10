@@ -52,6 +52,41 @@ The parameter name must match exactly. If your parameter widget is named `start_
 | Relative Date | **Date Picker**, mode Relative Date: presets such as Today or Last 7 days | Start and end, as `$param_<name>_from` and `$param_<name>_to` | Filter a rolling window |
 | Number Range | Dual-handle slider with a min, max and step | Low and high, as `$param_<name>_min` and `$param_<name>_max` | Filter between two numbers |
 
+## Date granularity
+
+A Single Date or Date Range selector has a **Granularity** setting beside Date Mode: Day (the default), Month or Year. NeoBoard writes the value as the reader picked it, and your query decides what it means. Changing the granularity clears the selector's value and default.
+
+| Granularity | Value | Example |
+|-------------|-------|---------|
+| Day | `YYYY-MM-DD` | `2019-03-15` |
+| Month | `YYYY-MM`, or a bare `YYYY` when the reader picks "All of 2019" | `2019-03`, `2019` |
+| Year | `YYYY` | `2019` |
+
+In a range, `$param_<name>_from` and `$param_<name>_to` carry the two values. Month and Year ranges take two clicks on one grid, From then To; "All of 2019" sets both to `2019`.
+
+Dates in the selector follow the dashboard's locale; the other words stay English.
+
+For a range named `period`, the two bounds are `$param_period_from` and `$param_period_to`. Compare the day as text, and cut it to the length the upper bound has, so `2019-06` ends on June 30 and `2019` on December 31. This works for all three shapes.
+
+**Cypher**
+
+```cypher
+MATCH (o:Order)
+WHERE toString(o.day) >= $param_period_from
+  AND left(toString(o.day), size($param_period_to)) <= $param_period_to
+RETURN o
+```
+
+**SQL**
+
+```sql
+SELECT * FROM orders
+WHERE to_char(order_day, 'YYYY-MM-DD') >= $param_period_from
+  AND left(to_char(order_day, 'YYYY-MM-DD'), length($param_period_to)) <= $param_period_to;
+```
+
+`2019-06-01` sorts after `2019-06` and `2019`, so the start needs no cut. A plain `date($param_period_to)` would read `2019-06` as June 1 and drop the rest of the month.
+
 ## Seed Queries
 
 For **Select** and **Multiselect** parameters, you write a seed query that populates the dropdown options. The seed query runs once when the dashboard loads.

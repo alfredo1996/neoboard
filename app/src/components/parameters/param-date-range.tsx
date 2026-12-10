@@ -7,16 +7,17 @@ interface ParamDateRangeProps {
   parameterName: string;
   actions: ParamActions;
   className?: string;
+  granularity?: "day" | "month" | "year";
 }
 
 export function ParamDateRange({
   parameterName,
   actions,
   className,
+  granularity,
 }: ParamDateRangeProps) {
   const rangeEntry = actions.currentEntry?.value as
-    | { from?: string; to?: string }
-    | undefined;
+    { from?: string; to?: string } | undefined;
   const fromVal = rangeEntry?.from ?? "";
   const toVal = rangeEntry?.to ?? "";
 
@@ -47,6 +48,7 @@ export function ParamDateRange({
       to={toVal}
       onChange={handleChange}
       className={className}
+      granularity={granularity}
     />
   );
 }

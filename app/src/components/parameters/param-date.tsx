@@ -7,12 +7,14 @@ interface ParamDateProps {
   parameterName: string;
   actions: ParamActions;
   className?: string;
+  granularity?: "day" | "month" | "year";
 }
 
 export function ParamDate({
   parameterName,
   actions,
   className,
+  granularity,
 }: ParamDateProps) {
   const dateValue = actions.currentEntry
     ? String(actions.currentEntry.value ?? "")
@@ -23,6 +25,7 @@ export function ParamDate({
       value={dateValue}
       onChange={(v) => (v ? actions.set(v) : actions.clear())}
       className={className}
+      granularity={granularity}
     />
   );
 }

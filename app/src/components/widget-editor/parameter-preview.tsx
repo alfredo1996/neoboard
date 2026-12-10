@@ -50,6 +50,8 @@ export function ParameterPreview({
 }: ParameterPreviewProps) {
   const parentParameterName =
     (chartOptions.parentParameterName as string) || undefined;
+  const previewGranularity = chartOptions.granularity as
+    "day" | "month" | "year" | undefined;
   // The value Test Seed Query binds, so the preview opens exactly when the
   // test can run and shows the options it loaded; none in the library (#1951).
   const { parentValue } = useCascadeParent(
@@ -90,6 +92,7 @@ export function ParameterPreview({
           <DatePickerParameter
             parameterName={paramWidgetName || "preview"}
             value=""
+            granularity={previewGranularity}
             onChange={() => {}}
           />
         )}
@@ -98,6 +101,7 @@ export function ParameterPreview({
             parameterName={paramWidgetName || "preview"}
             from=""
             to=""
+            granularity={previewGranularity}
             onChange={() => {}}
           />
         )}

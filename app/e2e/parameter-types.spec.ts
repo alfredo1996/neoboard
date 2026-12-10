@@ -47,6 +47,7 @@ async function createParamDashboard(
       h: number;
     }>;
   },
+  settings?: Record<string, unknown>,
 ) {
   const { id, cleanup } = await createTestDashboard(request, name);
   const putRes = await request.put(`/api/dashboards/${id}`, {
@@ -60,6 +61,7 @@ async function createParamDashboard(
             ...layoutWidgets,
           },
         ],
+        ...(settings ? { settings } : {}),
       },
     },
   });
@@ -331,6 +333,116 @@ test.describe("Parameter widget types", () => {
     } finally {
       await cleanup();
     }
+  });
+
+  // #2629: Month granularity on a dashboard set to Italiano. The rows come
+  // from Postgres text so the filter is the value exactly as picked.
+  test.describe("date selector in Month mode on an Italian dashboard", () => {
+    const MONTHS_SQL =
+      "SELECT m FROM (VALUES ('2018-12'), ('2019-02'), ('2019-03'), ('2019-04'), ('2020-03')) AS t(m) WHERE m LIKE $param_period || '%' ORDER BY m";
+
+    async function monthDashboard(request: APIRequestContext) {
+      return createParamDashboard(
+        request,
+        `param-date-month ${uid()}`,
+        {
+          widgets: [
+            {
+              id: "p-month",
+              chartType: "parameter-select",
+              connectionId: "conn-neo4j-001",
+              query: "",
+              settings: {
+                title: "Period",
+                chartOptions: {
+                  parameterType: "date",
+                  parameterName: "period",
+                  granularity: "month",
+                },
+              },
+            },
+            {
+              id: "t-month",
+              chartType: "table",
+              connectionId: "conn-pg-001",
+              query: MONTHS_SQL,
+              settings: { title: "Months" },
+            },
+          ],
+          gridLayout: [
+            { i: "p-month", x: 0, y: 0, w: 4, h: 3 },
+            { i: "t-month", x: 4, y: 0, w: 4, h: 6 },
+          ],
+        },
+        { locale: "it-IT" },
+      );
+    }
+
+    test("picking 2019 and March shows only 2019-03", async ({ page }) => {
+      const { id, cleanup } = await monthDashboard(page.request);
+      try {
+        await page.goto(`/${id}`);
+        const trigger = page
+          .locator('[data-widget-id="p-month"]')
+          .getByRole("button", { name: "Period", exact: true });
+        await expect(trigger).toBeVisible({ timeout: 15_000 });
+        await trigger.click();
+        await page
+          .getByRole("combobox", { name: "Choose the year", exact: true })
+          .selectOption("2019");
+        await page
+          .getByRole("button", { name: "marzo 2019", exact: true })
+          .click();
+
+        await expect(trigger).toContainText("marzo 2019");
+        const table = page.locator('[data-widget-id="t-month"]');
+        await expect(table.getByText("2019-03", { exact: true })).toBeVisible({
+          timeout: 10_000,
+        });
+        await expect(table.getByText("2019-02", { exact: true })).toHaveCount(
+          0,
+        );
+        await expect(table.getByText("2020-03", { exact: true })).toHaveCount(
+          0,
+        );
+      } finally {
+        await cleanup();
+      }
+    });
+
+    test("All of 2019 passes the bare year and shows all of 2019", async ({
+      page,
+    }) => {
+      const { id, cleanup } = await monthDashboard(page.request);
+      try {
+        await page.goto(`/${id}`);
+        const trigger = page
+          .locator('[data-widget-id="p-month"]')
+          .getByRole("button", { name: "Period", exact: true });
+        await expect(trigger).toBeVisible({ timeout: 15_000 });
+        await trigger.click();
+        await page
+          .getByRole("combobox", { name: "Choose the year", exact: true })
+          .selectOption("2019");
+        await page
+          .getByRole("button", { name: "All of 2019", exact: true })
+          .click();
+
+        const table = page.locator('[data-widget-id="t-month"]');
+        await expect(table.getByText("2019-04", { exact: true })).toBeVisible({
+          timeout: 10_000,
+        });
+        await expect(table.getByText("2019-02", { exact: true })).toBeVisible();
+        await expect(table.getByText("2018-12", { exact: true })).toHaveCount(
+          0,
+        );
+        await expect(table.getByText("2020-03", { exact: true })).toHaveCount(
+          0,
+        );
+      } finally {
+        await cleanup();
+      }
+    });
   });
 
   // ─────────────────────────────────────────────────────────────────────────

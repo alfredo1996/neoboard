@@ -31,6 +31,8 @@ export const parameterSelectSettingsSchema = z
     rangeStep: z.coerce.number().default(1),
     placeholder: z.string().optional(),
     searchable: z.boolean().default(true),
+    // `.catch`, not `.default`: a bad value must not lose the whole object (#2629).
+    granularity: z.enum(["day", "month", "year"]).catch("day"),
     rangeNumberType: z.enum(["integer", "float"]).default("integer"),
     // Preset names, never colours (#2368). `.catch`, not `.default`: any parse
     // failure sends safeParseSettings back to defaults for the WHOLE object,

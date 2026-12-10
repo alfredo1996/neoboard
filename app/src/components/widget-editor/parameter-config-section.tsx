@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
+import { useParameterStore } from "@/stores/parameter-store";
 import { normalizeParamName } from "@/lib/parameter/normalize-param-name";
 import {
   buildSeedExtraParams,
@@ -217,6 +218,21 @@ export function ParameterConfigSection({
     (chartOptions.parentParameterName as string) || undefined;
   const cascade = useCascadeParent(isLabMode ? undefined : parentParameterName);
   const parentHint = missingParentHint(parentParameterName, cascade, isLabMode);
+  // A value of one granularity means nothing in another, so the selector's
+  // value and its default are cleared (#2629).
+  const changeGranularity = (v: string) => {
+    onChartOptionsChange((prev) => ({
+      ...prev,
+      granularity: v,
+      defaultValue: undefined,
+    }));
+    // The Widget Library has no dashboard: the store holds another one's values.
+    if (isLabMode) return;
+    const name = normalizeParamName(paramWidgetName);
+    for (const key of [name, `${name}_from`, `${name}_to`]) {
+      useParameterStore.getState().clearParameter(key);
+    }
+  };
   return (
     <div className="space-y-4" data-testid="param-config-section">
       {/* Parameter Name opens the section: Save needs it (#2388) */}
@@ -262,18 +278,38 @@ export function ParameterConfigSection({
       {/* Date mode (only for date) */}
       {paramUIType === "date" && (
         <div className="space-y-1.5">
-          <Label>Date Mode</Label>
+          <Label htmlFor="param-date-mode">Date Mode</Label>
           <Select
             value={dateSub}
             onValueChange={(v) => onDateSubChange(v as DateSubType)}
           >
-            <SelectTrigger>
+            <SelectTrigger id="param-date-mode">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="single">Single Date</SelectItem>
               <SelectItem value="range">Date Range</SelectItem>
               <SelectItem value="relative">Relative Date</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {/* Granularity (Single and Range only: Relative has none, #2629) */}
+      {paramUIType === "date" && dateSub !== "relative" && (
+        <div className="space-y-1.5">
+          <Label htmlFor="param-granularity">Granularity</Label>
+          <Select
+            value={(chartOptions.granularity as string) ?? "day"}
+            onValueChange={changeGranularity}
+          >
+            <SelectTrigger id="param-granularity">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="day">Day</SelectItem>
+              <SelectItem value="month">Month</SelectItem>
+              <SelectItem value="year">Year</SelectItem>
             </SelectContent>
           </Select>
         </div>
