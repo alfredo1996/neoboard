@@ -17,6 +17,10 @@ import {
  * `.serial` (it runs alone) and removes what it saved in a `finally`. The
  * model is a stub server on a free port: no real model is called.
  */
+// The provider is workspace-wide: the first test saves one and the second
+// needs none, so they run one after the other even with two workers.
+test.describe.configure({ mode: "serial" });
+
 let stub: StubModelServer;
 test.beforeAll(async () => {
   stub = await startStubModelServer();
