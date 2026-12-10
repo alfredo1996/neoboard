@@ -870,13 +870,11 @@ describe("card options (#2394)", () => {
       expect(getState().describeNote?.previous).toBeNull();
     });
 
-    it("clears the note and the unrun flag; a run clears only the flag", () => {
+    it("a run clears only the unrun flag; the note stays", () => {
       getState().writeDescribed("q", terms);
       getState().markDescribeRun();
       expect(getState().describeUnrun).toBeNull();
       expect(getState().describeNote).not.toBeNull();
-      getState().clearDescribe();
-      expect(getState().describeNote).toBeNull();
     });
 
     it.each(["resetForAdd", "loadFromWidget"])(

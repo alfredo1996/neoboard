@@ -150,7 +150,6 @@ export interface WidgetEditorState {
   writeDescribed: (query: string, terms: DescribeNote["terms"]) => void;
   /** Put the text Describe replaced back; it stays unrun if it was unrun. */
   restoreDescribed: () => void;
-  clearDescribe: () => void;
   markDescribeRun: () => void;
   setTitle: (t: string) => void;
   setCardBackground: (b: CardBackground) => void;
@@ -376,7 +375,6 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
         describeUnrun: n.previousUnrun ? n.previous : null,
       };
     }),
-  clearDescribe: () => set({ describeNote: null, describeUnrun: null }),
   markDescribeRun: () => set({ describeUnrun: null }),
   setTitle: (t) => set({ title: t }),
   setCardBackground: (b) => set({ cardBackground: b }),
