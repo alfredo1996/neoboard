@@ -140,9 +140,9 @@ const DESCRIPTOR_RULES: Rule<ConnectorPlugin>[] = [
     broken: ({ queryBuilder: b }) =>
       b !== undefined &&
       !(
-        typeof b.build === "function" &&
-        typeof b.options === "function" &&
-        Array.isArray(b.steps?.measures)
+        typeof b?.build === "function" &&
+        typeof b?.options === "function" &&
+        Array.isArray(b?.steps?.measures)
       ),
     problem: () => "queryBuilder needs steps, options() and build()",
   },

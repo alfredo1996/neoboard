@@ -9,22 +9,32 @@
  */
 
 import {
+  FILTER_OPERATORS,
+  fieldsClauses,
   freshName,
+  limitClause,
+  orderClause,
   outputNames,
   parameterToken,
+  QueryBuilderRefusal,
   stepAlias,
   type BuilderPicks,
   type FieldOptions,
-  type FilterOp,
   type QueryBuilder,
   type SchemaTerm,
   type StepOptions,
 } from "@neoboard/connector-sdk";
 
-/** The Cypher that reads a parameter as a property of this type. */
+/**
+ * The Cypher that reads a parameter as a property of this type. A number is
+ * read as a float, which compares with Integer and Float properties by value
+ * and keeps a fraction (`toInteger` cut 30.5 to 30); text that is no number
+ * reads as null, so it matches no row. Time and LocalTime are left out: a
+ * date selector cannot be read as a time of day, and `time()` raises on it.
+ */
 const CAST: Record<string, (p: string) => string> = {
-  Long: (p) => `toInteger(${p})`,
-  Integer: (p) => `toInteger(${p})`,
+  Long: (p) => `toFloat(${p})`,
+  Integer: (p) => `toFloat(${p})`,
   Double: (p) => `toFloat(${p})`,
   Float: (p) => `toFloat(${p})`,
   String: (p) => `toString(${p})`,
@@ -34,27 +44,25 @@ const CAST: Record<string, (p: string) => string> = {
   Date: (p) => `date(datetime(${p}))`,
   DateTime: (p) => `datetime(${p})`,
   LocalDateTime: (p) => `localdatetime(datetime(${p}))`,
-  Time: (p) => `time(${p})`,
-  LocalTime: (p) => `localtime(${p})`,
 };
 const NUMERIC = new Set(["Long", "Integer", "Double", "Float"]);
-const OPS: Record<FilterOp, string> = {
-  "=": "=",
-  "!=": "<>",
-  "<": "<",
-  "<=": "<=",
-  ">": ">",
-  ">=": ">=",
-};
 
 /**
  * A name as a quoted identifier. A backslash is refused: Neo4j reads
  * ``` inside a quoted identifier as a backtick, which would end the
- * quote (measured on 5.26, see `quoteIdent` in the schema reader).
+ * quote (measured on 5.26, see `quoteIdent` in the schema reader). So is
+ * `$param_`, which the text rewrite would take for a parameter.
  */
 function q(name: string): string {
   if (name.includes("\\")) {
-    throw new Error(`"${name}" holds a backslash, which Cypher cannot quote`);
+    throw new QueryBuilderRefusal(
+      `"${name}" holds a backslash, which Cypher cannot quote`,
+    );
+  }
+  if (name.includes("$param_")) {
+    throw new QueryBuilderRefusal(
+      `"${name}" holds "$param_" and cannot be used`,
+    );
   }
   return "`" + name.replaceAll("`", "``") + "`";
 }
@@ -67,16 +75,20 @@ const propertyType = (terms: SchemaTerm[], entity: string, field: string) =>
       t.parentKey === `entity:${entity}`,
   )?.type;
 
+/**
+ * Every property can be grouped and listed; a filter needs a type it can
+ * cast to, a measure a number.
+ */
 function fieldOptions(terms: SchemaTerm[], entity: string): FieldOptions[] {
   return terms.flatMap((t) => {
     if (t.kind !== "property" || t.parentKey !== `entity:${entity}`) return [];
-    if (t.key.includes("\\") || !t.type || !CAST[t.type]) return [];
+    if (t.key.includes("\\")) return [];
     return [
       {
         field: t.key,
         group: true,
-        filter: true,
-        measures: NUMERIC.has(t.type)
+        filter: t.type !== undefined && t.type in CAST,
+        measures: NUMERIC.has(t.type ?? "")
           ? (["sum", "avg", "min", "max"] as const).slice()
           : [],
       },
@@ -96,82 +108,85 @@ function matchOf(picks: BuilderPicks): string {
   return `MATCH ${bind}(a:${q(start)})${hops.join("")}`;
 }
 
+/**
+ * Each filter holds when its selector is empty (null) or the comparison does,
+ * as a selector set to "empty means no filter" binds null (#2628).
+ */
 function whereOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
   const entities = [picks.path.start, ...picks.path.steps.map((s) => s.entity)];
   const tests = (picks.filters ?? []).map((f) => {
     const type = propertyType(terms, entities[f.step], f.field) ?? "";
     const cast = CAST[type];
-    if (!cast) throw new Error(`"${f.field}" has no type a filter can use`);
-    return `${stepAlias(f.step)}.${q(f.field)} ${OPS[f.op]} ${cast(parameterToken(f.parameter))}`;
+    if (!cast) {
+      throw new QueryBuilderRefusal(
+        `"${f.field}" has no type a filter can use`,
+      );
+    }
+    const param = parameterToken(f.parameter);
+    return `(${param} IS NULL OR ${stepAlias(f.step)}.${q(f.field)} ${FILTER_OPERATORS[f.op]} ${cast(param)})`;
   });
   return tests.length > 0 ? ` WHERE ${tests.join(" AND ")}` : "";
 }
 
-const limitOf = (rows: number | undefined) =>
-  rows === undefined ? "" : ` LIMIT ${rows}`;
+const at = (step: number, field: string) => `${stepAlias(step)}.${q(field)}`;
 
-/** Sort by the measure (largest first unless told) or the group, ties by group. */
-function orderOf(
-  picks: Extract<BuilderPicks, { shape: "measureByGroup" }>,
-  group: string,
-  measure: string,
+function fieldsQuery(
+  head: string,
+  picks: Extract<BuilderPicks, { shape: "fields" }>,
+  names: string[],
 ): string {
-  const { by, direction } = picks.sort ?? { by: "measure", direction: "desc" };
-  const dir = direction === "desc" ? " DESC" : "";
-  return by === "measure"
-    ? ` ORDER BY ${q(measure)}${dir}, ${q(group)}`
-    : ` ORDER BY ${q(group)}${dir}`;
+  const { columns, order } = fieldsClauses(picks, names, at, q);
+  return `${head} RETURN DISTINCT ${columns} ORDER BY ${order}${limitClause(picks.rows)}`;
 }
 
-function build(picks: BuilderPicks, terms: SchemaTerm[]): string {
-  const head = matchOf(picks) + whereOf(picks, terms);
-  const at = (step: number, field: string) => `${stepAlias(step)}.${q(field)}`;
+type Measured = Exclude<BuilderPicks, { shape: "fields" | "path" }>;
+
+/**
+ * Each entity once per group: duplicates go before the aggregate. A count can
+ * say so in one call; the others take the distinct (entity, value) rows first,
+ * under generated names that no output name can be.
+ */
+function measureQuery(head: string, picks: Measured): string {
   const names = outputNames(picks);
-
-  if (picks.shape === "path") {
-    return `${head} RETURN p${limitOf(picks.rows ?? 50)}`;
-  }
-
-  if (picks.shape === "fields") {
-    const cols = picks.fields.map(
-      (f, i) => `${at(f.step, f.field)} AS ${q(names.fields![i])}`,
-    );
-    const dir = picks.sort?.direction === "desc" ? " DESC" : "";
-    const order = names.fields!.map((n) => q(n) + dir).join(", ");
-    return `${head} RETURN DISTINCT ${cols.join(", ")} ORDER BY ${order}${limitOf(picks.rows)}`;
-  }
-
   const m = picks.measure;
   const measure = q(names.measure!);
-  // Each entity once per group: duplicates go before the aggregate. A count
-  // can say so in one call; the others take the distinct (entity, value) rows
-  // first, under generated names that no output name can be.
+  const grouped = picks.shape === "measureByGroup";
+  const order = grouped
+    ? orderClause(picks.sort, names.group!, names.measure!, q) +
+      limitClause(picks.rows)
+    : "";
+
   if (m.fn === "count") {
     const counted = `count(DISTINCT ${stepAlias(m.step)}) AS ${measure}`;
-    if (picks.shape === "measure") return `${head} RETURN ${counted}`;
-    return (
-      `${head} RETURN ${at(picks.group.step, picks.group.field)} AS ${q(names.group!)}, ${counted}` +
-      orderOf(picks, names.group!, names.measure!) +
-      limitOf(picks.rows)
-    );
+    if (!grouped) return `${head} RETURN ${counted}`;
+    return `${head} RETURN ${at(picks.group.step, picks.group.field)} AS ${q(names.group!)}, ${counted}${order}`;
   }
 
   const taken = new Set(
     [names.group, names.measure].filter(Boolean) as string[],
   );
   const [g, k, v] = ["_g", "_k", "_v"].map((n) => freshName(n, taken));
-  const value = `${at(m.step, m.field)} AS ${v}`;
   const entity = `${stepAlias(m.step)} AS ${k}`;
-  if (picks.shape === "measure") {
+  const value = `${at(m.step, m.field)} AS ${v}`;
+  if (!grouped) {
     return `${head} WITH DISTINCT ${entity}, ${value} RETURN ${m.fn}(${v}) AS ${measure}`;
   }
   const group = `${at(picks.group.step, picks.group.field)} AS ${g}`;
   return (
     `${head} WITH DISTINCT ${group}, ${entity}, ${value} ` +
-    `RETURN ${g} AS ${q(names.group!)}, ${m.fn}(${v}) AS ${measure}` +
-    orderOf(picks, names.group!, names.measure!) +
-    limitOf(picks.rows)
+    `RETURN ${g} AS ${q(names.group!)}, ${m.fn}(${v}) AS ${measure}${order}`
   );
+}
+
+function build(picks: BuilderPicks, terms: SchemaTerm[]): string {
+  const head = matchOf(picks) + whereOf(picks, terms);
+  if (picks.shape === "path") {
+    return `${head} RETURN p${limitClause(picks.rows ?? 50)}`;
+  }
+  if (picks.shape === "fields") {
+    return fieldsQuery(head, picks, outputNames(picks).fields!);
+  }
+  return measureQuery(head, picks);
 }
 
 export const neo4jQueryBuilder: QueryBuilder = {

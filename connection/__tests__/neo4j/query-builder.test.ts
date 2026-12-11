@@ -3,6 +3,7 @@ import {
   toTerms,
   type BuilderPicks,
   type QueryParams,
+  QueryBuilderRefusal,
   type SchemaTerm,
 } from "@neoboard/connector-sdk";
 import { getNeo4jAuth, NEO4J_TEST_CONNECTION_CONFIG } from "../utils/setup";
@@ -32,6 +33,7 @@ CREATE (o1)-[:QB_HAS]->(:QbItem {sku: 'i1'}), (o1)-[:QB_HAS]->(:QbItem {sku: 'i2
        (o2)-[:QB_HAS]->(:QbItem {sku: 'i3'}),
        (o3)-[:QB_HAS]->(:QbItem {sku: 'i4'}), (o3)-[:QB_HAS]->(:QbItem {sku: 'i5'}),
        (o3)-[:QB_HAS]->(:QbItem {sku: 'i6'}), (o4)-[:QB_HAS]->(:QbItem {sku: 'i7'})
+CREATE (:QbEvent {at: localdatetime('2021-03-01T10:00:00'), t: time('10:00:00Z'), lt: localtime('10:00'), n: 1})
 CREATE (ann)-[:QB_KNOWS]->(bob), (bob)-[:QB_KNOWS]->(cy)
 CREATE (:\`Qb\`\`Odd\` {\`na\`\`me x\`: 'p', \`order\`: 7, a: 'p', count: 3, \`sum\`: 5})
 `;
@@ -63,31 +65,35 @@ const placed = (over: Record<string, unknown> = {}): Partial<BuilderPicks> => ({
   ...over,
 });
 
-beforeAll(async () => {
+/** Runs one statement on its own driver and closes both, even when it fails. */
+async function exec(statement: string) {
   const driver = neo4j.driver(
     auth.uri,
     neo4j.auth.basic(auth.username, auth.password),
   );
-  const session = driver.session();
-  await session.run(FIXTURE);
-  await session.close();
-  await driver.close();
+  try {
+    const session = driver.session();
+    try {
+      await session.run(statement);
+    } finally {
+      await session.close();
+    }
+  } finally {
+    await driver.close();
+  }
+}
+
+beforeAll(async () => {
+  await exec(FIXTURE);
   const schema = await new Neo4jSchemaManager().fetchSchema(auth);
   terms = toTerms(schema);
 });
 
-afterAll(async () => {
-  const driver = neo4j.driver(
-    auth.uri,
-    neo4j.auth.basic(auth.username, auth.password),
-  );
-  const session = driver.session();
-  await session.run(
+afterAll(() =>
+  exec(
     "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Qb') DETACH DELETE n",
-  );
-  await session.close();
-  await driver.close();
-});
+  ),
+);
 
 describe("the Cypher query builder", () => {
   it("writes the approved form for a count by group", () => {
@@ -108,7 +114,7 @@ describe("the Cypher query builder", () => {
       terms,
     );
     expect(text).toBe(
-      "MATCH (a:`Movie`)<-[:`ACTED_IN`]-(b:`Person`) WHERE a.`released` >= toInteger($param_year) RETURN b.`name` AS `name`, count(DISTINCT a) AS `count` ORDER BY `count` DESC, `name` LIMIT 10",
+      "MATCH (a:`Movie`)<-[:`ACTED_IN`]-(b:`Person`) WHERE ($param_year IS NULL OR a.`released` >= toFloat($param_year)) RETURN b.`name` AS `name`, count(DISTINCT a) AS `count` ORDER BY `count` DESC, `name` LIMIT 10",
     );
   });
 
@@ -246,12 +252,125 @@ describe("the Cypher query builder", () => {
       );
     });
 
+    it("F1: a fractional selector compares numerically, never truncated", async () => {
+      const f = [{ step: 0, field: "age", op: ">=", parameter: "p" }] as never;
+      // 30.5 keeps Bob (41) and drops Ann (30); truncating to 30 kept both.
+      expect(await count(f, { param_p: 30.5 })).toBe(1);
+      expect(await count(f, { param_p: "30.5" })).toBe(1);
+    });
+
+    it("F1: text that is no number matches no row, as it does on the table connector", async () => {
+      const f = [{ step: 0, field: "age", op: ">=", parameter: "p" }] as never;
+      expect(await count(f, { param_p: "2021-01-01" })).toBe(0);
+    });
+
+    it("F2: a filter whose selector is empty (null) keeps every row", async () => {
+      const f = [
+        { step: 0, field: "age", op: ">=", parameter: "p" },
+        { step: 0, field: "since", op: "<", parameter: "q" },
+      ] as never;
+      expect(await count(f, { param_p: null, param_q: null })).toBe(3);
+      expect(await count(f, { param_p: 30, param_q: null })).toBe(2);
+    });
+
     it("= and != on a text field", async () => {
       const f = (op: string) =>
         [{ step: 0, field: "country", op, parameter: "p" }] as never;
       expect(await count(f("="), { param_p: "IT" })).toBe(2);
       expect(await count(f("!="), { param_p: "IT" })).toBe(1);
     });
+  });
+
+  describe("F1: the casts of the date and time kinds, on a live database", () => {
+    const events = (field: string, value: unknown) =>
+      rowsOf(
+        {
+          shape: "measure",
+          path: { start: "QbEvent", steps: [] },
+          measure: { fn: "count", step: 0 },
+          filters: [{ step: 0, field, op: ">=", parameter: "p" }],
+        },
+        { param_p: value },
+      ).then((r) => Number(String(r[0].count)));
+
+    it.each([
+      ["a bare day", "2021-03-01", 1],
+      ["a day after it", "2021-03-02", 0],
+      ["an ISO instant", "2021-03-01T10:00:00.000Z", 1],
+    ])("a LocalDateTime property against %s", async (_n, value, expected) => {
+      expect(await events("at", value)).toBe(expected);
+    });
+
+    it("offers no filter on Time or LocalTime, which a date selector cannot be cast to", () => {
+      const [start] = builder.options({ start: "QbEvent", steps: [] }, terms);
+      for (const f of ["t", "lt"]) {
+        expect(start.fields.find((x) => x.field === f)).toMatchObject({
+          group: true,
+          filter: false,
+        });
+      }
+      expect(start.fields.find((x) => x.field === "at")?.filter).toBe(true);
+    });
+  });
+
+  it("F4: a count counts each entity once even over a fan-out", async () => {
+    // Orders by country over customer -> order -> item: IT has 3 orders, FR 1,
+    // though the items repeat each order. Without DISTINCT: IT 4, FR 3.
+    const rows = await rowsOf({
+      shape: "measureByGroup",
+      path: {
+        start: "QbCustomer",
+        steps: [
+          { relationship: "QB_PLACED", direction: "out", entity: "QbOrder" },
+          { relationship: "QB_HAS", direction: "out", entity: "QbItem" },
+        ],
+      },
+      group: { step: 0, field: "country" },
+      measure: { fn: "count", step: 1 },
+    });
+    expect(
+      Object.fromEntries(rows.map((r) => [r.country, Number(String(r.count))])),
+    ).toEqual({ IT: 3, FR: 1 });
+  });
+
+  it("F9: a sum over no rows is 0", async () => {
+    const rows = await rowsOf(
+      {
+        shape: "measure",
+        path: { start: "QbCustomer", steps: [] },
+        measure: { fn: "sum", step: 0, field: "age" },
+        filters: [{ step: 0, field: "age", op: ">", parameter: "p" }],
+      },
+      { param_p: 1000 },
+    );
+    // Number(null) is 0, so say it is not null first.
+    expect(rows[0].age).not.toBeNull();
+    expect(Number(rows[0].age)).toBe(0);
+  });
+
+  it("F6: no name the builder writes can hold $param_, even one it joins up itself", () => {
+    expect(() =>
+      builder.build(
+        {
+          shape: "fields",
+          path: {
+            start: "QbCustomer",
+            steps: [
+              {
+                relationship: "QB_PLACED",
+                direction: "out",
+                entity: "QbOrder",
+              },
+            ],
+          },
+          fields: [
+            { step: 0, field: "x$param" },
+            { step: 1, field: "x$param" },
+          ],
+        },
+        terms,
+      ),
+    ).toThrow(QueryBuilderRefusal);
   });
 
   it("E5: odd names, and names shared by a group, a measure and a key, build valid text", async () => {
@@ -298,6 +417,28 @@ describe("the Cypher query builder", () => {
     });
     expect(name).toMatchObject({ group: true, filter: true, measures: [] });
     expect(start.count).toBe(true);
+  });
+
+  it("F8: a field of an unknown or list type can still be grouped and listed, not filtered", () => {
+    const odd: SchemaTerm[] = [
+      { kind: "entity", key: "T", parentKey: "" },
+      { kind: "property", key: "untyped", parentKey: "entity:T" },
+      {
+        kind: "property",
+        key: "tags",
+        parentKey: "entity:T",
+        type: "StringArray",
+      },
+      { kind: "property", key: "where", parentKey: "entity:T", type: "Point" },
+    ];
+    const [t] = builder.options({ start: "T", steps: [] }, odd);
+    expect(
+      t.fields.map((f) => [f.field, f.group, f.filter, f.measures]),
+    ).toEqual([
+      ["untyped", true, false, []],
+      ["tags", true, false, []],
+      ["where", true, false, []],
+    ]);
   });
 
   it("refuses to write a name with a backslash, which Cypher reads inside quotes", () => {

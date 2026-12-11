@@ -1229,7 +1229,7 @@ const SPEC = {
           "text for `picks`. Every picked name must be in the caller's visible Model for this connection; the steps and fields must be " +
           "what the connector declares. A filter names a dashboard parameter by name (`[A-Za-z0-9_]+`) and never carries a value; names " +
           "holding `$param_` are not offered and are refused. A connection whose connector has no query builder is refused (400). " +
-          "Reads no data and sends nothing outside NeoBoard, so it writes no audit entry and has no rate limit; it never logs the picks or the text.",
+          "Reads no rows: it reads the connection's structure through the same five-minute schema cache as the Model pane (a miss contacts the database once), writes no audit entry and has no rate limit; it never logs the picks or the text.",
         requestBody: jsonBody("#/components/schemas/QueryBuilderRequest"),
         responses: {
           200: jsonResponse(

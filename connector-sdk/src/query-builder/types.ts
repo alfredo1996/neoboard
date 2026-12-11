@@ -125,8 +125,8 @@ export interface QueryBuilder {
   /** The fields each step of `path` offers, from the connector's own terms. */
   options(path: BuilderPath, terms: SchemaTerm[]): StepOptions[];
   /**
-   * The query text for picks already checked against `options`. Throws an
-   * `Error` with a message for a name it cannot write.
+   * The query text for picks already checked against `options`. Throws a
+   * `QueryBuilderRefusal` for a name it cannot write.
    */
   build(picks: BuilderPicks, terms: SchemaTerm[]): string;
 }

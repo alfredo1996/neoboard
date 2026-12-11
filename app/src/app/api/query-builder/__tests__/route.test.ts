@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
-import { registerConnector } from "@neoboard/connection";
+import { QueryBuilderRefusal, registerConnector } from "@neoboard/connection";
+import { GroundingStructureUnavailableError } from "@/lib/ontology/grounding";
 import type {
   ConnectorPlugin,
   QueryBuilder,
@@ -49,6 +50,34 @@ const make = (steps: QueryBuilder["steps"], tag: string): QueryBuilder => ({
     })),
   build: () => `BUILT-${tag}`,
 });
+// A connector that needs the primary key to offer a sum, as a table one does:
+// it reads the key from the terms it is handed.
+const keyed: QueryBuilder = {
+  ...make(
+    {
+      ...{
+        follow: true,
+        filter: true,
+        measures: ["count", "sum"],
+        path: false,
+        sort: true,
+        rows: true,
+      },
+    } as QueryBuilder["steps"],
+    "keyed",
+  ),
+  options: (path, terms) =>
+    [path.start, ...path.steps.map((s) => s.entity)].map((entity) => {
+      const hasKey = terms.some(
+        (t) => t.primaryKey && t.parentKey === `entity:${entity}`,
+      );
+      return {
+        entity,
+        count: true,
+        fields: fieldsOf(entity, terms, hasKey ? ["sum"] : []),
+      };
+    }),
+};
 const FULL = {
   follow: true,
   filter: true,
@@ -64,6 +93,7 @@ beforeAll(() => {
     ...base("stub-full"),
     queryBuilder: make(FULL, "full"),
   });
+  registerConnector({ ...base("stub-keyed"), queryBuilder: keyed });
   registerConnector({
     ...base("stub-partial"),
     // Nothing but a count by group: no follow, no filter, no sort.
@@ -98,7 +128,7 @@ const TERMS: SchemaTerm[] = [
   e("Secret"),
   p("Shop", "city"),
   p("Sale", "qty"),
-  p("Sale", "id"), // the key: hidden below
+  { ...p("Sale", "id"), primaryKey: true }, // the key: hidden below
   p("Sale", "x$param_y"),
   {
     kind: "relationship",
@@ -242,9 +272,16 @@ describe("action: build", () => {
     expect(await data(res)).toEqual({ query: "BUILT-full" });
   });
 
-  it("E6: a hidden key column does not block a sum", async () => {
-    // `id` is hidden and is what a connector would key the sum on; nobody picked it.
+  it("E6: a hidden key column does not block a sum: the connector gets the whole terms, not the visible ones", async () => {
+    // `id` is hidden and is what a keyed connector sums on; nobody picked it.
+    // Handing it `model.visible` would drop the key, and the sum would be refused.
+    m.model.mockResolvedValue(model("stub-keyed"));
     expect((await ask({ action: "build", picks: picks() })).status).toBe(200);
+    const offered = await data(await ask({ action: "options", path }));
+    expect(
+      offered.path[0].fields.map((f: { measures: string[] }) => f.measures),
+    ).toContainEqual(["sum"]);
+    // The key itself is still not a pick.
     const picked = picks({ group: { step: 0, field: "id" } });
     expect((await ask({ action: "build", picks: picked })).status).toBe(400);
   });
@@ -280,10 +317,6 @@ describe("action: build", () => {
       picks({
         filters: [{ step: 0, field: "qty", op: ">=", parameter: "$param_x" }],
       }),
-    ],
-    [
-      "a fourth relationship",
-      picks({ path: { start: "Sale", steps: Array(4).fill(path.steps[0]) } }),
     ],
     [
       "a sum of a field the connector offers no sum of",
@@ -325,18 +358,43 @@ describe("action: build", () => {
     expect((await ask({ action: "build", picks: picks() })).status).toBe(200);
   });
 
-  it("answers 400 and no text when the connector cannot write a name", async () => {
+  it("answers 400 when the connector refuses a name, and no text", async () => {
     registerConnector({
-      ...base("stub-throws"),
+      ...base("stub-refuses"),
       queryBuilder: {
         ...make(FULL, "x"),
         build: () => {
-          throw new Error("cannot quote");
+          throw new QueryBuilderRefusal("cannot quote");
         },
       },
     });
-    m.model.mockResolvedValue(model("stub-throws"));
+    m.model.mockResolvedValue(model("stub-refuses"));
     const res = await ask({ action: "build", picks: picks() });
     expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toContain("cannot quote");
+  });
+
+  it("answers 500 without the message when the connector's builder breaks", async () => {
+    registerConnector({
+      ...base("stub-breaks"),
+      queryBuilder: {
+        ...make(FULL, "x"),
+        build: () => {
+          throw new TypeError("Cannot read properties of undefined (secret)");
+        },
+      },
+    });
+    m.model.mockResolvedValue(model("stub-breaks"));
+    const res = await ask({ action: "build", picks: picks() });
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("secret");
+  });
+});
+
+describe("a connection whose structure cannot be read", () => {
+  it("answers 502, whatever is asked", async () => {
+    m.model.mockRejectedValue(new GroundingStructureUnavailableError("c1"));
+    expect((await ask({ action: "options" })).status).toBe(502);
+    expect((await ask({ action: "build", picks: picks() })).status).toBe(502);
   });
 });

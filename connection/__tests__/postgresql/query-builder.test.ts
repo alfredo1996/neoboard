@@ -5,6 +5,7 @@ import {
 import {
   AuthType,
   DEFAULT_CONNECTION_CONFIG,
+  QueryBuilderRefusal,
   toTerms,
   type BuilderPicks,
   type SchemaTerm,
@@ -32,6 +33,9 @@ CREATE TABLE order_tags (order_id int REFERENCES orders(id), tag_id int REFERENC
                          PRIMARY KEY (order_id, tag_id));
 CREATE TABLE people (id int PRIMARY KEY, name text, boss_id int REFERENCES people(id));
 CREATE TABLE nokey (x text, n int);
+CREATE TABLE arr (id int PRIMARY KEY, nums numeric(10,2)[], names text[], vs character varying[], tss timestamp[]);
+CREATE TYPE mood AS ENUM ('ok', 'sad');
+CREATE TABLE moods (id int PRIMARY KEY, m mood, t time, iv interval, j jsonb, js json);
 CREATE TABLE "we""ird" ("id" int PRIMARY KEY, "a" text, "sum" int, "g" text,
                         "k1" int, "m" int, "select" text, "na me" text);
 
@@ -44,6 +48,7 @@ INSERT INTO items VALUES (1,1,'i1',5),(1,2,'i2',5),(2,1,'i3',7),
 INSERT INTO tags VALUES (1,'red'),(2,'blue');
 INSERT INTO order_tags VALUES (1,1),(1,2),(2,1);
 INSERT INTO people VALUES (1,'Boss',NULL),(2,'Emp',1);
+INSERT INTO moods VALUES (1,'ok','10:00','1 day','{"a":1}','{"a":1}'),(2,'ok','11:00','2 days','{"a":2}','{"a":2}'),(3,'sad','12:00','1 day','{"a":1}','{"a":1}');
 INSERT INTO nokey VALUES ('p',1),('p',2),('q',3);
 INSERT INTO "we""ird" VALUES (1,'p',5,'gg',1,2,'s','n1'),(2,'p',6,'gg',1,2,'s','n2');
 `;
@@ -127,10 +132,10 @@ describe("the SQL query builder", () => {
         terms,
       ),
     ).toBe(
-      'SELECT g AS "country", sum(m) AS "total" FROM (' +
+      'SELECT g AS "country", coalesce(sum(m), 0) AS "total" FROM (' +
         'SELECT DISTINCT a."country" AS g, b."id" AS k1, b."total" AS m ' +
         'FROM "customers" a JOIN "orders" b ON b."customer_id" = a."id" ' +
-        'WHERE b."placed_at" >= $param_from::timestamp) t ' +
+        'WHERE ($param_from::text IS NULL OR b."placed_at" >= $param_from::timestamp)) t ' +
         'GROUP BY g ORDER BY "total" DESC, "country" LIMIT 10',
     );
   });
@@ -296,6 +301,23 @@ describe("the SQL query builder", () => {
       expect(await count(field, ">=", value)).toBe(expected);
     });
 
+    it("F1: a fractional selector compares numerically, never truncated", async () => {
+      expect(await count("age", ">=", 30.5)).toBe(1);
+      expect(await count("age", ">=", "30.5")).toBe(1);
+      expect(await count("age", ">=", " 30.5 ")).toBe(1);
+    });
+
+    it("F1: text that is no number matches no row instead of failing, as on the graph connector", async () => {
+      expect(await count("age", ">=", "2021-01-01")).toBe(0);
+      expect(await count("age", ">=", "NaN")).toBe(0);
+    });
+
+    it("F2: a filter whose selector is empty (null) keeps every row", async () => {
+      expect(await count("age", ">=", null)).toBe(3);
+      expect(await count("since", "<", null)).toBe(3);
+      expect(await count("country", "=", null)).toBe(3);
+    });
+
     it("= and != on a text field", async () => {
       expect(await count("country", "=", "IT")).toBe(2);
       expect(await count("country", "!=", "IT")).toBe(1);
@@ -335,15 +357,16 @@ describe("the SQL query builder", () => {
   });
 
   describe("a table with no primary key", () => {
-    it("offers a count of rows and sums of its own, but only on its own", () => {
+    const noKey = (all: SchemaTerm[]) =>
+      all.filter((t) => !(t.parentKey === "entity:orders" && t.primaryKey));
+    it("F3: offers a count of rows and nothing else, alone or in a join", () => {
       const [only] = builder.options({ start: "nokey", steps: [] }, terms);
       expect(only.count).toBe(true);
-      expect(only.fields.find((f) => f.field === "n")?.measures).toEqual([
-        "sum",
-        "avg",
-        "min",
-        "max",
-      ]);
+      expect(only.fields.every((f) => f.measures.length === 0)).toBe(true);
+      expect(only.fields.find((f) => f.field === "n")).toMatchObject({
+        group: true,
+        filter: true,
+      });
       const [, joined] = builder.options(
         {
           start: "customers",
@@ -355,9 +378,9 @@ describe("the SQL query builder", () => {
             },
           ],
         },
-        terms.filter((t) => !(t.parentKey === "entity:orders" && t.primaryKey)),
+        noKey(terms),
       );
-      expect(joined.count).toBe(false);
+      expect(joined.count).toBe(true);
       expect(joined.fields.every((f) => f.measures.length === 0)).toBe(true);
     });
 
@@ -384,5 +407,129 @@ describe("the SQL query builder", () => {
       filter: true,
       measures: [],
     });
+  });
+});
+
+describe("the SQL query builder: findings of the review", () => {
+  it("F4: a count counts each entity once even over a fan-out", async () => {
+    // Orders by country over customers -> orders -> items: IT 3, FR 1.
+    // Without DISTINCT the items repeat each order: IT 4, FR 3.
+    const rows = await rowsOf({
+      shape: "measureByGroup",
+      path: viaItems,
+      group: { step: 0, field: "country" },
+      measure: { fn: "count", step: 1 },
+    });
+    expect(
+      Object.fromEntries(rows.map((r) => [r.country, n(r.count)])),
+    ).toEqual({ IT: 3, FR: 1 });
+  });
+
+  it("F9: a sum over no rows is 0, as on the graph connector", async () => {
+    const rows = await rowsOf(
+      {
+        shape: "measure",
+        path: { start: "customers", steps: [] },
+        measure: { fn: "sum", step: 0, field: "age" },
+        filters: [{ step: 0, field: "age", op: ">", parameter: "p" }],
+      },
+      { param_p: 1000 },
+    );
+    // Number(null) is 0, so say it is not null first.
+    expect(rows[0].age).not.toBeNull();
+    expect(n(rows[0].age)).toBe(0);
+  });
+
+  it("F6: no name the builder writes can hold $param_, even one it joins up itself", () => {
+    expect(() =>
+      builder.build(
+        {
+          shape: "fields",
+          path: orders,
+          fields: [
+            { step: 0, field: "x$param" },
+            { step: 1, field: "x$param" },
+          ],
+        },
+        terms,
+      ),
+    ).toThrow(QueryBuilderRefusal);
+    // A key column the connector itself reads is checked too.
+    const keyed = terms.map((t) =>
+      t.parentKey === "entity:orders" && t.key === "id"
+        ? { ...t, key: "id$param_" }
+        : t,
+    );
+    expect(() =>
+      builder.build(
+        {
+          shape: "measure",
+          path: orders,
+          measure: { fn: "sum", step: 1, field: "total" },
+        },
+        keyed,
+      ),
+    ).toThrow(QueryBuilderRefusal);
+  });
+
+  it("F7: an array column is offered no filter and no measure", () => {
+    const [start] = builder.options({ start: "arr", steps: [] }, terms);
+    for (const f of ["nums", "names", "vs", "tss"]) {
+      expect(start.fields.find((x) => x.field === f)).toMatchObject({
+        filter: false,
+        measures: [],
+      });
+    }
+  });
+
+  it("F8: an enum, a time, an interval and jsonb can be grouped and listed, not filtered; json cannot be grouped", async () => {
+    const [start] = builder.options({ start: "moods", steps: [] }, terms);
+    const by = (f: string) => start.fields.find((x) => x.field === f);
+    for (const f of ["m", "t", "iv", "j"]) {
+      expect(by(f)).toMatchObject({ group: true, filter: false, measures: [] });
+    }
+    expect(by("js")).toBeUndefined();
+    const rows = await rowsOf({
+      shape: "measureByGroup",
+      path: { start: "moods", steps: [] },
+      group: { step: 0, field: "m" },
+      measure: { fn: "count", step: 0 },
+    });
+    expect(rows.map((r) => [r.m, n(r.count)])).toEqual([
+      ["ok", 2],
+      ["sad", 1],
+    ]);
+  });
+
+  it("F12: three relationships through a join table", async () => {
+    // customers <- orders <- order_tags -> tags: the alias d and the third join.
+    const rows = await rowsOf({
+      shape: "fields",
+      path: {
+        start: "customers",
+        steps: [
+          { relationship: PLACED, direction: "in", entity: "orders" },
+          {
+            relationship: fk("order_tags", "order_id", "orders"),
+            direction: "in",
+            entity: "order_tags",
+          },
+          {
+            relationship: fk("order_tags", "tag_id", "tags"),
+            direction: "out",
+            entity: "tags",
+          },
+        ],
+      },
+      fields: [
+        { step: 0, field: "name" },
+        { step: 3, field: "label" },
+      ],
+    });
+    expect(rows.map((r) => [r.name, r.label])).toEqual([
+      ["Ann", "blue"],
+      ["Ann", "red"],
+      ["Bob", "red"],
+    ]);
   });
 });

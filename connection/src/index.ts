@@ -69,6 +69,7 @@ export {
   checkPicks,
   checkPath,
   followOptions,
+  QueryBuilderRefusal,
   MAX_RELATIONSHIPS,
   MAX_FILTERS,
 } from "@neoboard/connector-sdk";

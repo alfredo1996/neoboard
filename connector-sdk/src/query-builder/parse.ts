@@ -38,7 +38,8 @@ function measure(v: unknown, steps: number) {
   if (!isObj(v) || !MEASURE_FNS.includes(v.fn as never)) {
     return fail("measure: unknown measure");
   }
-  if (v.fn === "count") return { fn: "count", step: step(v.step, steps, "measure") };
+  if (v.fn === "count")
+    return { fn: "count", step: step(v.step, steps, "measure") };
   return { fn: v.fn, ...fieldRef(v, steps, "measure") };
 }
 
@@ -56,7 +57,9 @@ function pathOf(v: unknown): BuilderPath {
       !isName(s.entity) ||
       (s.direction !== "out" && s.direction !== "in")
     ) {
-      return fail("path: a step needs a relationship, a direction and an entity");
+      return fail(
+        "path: a step needs a relationship, a direction and an entity",
+      );
     }
     return {
       relationship: s.relationship,
@@ -81,37 +84,59 @@ function filterOf(v: unknown, steps: number) {
   };
 }
 
+function filtersOf(input: unknown, steps: number) {
+  const filters = input ?? [];
+  if (!Array.isArray(filters) || filters.length > MAX_FILTERS) {
+    fail(`filters: at most ${MAX_FILTERS}`);
+  }
+  return (filters as unknown[]).map((f) => filterOf(f, steps));
+}
+
+function sortOf(s: unknown) {
+  if (
+    !isObj(s) ||
+    (s.by !== "measure" && s.by !== "group") ||
+    (s.direction !== "asc" && s.direction !== "desc")
+  ) {
+    fail("sort: by measure or group, asc or desc");
+  }
+  return { by: (s as Obj).by, direction: (s as Obj).direction };
+}
+
+function rowsOf(r: unknown) {
+  if (
+    !Number.isInteger(r) ||
+    (r as number) < 1 ||
+    (r as number) > MAX_PICK_ROWS
+  ) {
+    fail(`rows: a whole number from 1 to ${MAX_PICK_ROWS}`);
+  }
+  return r;
+}
+
+function fieldsOf(f: unknown, steps: number) {
+  if (!Array.isArray(f) || f.length < 1 || f.length > 20) {
+    fail("fields: from 1 to 20 fields");
+  }
+  return (f as unknown[]).map((x) => fieldRef(x, steps, "fields"));
+}
+
+/** What every shape shares: the path, the filters, the sort and the rows. */
+function commonOf(input: Obj, path: BuilderPath): Obj {
+  const filters = filtersOf(input.filters, path.steps.length);
+  return {
+    path,
+    ...(filters.length > 0 && { filters }),
+    ...(input.sort !== undefined && { sort: sortOf(input.sort) }),
+    ...(input.rows !== undefined && { rows: rowsOf(input.rows) }),
+  };
+}
+
 function build(input: unknown): BuilderPicks {
   if (!isObj(input)) return fail("picks: an object is needed");
   const path = pathOf(input.path);
   const n = path.steps.length;
-  const common: Obj = { path };
-
-  const filters = input.filters ?? [];
-  if (!Array.isArray(filters) || filters.length > MAX_FILTERS) {
-    fail(`filters: at most ${MAX_FILTERS}`);
-  }
-  if ((filters as unknown[]).length > 0) {
-    common.filters = (filters as unknown[]).map((f) => filterOf(f, n));
-  }
-  if (input.sort !== undefined) {
-    const s = input.sort;
-    if (
-      !isObj(s) ||
-      (s.by !== "measure" && s.by !== "group") ||
-      (s.direction !== "asc" && s.direction !== "desc")
-    ) {
-      fail("sort: by measure or group, asc or desc");
-    }
-    common.sort = { by: (s as Obj).by, direction: (s as Obj).direction };
-  }
-  if (input.rows !== undefined) {
-    const r = input.rows;
-    if (!Number.isInteger(r) || (r as number) < 1 || (r as number) > MAX_PICK_ROWS) {
-      fail(`rows: a whole number from 1 to ${MAX_PICK_ROWS}`);
-    }
-    common.rows = r;
-  }
+  const common = commonOf(input, path);
 
   switch (input.shape) {
     case "measureByGroup":
@@ -122,18 +147,17 @@ function build(input: unknown): BuilderPicks {
         measure: measure(input.measure, n),
       } as BuilderPicks;
     case "measure":
-      return { ...common, shape: "measure", measure: measure(input.measure, n) } as BuilderPicks;
-    case "fields": {
-      const f = input.fields;
-      if (!Array.isArray(f) || f.length < 1 || f.length > 20) {
-        fail("fields: from 1 to 20 fields");
-      }
+      return {
+        ...common,
+        shape: "measure",
+        measure: measure(input.measure, n),
+      } as BuilderPicks;
+    case "fields":
       return {
         ...common,
         shape: "fields",
-        fields: (f as unknown[]).map((x) => fieldRef(x, n, "fields")),
+        fields: fieldsOf(input.fields, n),
       } as BuilderPicks;
-    }
     case "path":
       return { ...common, shape: "path" } as BuilderPicks;
     default:

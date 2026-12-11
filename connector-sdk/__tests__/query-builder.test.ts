@@ -5,6 +5,7 @@ import {
   outputNames,
   parameterToken,
   parsePicks,
+  QueryBuilderRefusal,
   stepAlias,
 } from "../src/query-builder";
 import type {
@@ -52,7 +53,9 @@ const stepsOf = (path: { start: string; steps: { entity: string }[] }) =>
       entity,
       count: true,
       fields: terms
-        .filter((t) => t.kind === "property" && t.parentKey === `entity:${entity}`)
+        .filter(
+          (t) => t.kind === "property" && t.parentKey === `entity:${entity}`,
+        )
         .map((t) => ({
           field: t.key,
           group: true,
@@ -99,44 +102,65 @@ describe("parsePicks", () => {
   });
 
   it.each([
-    ["a fourth relationship", {
-      ...byActor,
-      path: {
-        start: "Person",
-        steps: Array.from({ length: 4 }, () => ({
-          relationship: "KNOWS",
-          direction: "out",
-          entity: "Person",
-        })),
+    [
+      "a fourth relationship",
+      {
+        ...byActor,
+        path: {
+          start: "Person",
+          steps: Array.from({ length: 4 }, () => ({
+            relationship: "KNOWS",
+            direction: "out",
+            entity: "Person",
+          })),
+        },
       },
-    }],
-    ["a fourth filter", {
-      ...byActor,
-      filters: Array.from({ length: 4 }, () => byActor.filters![0]),
-    }],
+    ],
+    [
+      "a fourth filter",
+      {
+        ...byActor,
+        filters: Array.from({ length: 4 }, () => byActor.filters![0]),
+      },
+    ],
     ["an unknown shape", { ...byActor, shape: "pie" }],
-    ["an unknown operator", {
-      ...byActor,
-      filters: [{ ...byActor.filters![0], op: "LIKE" }],
-    }],
-    ["a parameter holding a space", {
-      ...byActor,
-      filters: [{ ...byActor.filters![0], parameter: "a b" }],
-    }],
-    ["a parameter holding a $", {
-      ...byActor,
-      filters: [{ ...byActor.filters![0], parameter: "x$param_y" }],
-    }],
-    ["a step outside the path", {
-      ...byActor,
-      group: { step: 2, field: "name" },
-    }],
+    [
+      "an unknown operator",
+      {
+        ...byActor,
+        filters: [{ ...byActor.filters![0], op: "LIKE" }],
+      },
+    ],
+    [
+      "a parameter holding a space",
+      {
+        ...byActor,
+        filters: [{ ...byActor.filters![0], parameter: "a b" }],
+      },
+    ],
+    [
+      "a parameter holding a $",
+      {
+        ...byActor,
+        filters: [{ ...byActor.filters![0], parameter: "x$param_y" }],
+      },
+    ],
+    [
+      "a step outside the path",
+      {
+        ...byActor,
+        group: { step: 2, field: "name" },
+      },
+    ],
     ["a fractional row count", { ...byActor, rows: 1.5 }],
     ["a sum with no field", { ...byActor, measure: { fn: "sum", step: 0 } }],
-    ["a value in place of a parameter", {
-      ...byActor,
-      filters: [{ ...byActor.filters![0], parameter: 1999 }],
-    }],
+    [
+      "a value in place of a parameter",
+      {
+        ...byActor,
+        filters: [{ ...byActor.filters![0], parameter: 1999 }],
+      },
+    ],
   ])("refuses %s", (_name, input) => {
     expect(parsePicks(input).ok).toBe(false);
   });
@@ -165,7 +189,9 @@ describe("checkPicks", () => {
       ...byActor,
       path: {
         start: "Movie",
-        steps: [{ relationship: "ACTED_IN", direction: "out", entity: "Person" }],
+        steps: [
+          { relationship: "ACTED_IN", direction: "out", entity: "Person" },
+        ],
       },
     };
     expect(checkPicks(wrong, ctx())).toMatch(/ACTED_IN/);
@@ -199,7 +225,10 @@ describe("checkPicks", () => {
     expect(checkPicks(byActor, ctx({ builder: noSum }))).toMatch(/sum/);
     const noPath = { ...builder, steps: { ...builder.steps, path: false } };
     expect(
-      checkPicks({ shape: "path", path: { start: "Movie", steps: [] } }, ctx({ builder: noPath })),
+      checkPicks(
+        { shape: "path", path: { start: "Movie", steps: [] } },
+        ctx({ builder: noPath }),
+      ),
     ).toMatch(/path/);
   });
 
@@ -214,7 +243,9 @@ describe("checkPicks", () => {
   it("offers a sum the connector declares though it has no key concept", () => {
     // `options` says sum is on; nothing in the check looks for a key.
     const noKey = terms.filter((t) => t.key !== "id");
-    expect(checkPicks(byActor, ctx({ terms: noKey, visible: noKey }))).toBeUndefined();
+    expect(
+      checkPicks(byActor, ctx({ terms: noKey, visible: noKey })),
+    ).toBeUndefined();
   });
 
   it("refuses a name that holds $param_, which the text rewrite would catch", () => {
@@ -244,10 +275,9 @@ describe("followOptions", () => {
 
   it("leaves out a relationship or a landing entity the caller cannot see", () => {
     const noMovie = terms.filter((t) => t.key !== "Movie");
-    expect(followOptions("Person", terms, noMovie).map((o) => o.entity)).toEqual([
-      "Person",
-      "Person",
-    ]);
+    expect(
+      followOptions("Person", terms, noMovie).map((o) => o.entity),
+    ).toEqual(["Person", "Person"]);
   });
 });
 
@@ -297,11 +327,33 @@ describe("the builder on a plugin", () => {
   };
 
   it("reaches the browser as a flag, never as code", () => {
-    expect(toDescriptor({ ...plugin, queryBuilder: builder }).supportsQueryBuilder).toBe(true);
+    expect(
+      toDescriptor({ ...plugin, queryBuilder: builder }).supportsQueryBuilder,
+    ).toBe(true);
     expect(toDescriptor(plugin).supportsQueryBuilder).toBeUndefined();
-    expect(JSON.stringify(toDescriptor({ ...plugin, queryBuilder: builder }))).not.toMatch(
-      /build/,
+    // JSON.stringify drops functions, so look at the keys of the object itself.
+    const descriptor = toDescriptor({ ...plugin, queryBuilder: builder });
+    expect(Object.keys(descriptor)).not.toEqual(
+      expect.arrayContaining(["queryBuilder"]),
     );
+    for (const leaked of ["steps", "options", "build", "queryBuilder"]) {
+      expect(descriptor).not.toHaveProperty(leaked);
+    }
+  });
+
+  it("a null builder is a descriptor error, not a TypeError", () => {
+    expect(() =>
+      createConnectorRegistry().register({
+        ...plugin,
+        queryBuilder: null as never,
+      }),
+    ).toThrow(/Connector "t": queryBuilder needs steps/);
+  });
+
+  it("a refusal is its own type, so a route can tell it from a bug", () => {
+    expect(new QueryBuilderRefusal("no")).toBeInstanceOf(Error);
+    expect(new QueryBuilderRefusal("no")).toBeInstanceOf(QueryBuilderRefusal);
+    expect(new Error("no")).not.toBeInstanceOf(QueryBuilderRefusal);
   });
 
   it("is refused at registration when it is not a builder", () => {
@@ -309,6 +361,8 @@ describe("the builder on a plugin", () => {
     expect(() =>
       registry.register({ ...plugin, queryBuilder: { steps: {} } as never }),
     ).toThrow(/queryBuilder/);
-    expect(() => registry.register({ ...plugin, queryBuilder: builder })).not.toThrow();
+    expect(() =>
+      registry.register({ ...plugin, queryBuilder: builder }),
+    ).not.toThrow();
   });
 });
