@@ -64,6 +64,12 @@ export interface ConnectorDescriptor {
   graphExpansion?: { query: string; nodeIdParam: string };
   /** Does this connector support write queries? */
   supportsWrite?: boolean;
+  /**
+   * Does this connector write queries from picks (#1696)? Set by
+   * `toDescriptor` when the plugin has a `queryBuilder`; the builder itself is
+   * code and never leaves the server.
+   */
+  supportsQueryBuilder?: boolean;
   /** Every value the connector reads from its config bag. */
   fields: ConnectorField[];
 }
@@ -119,10 +125,13 @@ function pick<T extends object, K extends keyof T>(
  * the browser. Copies only the keys the contract declares, so nothing else an
  * author hung on the plugin object can ride along.
  */
-export function toDescriptor(plugin: ConnectorDescriptor): ConnectorDescriptor {
+export function toDescriptor(
+  plugin: ConnectorDescriptor & { queryBuilder?: unknown },
+): ConnectorDescriptor {
   const { graphExpansion } = plugin;
   return {
     ...pick(plugin, DESCRIPTOR_KEYS),
+    ...(plugin.queryBuilder ? { supportsQueryBuilder: true } : {}),
     ...(graphExpansion && {
       graphExpansion: {
         query: graphExpansion.query,

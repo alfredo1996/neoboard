@@ -2200,3 +2200,24 @@ describe("POST /api/ai/generate-query (#2418)", () => {
     expect(r.description).toContain(`\`${reason}\``);
   });
 });
+
+describe("POST /api/query-builder (#1696)", () => {
+  const post = (
+    SPEC.paths as unknown as Record<
+      string,
+      { post: { description: string; responses: Record<string, unknown> } }
+    >
+  )["/api/query-builder"].post;
+
+  it("says it reads no rows, only the structure through the schema cache, writes no audit entry and carries no value", () => {
+    expect(post.description).toContain("Reads no rows");
+    expect(post.description).toContain("schema cache");
+    expect(post.description).not.toContain("sends nothing outside");
+    expect(post.description).toContain("no audit entry");
+    expect(post.description).toContain("never carries a value");
+  });
+
+  it.each(["400", "401", "403", "404", "502"])("documents status %s", (s) => {
+    expect(post.responses[s]).toBeDefined();
+  });
+});

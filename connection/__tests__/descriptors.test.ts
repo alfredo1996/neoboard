@@ -271,7 +271,11 @@ describe("plugin = descriptor + factories", () => {
     ],
   ])("%s", (_type, path, exportName, descriptor) => {
     const plugin = require(path)[exportName];
-    expect(toDescriptor(plugin)).toEqual(descriptor);
+    // The builder's presence, as a flag; its code stays on the server (#1696).
+    expect(toDescriptor(plugin)).toEqual({
+      ...descriptor,
+      supportsQueryBuilder: true,
+    });
     expect(typeof plugin.createModule).toBe("function");
     expect(typeof plugin.createSchemaManager).toBe("function");
     // The old per-plugin spellings are gone — they live in `fields` now.

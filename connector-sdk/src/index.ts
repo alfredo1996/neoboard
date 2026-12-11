@@ -127,6 +127,48 @@ export type {
 } from "./generalized/connector-plugin";
 export { createConnectorRegistry } from "./generalized/connector-plugin";
 
+/// Query builder (#1696): picks as data, and the optional builder contract
+export {
+  parsePicks,
+  parsePath,
+  checkPicks,
+  checkPath,
+  followOptions,
+  FILTER_OPERATORS,
+  fieldsClauses,
+  limitClause,
+  orderClause,
+  QueryBuilderRefusal,
+  stepAlias,
+  parameterToken,
+  freshName,
+  outputNames,
+  PARAMETER_NAME,
+  MAX_RELATIONSHIPS,
+  MAX_FILTERS,
+  DEFAULT_PATH_ROWS,
+  MAX_PICK_ROWS,
+  MEASURE_FNS,
+  FILTER_OPS,
+} from "./query-builder";
+export type {
+  BuilderPicks,
+  BuilderPath,
+  BuilderFilter,
+  BuilderSort,
+  BuilderSteps,
+  CheckContext,
+  FieldOptions,
+  FieldRef,
+  FilterOp,
+  Measure,
+  MeasureFn,
+  OutputNames,
+  PathStep,
+  QueryBuilder,
+  StepOptions,
+} from "./query-builder";
+
 /// Connector type constants
 
 /// Query-safety conformance harness (#1122)

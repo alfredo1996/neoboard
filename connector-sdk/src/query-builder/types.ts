@@ -1,0 +1,132 @@
+/**
+ * The query builder (#1696): the picks a creator makes, as plain data, and the
+ * optional contract a connector implements to turn them into query text.
+ *
+ * Nothing here is a query. A pick names things in the connection's Model (an
+ * entity, a relationship, a field) and, for a filter, a dashboard parameter by
+ * NAME. No value ever travels in a pick, so none can reach query text.
+ */
+
+import type { SchemaTerm } from "../schema/terms";
+
+/** Relationships followed after the start entity. */
+export const MAX_RELATIONSHIPS = 3;
+/** Filters in one set of picks; all of them must hold. */
+export const MAX_FILTERS = 3;
+/** Rows a path returns when the picks name no count. */
+export const DEFAULT_PATH_ROWS = 50;
+/** The most rows a pick may ask for; the query executor caps a run anyway. */
+export const MAX_PICK_ROWS = 10_000;
+
+export const MEASURE_FNS = ["count", "sum", "avg", "min", "max"] as const;
+export type MeasureFn = (typeof MEASURE_FNS)[number];
+
+export const FILTER_OPS = ["=", "!=", "<", "<=", ">", ">="] as const;
+export type FilterOp = (typeof FILTER_OPS)[number];
+
+/**
+ * One relationship followed. `out` follows the relationship's join from its
+ * `from` entity to its `to` entity, `in` the other way; `entity` is where the
+ * step lands. A self-reference needs the direction, and a graph relationship
+ * type that joins several pairs needs the landing entity.
+ */
+export interface PathStep {
+  relationship: string;
+  direction: "out" | "in";
+  entity: string;
+}
+
+/** A start entity and the relationships followed from it, one after another. */
+export interface BuilderPath {
+  start: string;
+  steps: PathStep[];
+}
+
+/**
+ * A field of one STEP of the path: 0 is the start entity, 1 the entity the
+ * first relationship lands on. The same entity may appear at two steps.
+ */
+export interface FieldRef {
+  step: number;
+  field: string;
+}
+
+export type Measure =
+  | { fn: "count"; step: number }
+  | { fn: Exclude<MeasureFn, "count">; step: number; field: string };
+
+export interface BuilderFilter extends FieldRef {
+  op: FilterOp;
+  /** A dashboard parameter's name, `[A-Za-z0-9_]+`; written as `$param_<name>`. */
+  parameter: string;
+}
+
+export interface BuilderSort {
+  by: "measure" | "group";
+  direction: "asc" | "desc";
+}
+
+interface CommonPicks {
+  path: BuilderPath;
+  filters?: BuilderFilter[];
+  sort?: BuilderSort;
+  /** Optional; a path returns {@link DEFAULT_PATH_ROWS} without it. */
+  rows?: number;
+}
+
+/** The four shapes a set of picks can take. */
+export type BuilderPicks = CommonPicks &
+  (
+    | { shape: "measureByGroup"; group: FieldRef; measure: Measure }
+    | { shape: "measure"; measure: Measure }
+    | { shape: "fields"; fields: FieldRef[] }
+    | { shape: "path" }
+  );
+
+/** Which steps a connector can build. The app renders only what is true. */
+export interface BuilderSteps {
+  /** Follow relationships (a path longer than the start entity). */
+  follow: boolean;
+  filter: boolean;
+  /** The measures it can write; `count` included when it counts. */
+  measures: MeasureFn[];
+  /** Return the path itself (graph elements). */
+  path: boolean;
+  sort: boolean;
+  rows: boolean;
+}
+
+/** What one field of one step offers. */
+export interface FieldOptions {
+  field: string;
+  group: boolean;
+  filter: boolean;
+  /** The measures this field can take (never `count`, which counts entities). */
+  measures: Exclude<MeasureFn, "count">[];
+}
+
+/** What one step of a path offers. */
+export interface StepOptions {
+  entity: string;
+  /** Can this entity be counted, once per group? */
+  count: boolean;
+  fields: FieldOptions[];
+}
+
+/**
+ * The optional builder of a connector (#1696). It declares what it can build
+ * and writes every clause itself: its identifiers quoted for its language, one
+ * alias per step, the cast of a filter's parameter to the field's type, the
+ * parameter as `$param_<name>`. NeoBoard infers nothing from a key, a type or
+ * a language.
+ */
+export interface QueryBuilder {
+  steps: BuilderSteps;
+  /** The fields each step of `path` offers, from the connector's own terms. */
+  options(path: BuilderPath, terms: SchemaTerm[]): StepOptions[];
+  /**
+   * The query text for picks already checked against `options`. Throws a
+   * `QueryBuilderRefusal` for a name it cannot write.
+   */
+  build(picks: BuilderPicks, terms: SchemaTerm[]): string;
+}

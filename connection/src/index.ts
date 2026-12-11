@@ -62,3 +62,23 @@ export {
   describeConnectionTerms,
   toConnectorError,
 } from "./connector-registry";
+/// Query builder (#1696): picks as data, their check, and the builder contract
+export {
+  parsePicks,
+  parsePath,
+  checkPicks,
+  checkPath,
+  followOptions,
+  QueryBuilderRefusal,
+  MAX_RELATIONSHIPS,
+  MAX_FILTERS,
+} from "@neoboard/connector-sdk";
+export type {
+  BuilderPicks,
+  BuilderPath,
+  PathStep,
+  BuilderSteps,
+  StepOptions,
+  FieldOptions,
+  QueryBuilder,
+} from "@neoboard/connector-sdk";
