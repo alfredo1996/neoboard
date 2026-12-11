@@ -33,6 +33,7 @@ import {
   type ConnectorField,
 } from "./descriptor";
 import type { SchemaManager } from "../schema/types";
+import type { QueryBuilder } from "../query-builder/types";
 
 /**
  * Connector plugin — the contract a connector must satisfy.
@@ -69,6 +70,14 @@ export type ConnectorPlugin = ConnectorDescriptor & {
    * `createErrorClassifier` builds one from tables of codes and phrases.
    */
   classifyError?: ClassifyError;
+
+  /**
+   * Write queries from a creator's picks (#1696). Optional: a connector
+   * without one shows no builder. It declares which steps it can build and
+   * which fields of a path can be grouped, filtered and measured, and writes
+   * every clause itself.
+   */
+  queryBuilder?: QueryBuilder;
 };
 
 /**
@@ -126,6 +135,16 @@ const DESCRIPTOR_RULES: Rule<ConnectorPlugin>[] = [
       graphExpansion !== undefined &&
       !(isText(graphExpansion?.query) && isText(graphExpansion?.nodeIdParam)),
     problem: () => "graphExpansion needs a query and a nodeIdParam",
+  },
+  {
+    broken: ({ queryBuilder: b }) =>
+      b !== undefined &&
+      !(
+        typeof b.build === "function" &&
+        typeof b.options === "function" &&
+        Array.isArray(b.steps?.measures)
+      ),
+    problem: () => "queryBuilder needs steps, options() and build()",
   },
   {
     // Without graph data the graph chart is never offered: the query could never run.

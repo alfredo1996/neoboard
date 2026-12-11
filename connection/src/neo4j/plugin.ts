@@ -8,6 +8,7 @@ import { neo4jDescriptor } from "./descriptor";
 import { Neo4jConnectionModule } from "./Neo4jConnectionModule";
 import { Neo4jSchemaManager } from "../schema/neo4j-schema";
 import { classifyNeo4jError } from "./classify-error";
+import { neo4jQueryBuilder } from "./query-builder";
 
 export const neo4jPlugin: ConnectorPlugin = {
   ...neo4jDescriptor,
@@ -21,4 +22,6 @@ export const neo4jPlugin: ConnectorPlugin = {
   },
 
   classifyError: classifyNeo4jError,
+
+  queryBuilder: neo4jQueryBuilder,
 };

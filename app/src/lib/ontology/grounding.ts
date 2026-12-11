@@ -75,7 +75,7 @@ const languageOf = (type: string) => getConnector(type)?.queryLanguage ?? "";
  * hidden entity or relationship (a hidden head takes its properties with it,
  * as `filterGroups` does).
  */
-function visibleOf(terms: OntologyTerm[]) {
+export function visibleOf(terms: OntologyTerm[]) {
   const hiddenHeads = new Set(
     terms.filter((t) => t.hidden).map((t) => `${t.kind}:${t.key}`),
   );

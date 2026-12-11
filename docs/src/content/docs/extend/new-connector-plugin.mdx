@@ -495,6 +495,46 @@ export function describeMyDbTerms(): SchemaTerm[] {
 
 A term is `{ kind, key, parentKey, type?, primaryKey?, joins? }`. `key` is the name you report and must stay the same across refreshes, because a saved meaning is matched to it. A property's `parentKey` is `entity:<key>` or `relationship:<key>` of the term it belongs to. A relationship is one term per relationship type (or one per foreign key), carrying `joins: [{ from, to }]`: a graph type lists every entity pair it joins, and a table join also names its columns so a query can be written from it. Name a foreign key after its target, `orders(customer_id)->customers(id)`, so two keys on the same columns never collide. A connector with no schema manager gets a Model page that says it does not describe its structure.
 
+### Writing queries from picks (optional)
+
+A connector can let a creator build a query by picking instead of typing (#1696). Add a `queryBuilder` to the plugin and NeoBoard offers it for connections of your type; without one the connection simply has no builder, and the route that serves it answers 400.
+
+The picks are plain data and carry no text: a start entity and up to three relationships followed one after another (each step names its relationship, its direction along the relationship's join, and the entity it lands on), then one of four shapes (a measure grouped by a field, a measure alone, a list of fields as distinct rows, or the path itself), up to three filters, a sort and a row count. A filter compares a field with a dashboard parameter **by name**; no value ever travels in a pick. Every pick names a _step_ of the path, so the same entity can appear twice.
+
+```ts
+import type { QueryBuilder } from "@neoboard/connector-sdk";
+
+export const queryBuilder: QueryBuilder = {
+  // What you can write. The app shows only what is true here.
+  steps: {
+    follow: true,
+    filter: true,
+    measures: ["count", "sum", "avg", "min", "max"],
+    path: false, // can you return the path itself (graph elements)?
+    sort: true,
+    rows: true,
+  },
+  // For a path: per step, which fields can be grouped, filtered and measured,
+  // and with which measures. Read your own types; NeoBoard infers nothing.
+  options(path, terms) {
+    /* StepOptions[]: one per step of the path */
+  },
+  // Picks the app has already checked: write the text.
+  build(picks, terms) {
+    /* a query string, with a filter as `$param_<name>` */
+  },
+};
+```
+
+What `build` must do:
+
+- **Quote every name** for your language, and generate the names inside the query (one alias per step: `stepAlias(0)` is `a`, then `b`, `c`, `d`). Names come from the connection's terms and are the only thing written besides parameter tokens.
+- **Write a filter as `$param_<name>`**, cast to the field's type. A date or text selector sends text; a number field compared with text must not silently match nothing.
+- **Count each entity once per group** when it aggregates, so a sum over a path that fans out does not count a row twice. `outputNames(picks)` gives the column names, unique within the result.
+- **Throw an `Error`** for a name you cannot write; the route answers 400 with its message.
+
+NeoBoard checks the picks before calling you (`checkPicks`): every picked name must be in the caller's visible Model, the steps must be declared in `steps`, and each field must be offered by `options`. Key and join columns come from your own terms even when a creator hides them. A name that holds `$param_` is never offered, because the parameter rewrite would take it for one. Your descriptor reaches the browser with `supportsQueryBuilder: true`; the builder itself stays on the server.
+
 ## 6. The plugin object
 
 The package's default export is the `ConnectorPlugin`: the descriptor plus the factories that need the driver. `createModule` is the only place a driver gets instantiated, and it is the only method NeoBoard calls with credentials.

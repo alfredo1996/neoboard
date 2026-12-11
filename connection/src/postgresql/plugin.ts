@@ -8,6 +8,7 @@ import { postgresDescriptor } from "./descriptor";
 import { PostgresConnectionModule } from "./PostgresConnectionModule";
 import { PostgresSchemaManager } from "../schema/pg-schema";
 import { classifyPostgresError } from "./classify-error";
+import { postgresQueryBuilder } from "./query-builder";
 
 export const postgresPlugin: ConnectorPlugin = {
   ...postgresDescriptor,
@@ -21,4 +22,6 @@ export const postgresPlugin: ConnectorPlugin = {
   },
 
   classifyError: classifyPostgresError,
+
+  queryBuilder: postgresQueryBuilder,
 };

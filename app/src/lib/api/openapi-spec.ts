@@ -1218,6 +1218,35 @@ const SPEC = {
         },
       },
     },
+    "/api/query-builder": {
+      post: {
+        tags: ["Query"],
+        summary:
+          "What can be picked for a path, or the query text for a set of picks",
+        description:
+          "Not for a reader (#1696). `action: options` answers what the connection's connector can build (`steps`), the visible entities to " +
+          "start from, what can be followed from the end of `path` and the fields each step of it offers; `action: build` answers the query " +
+          "text for `picks`. Every picked name must be in the caller's visible Model for this connection; the steps and fields must be " +
+          "what the connector declares. A filter names a dashboard parameter by name (`[A-Za-z0-9_]+`) and never carries a value; names " +
+          "holding `$param_` are not offered and are refused. A connection whose connector has no query builder is refused (400). " +
+          "Reads no data and sends nothing outside NeoBoard, so it writes no audit entry and has no rate limit; it never logs the picks or the text.",
+        requestBody: jsonBody("#/components/schemas/QueryBuilderRequest"),
+        responses: {
+          200: jsonResponse(
+            "The options for the path, or `{ query }`",
+            "#/components/schemas/QueryBuilderAnswer",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          502: describeRefusal(
+            "`error.details.reason` is `structure`: the connection's structure cannot be read.",
+          ),
+          500: R.serverError,
+        },
+      },
+    },
     "/api/settings": {
       get: {
         tags: ["Settings"],
@@ -3581,6 +3610,36 @@ const SPEC = {
               },
             },
           },
+        },
+      },
+      QueryBuilderRequest: {
+        type: "object",
+        required: ["action", "connectionId"],
+        properties: {
+          action: { type: "string", enum: ["options", "build"] },
+          connectionId: { type: "string" },
+          path: {
+            type: "object",
+            description:
+              "`options` only: `{ start, steps: [{ relationship, direction: out|in, entity }] }`, at most 3 steps. Omit it to list the entities to start from.",
+          },
+          picks: {
+            type: "object",
+            description:
+              "`build` only: `{ shape: measureByGroup|measure|fields|path, path, group?, measure?, fields?, filters?, sort?, rows? }`. A pick names a step of the path (0 is the start entity).",
+          },
+        },
+      },
+      QueryBuilderAnswer: {
+        type: "object",
+        description:
+          "`build`: `{ query }`. `options`: `{ steps, entities, follow, path }`, where `steps` is what the connector can build and `path` lists, per step, `{ entity, count, fields: [{ field, group, filter, measures }] }`.",
+        properties: {
+          query: { type: "string" },
+          steps: { type: "object" },
+          entities: { type: "array", items: { type: "object" } },
+          follow: { type: "array", items: { type: "object" } },
+          path: { type: "array", items: { type: "object" } },
         },
       },
       UpdateSettingsRequest: {

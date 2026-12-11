@@ -1,0 +1,315 @@
+import neo4j from "neo4j-driver";
+import {
+  toTerms,
+  type BuilderPicks,
+  type QueryParams,
+  type SchemaTerm,
+} from "@neoboard/connector-sdk";
+import { getNeo4jAuth, NEO4J_TEST_CONNECTION_CONFIG } from "../utils/setup";
+import { Neo4jConnectionModule } from "../../src/neo4j/Neo4jConnectionModule";
+import { Neo4jSchemaManager } from "../../src/schema/neo4j-schema";
+import { neo4jQueryBuilder as builder } from "../../src/neo4j/query-builder";
+
+/**
+ * #1696 — the graph connector's query builder against a live Neo4j.
+ *
+ * Fixture (labels `Qb…`, removed afterwards):
+ *   Ann(IT) and Bob(IT) and Cy(FR) place orders; two DIFFERENT orders of 100
+ *   sit in IT, a third of 30 too, FR has one of 50. Orders hold 1-3 items, so a
+ *   path through the items fans out and a naive sum counts an order twice.
+ */
+const FIXTURE = `
+CREATE (ann:QbCustomer {name: 'Ann', country: 'IT', age: 30, since: date('2020-01-15')})
+CREATE (bob:QbCustomer {name: 'Bob', country: 'IT', age: 41, since: date('2021-06-01')})
+CREATE (cy:QbCustomer {name: 'Cy', country: 'FR', age: 25, since: date('2022-03-10')})
+CREATE (o1:QbOrder {id: 1, total: 100, a: 'x'})
+CREATE (o2:QbOrder {id: 2, total: 100, a: 'x'})
+CREATE (o3:QbOrder {id: 3, total: 50, a: 'y'})
+CREATE (o4:QbOrder {id: 4, total: 30, a: 'x'})
+CREATE (ann)-[:QB_PLACED]->(o1), (bob)-[:QB_PLACED]->(o2),
+       (cy)-[:QB_PLACED]->(o3), (ann)-[:QB_PLACED]->(o4)
+CREATE (o1)-[:QB_HAS]->(:QbItem {sku: 'i1'}), (o1)-[:QB_HAS]->(:QbItem {sku: 'i2'}),
+       (o2)-[:QB_HAS]->(:QbItem {sku: 'i3'}),
+       (o3)-[:QB_HAS]->(:QbItem {sku: 'i4'}), (o3)-[:QB_HAS]->(:QbItem {sku: 'i5'}),
+       (o3)-[:QB_HAS]->(:QbItem {sku: 'i6'}), (o4)-[:QB_HAS]->(:QbItem {sku: 'i7'})
+CREATE (ann)-[:QB_KNOWS]->(bob), (bob)-[:QB_KNOWS]->(cy)
+CREATE (:\`Qb\`\`Odd\` {\`na\`\`me x\`: 'p', \`order\`: 7, a: 'p', count: 3, \`sum\`: 5})
+`;
+
+const auth = getNeo4jAuth();
+let terms: SchemaTerm[];
+
+const run = (query: string, params: Record<string, unknown> = {}) =>
+  new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+    const conn = new Neo4jConnectionModule(auth);
+    const q: QueryParams = { query, params };
+    conn
+      .runQuery(
+        q,
+        { onSuccess: (rows) => resolve(rows as never), onFail: reject },
+        NEO4J_TEST_CONNECTION_CONFIG,
+      )
+      .catch(reject);
+  });
+
+const rowsOf = (picks: BuilderPicks, params: Record<string, unknown> = {}) =>
+  run(builder.build(picks, terms), params);
+
+const placed = (over: Record<string, unknown> = {}): Partial<BuilderPicks> => ({
+  path: {
+    start: "QbCustomer",
+    steps: [{ relationship: "QB_PLACED", direction: "out", entity: "QbOrder" }],
+  },
+  ...over,
+});
+
+beforeAll(async () => {
+  const driver = neo4j.driver(
+    auth.uri,
+    neo4j.auth.basic(auth.username, auth.password),
+  );
+  const session = driver.session();
+  await session.run(FIXTURE);
+  await session.close();
+  await driver.close();
+  const schema = await new Neo4jSchemaManager().fetchSchema(auth);
+  terms = toTerms(schema);
+});
+
+afterAll(async () => {
+  const driver = neo4j.driver(
+    auth.uri,
+    neo4j.auth.basic(auth.username, auth.password),
+  );
+  const session = driver.session();
+  await session.run(
+    "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Qb') DETACH DELETE n",
+  );
+  await session.close();
+  await driver.close();
+});
+
+describe("the Cypher query builder", () => {
+  it("writes the approved form for a count by group", () => {
+    const text = builder.build(
+      {
+        shape: "measureByGroup",
+        path: {
+          start: "Movie",
+          steps: [
+            { relationship: "ACTED_IN", direction: "in", entity: "Person" },
+          ],
+        },
+        group: { step: 1, field: "name" },
+        measure: { fn: "count", step: 0 },
+        filters: [{ step: 0, field: "released", op: ">=", parameter: "year" }],
+        rows: 10,
+      },
+      terms,
+    );
+    expect(text).toBe(
+      "MATCH (a:`Movie`)<-[:`ACTED_IN`]-(b:`Person`) WHERE a.`released` >= toInteger($param_year) RETURN b.`name` AS `name`, count(DISTINCT a) AS `count` ORDER BY `count` DESC, `name` LIMIT 10",
+    );
+  });
+
+  describe("E1: each shape runs and returns the expected rows", () => {
+    it("a count by group", async () => {
+      const rows = await rowsOf({
+        ...placed(),
+        shape: "measureByGroup",
+        group: { step: 0, field: "country" },
+        measure: { fn: "count", step: 1 },
+      } as BuilderPicks);
+      expect(rows).toEqual([
+        { country: "IT", count: expect.anything() },
+        { country: "FR", count: expect.anything() },
+      ]);
+      expect(rows.map((r) => Number(String(r.count)))).toEqual([3, 1]);
+    });
+
+    it("a measure alone", async () => {
+      const rows = await rowsOf({
+        ...placed(),
+        shape: "measure",
+        measure: { fn: "sum", step: 1, field: "total" },
+      } as BuilderPicks);
+      expect(rows.map((r) => Number(r.sum_total ?? r.total))).toEqual([280]);
+    });
+
+    it("a list of fields as distinct rows", async () => {
+      const rows = await rowsOf({
+        ...placed(),
+        shape: "fields",
+        fields: [{ step: 0, field: "country" }],
+      } as BuilderPicks);
+      expect(rows).toEqual([{ country: "FR" }, { country: "IT" }]);
+    });
+
+    it("the path itself, 50 rows unless told", async () => {
+      const text = builder.build(
+        { ...placed(), shape: "path" } as BuilderPicks,
+        terms,
+      );
+      expect(text).toMatch(/^MATCH p = .* RETURN p LIMIT 50$/);
+      const rows = await run(text);
+      expect(rows).toHaveLength(4);
+    });
+  });
+
+  it("E2: three relationships, a self-reference and the same entity twice", async () => {
+    const rows = await rowsOf({
+      shape: "fields",
+      path: {
+        start: "QbCustomer",
+        steps: [
+          { relationship: "QB_KNOWS", direction: "out", entity: "QbCustomer" },
+          { relationship: "QB_KNOWS", direction: "out", entity: "QbCustomer" },
+          { relationship: "QB_PLACED", direction: "out", entity: "QbOrder" },
+        ],
+      },
+      fields: [
+        { step: 0, field: "name" },
+        { step: 2, field: "name" },
+      ],
+    });
+    expect(rows).toEqual([{ name: "Ann", name_2: "Cy" }]);
+  });
+
+  describe("E3: measures count each entity once per group", () => {
+    // IT has orders of 100, 100 and 30 — two different entities of equal value.
+    const viaItems = (fn: "sum" | "avg" | "min" | "max") =>
+      rowsOf({
+        shape: "measureByGroup",
+        path: {
+          start: "QbCustomer",
+          steps: [
+            { relationship: "QB_PLACED", direction: "out", entity: "QbOrder" },
+            { relationship: "QB_HAS", direction: "out", entity: "QbItem" },
+          ],
+        },
+        group: { step: 0, field: "country" },
+        measure: { fn, step: 1, field: "total" },
+        sort: { by: "group", direction: "asc" },
+      }).then((rows) =>
+        Object.fromEntries(
+          rows.map((r) => [r.country, Number(r[`${fn}_total`] ?? r.total)]),
+        ),
+      );
+
+    it("sum: equal values of two orders both count, a fan-out counts none twice", async () => {
+      expect(await viaItems("sum")).toEqual({ FR: 50, IT: 230 });
+    });
+    it("avg", async () => {
+      const avg = await viaItems("avg");
+      expect(avg.FR).toBe(50);
+      expect(avg.IT).toBeCloseTo(230 / 3, 6);
+    });
+    it("min and max", async () => {
+      expect(await viaItems("min")).toEqual({ FR: 50, IT: 30 });
+      expect(await viaItems("max")).toEqual({ FR: 50, IT: 100 });
+    });
+  });
+
+  describe("E4: a date and a text selector filter a date and a number field", () => {
+    const count = (filter: BuilderPicks["filters"], params: object) =>
+      rowsOf(
+        {
+          shape: "measure",
+          path: { start: "QbCustomer", steps: [] },
+          measure: { fn: "count", step: 0 },
+          filters: filter,
+        },
+        params as Record<string, unknown>,
+      ).then((r) => Number(String(r[0].count)));
+
+    it.each([
+      ["a date selector (ISO text) on a date field", "since", "2021-01-01", 2],
+      [
+        "a date selector with a time part",
+        "since",
+        "2021-01-01T00:00:00.000Z",
+        2,
+      ],
+      ["a text selector on a number field", "age", "30", 2],
+    ])("%s", async (_n, field, value, expected) => {
+      expect(
+        await count([{ step: 0, field, op: ">=", parameter: "p" }], {
+          param_p: value,
+        }),
+      ).toBe(expected);
+    });
+
+    it("a JS number on a number field gives the same answer as its text", async () => {
+      const f = [{ step: 0, field: "age", op: ">=", parameter: "p" }] as never;
+      expect(await count(f, { param_p: 30 })).toBe(
+        await count(f, { param_p: "30" }),
+      );
+    });
+
+    it("= and != on a text field", async () => {
+      const f = (op: string) =>
+        [{ step: 0, field: "country", op, parameter: "p" }] as never;
+      expect(await count(f("="), { param_p: "IT" })).toBe(2);
+      expect(await count(f("!="), { param_p: "IT" })).toBe(1);
+    });
+  });
+
+  it("E5: odd names, and names shared by a group, a measure and a key, build valid text", async () => {
+    const rows = await rowsOf({
+      shape: "measureByGroup",
+      path: { start: "Qb`Odd", steps: [] },
+      group: { step: 0, field: "a" },
+      measure: { fn: "sum", step: 0, field: "sum" },
+    });
+    expect(rows.map((r) => [r.a, Number(r.sum)])).toEqual([["p", 5]]);
+
+    // A group named like a path alias, counted in the one-call form.
+    const counted = await rowsOf({
+      shape: "measureByGroup",
+      path: { start: "Qb`Odd", steps: [] },
+      group: { step: 0, field: "a" },
+      measure: { fn: "count", step: 0 },
+    });
+    expect(counted.map((r) => [r.a, Number(String(r.count))])).toEqual([
+      ["p", 1],
+    ]);
+
+    const keyword = await rowsOf({
+      shape: "fields",
+      path: { start: "Qb`Odd", steps: [] },
+      fields: [
+        { step: 0, field: "na`me x" },
+        { step: 0, field: "order" },
+        { step: 0, field: "count" },
+      ],
+    });
+    expect(keyword.map((r) => Number(r.order))).toEqual([7]);
+    expect(keyword[0]["na`me x"]).toBe("p");
+  });
+
+  it("says what it offers: sums on numbers only, no grouping on a list", () => {
+    const [start] = builder.options({ start: "QbCustomer", steps: [] }, terms);
+    const age = start.fields.find((f) => f.field === "age");
+    const name = start.fields.find((f) => f.field === "name");
+    expect(age).toMatchObject({
+      group: true,
+      filter: true,
+      measures: ["sum", "avg", "min", "max"],
+    });
+    expect(name).toMatchObject({ group: true, filter: true, measures: [] });
+    expect(start.count).toBe(true);
+  });
+
+  it("refuses to write a name with a backslash, which Cypher reads inside quotes", () => {
+    expect(() =>
+      builder.build(
+        {
+          shape: "fields",
+          path: { start: "Q\\b", steps: [] },
+          fields: [{ step: 0, field: "x" }],
+        },
+        terms,
+      ),
+    ).toThrow(/backslash/i);
+  });
+});
