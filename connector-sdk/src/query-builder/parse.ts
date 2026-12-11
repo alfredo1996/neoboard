@@ -9,7 +9,7 @@ import {
 } from "./types";
 
 /** A parameter name: what `$param_<name>` can carry and nothing else. */
-export const PARAMETER_NAME = /^[A-Za-z0-9_]+$/;
+export const PARAMETER_NAME = /^\w+$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj =>

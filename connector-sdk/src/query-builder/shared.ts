@@ -49,7 +49,8 @@ export function outputNames(picks: BuilderPicks): OutputNames {
     return {
       fields: picks.fields.map(({ field }) => {
         let name = field;
-        for (let n = 2; used.has(name); n++) name = `${field}_${n}`;
+        let n = 2;
+        while (used.has(name)) name = `${field}_${n++}`;
         used.add(name);
         return name;
       }),
