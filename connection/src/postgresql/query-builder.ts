@@ -7,7 +7,7 @@
  * counts each entity once per group: the entity's primary key goes into a
  * DISTINCT inner select, under generated names, and the outer select
  * aggregates that. A table with no primary key therefore offers a count of
- * its rows and no sum, average, minimum or maximum, alone or in a join.
+ * its rows, and only when it stands alone: in a join it can be grouped, listed and filtered but not counted or measured.
  *
  * The text is put together from clause pieces joined with spaces, never one
  * template holding a whole statement: the only things interpolated are
@@ -259,15 +259,13 @@ export const postgresQueryBuilder: QueryBuilder = {
 
   options(path, terms): StepOptions[] {
     return [path.start, ...path.steps.map((s) => s.entity)].map((entity) => {
-      // Once per group needs the primary key. Without one, rows can only be
-      // counted as they are, so a count is all that is offered, alone or in
-      // a join.
-      // ponytail: a keyless entity that a later step fans out counts those
-      // rows again; the owner's Round 2 decision offers the count anyway.
+      // Once per group needs the primary key. Without one, rows cannot be
+      // deduplicated, so a keyless table is counted only on its own.
       const measurable = keyOf(terms, entity).length > 0;
+      const alone = path.steps.length === 0;
       return {
         entity,
-        count: true,
+        count: measurable || alone,
         fields: fieldOptions(terms, entity, measurable),
       };
     });

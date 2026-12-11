@@ -5,6 +5,7 @@ import {
 import {
   AuthType,
   DEFAULT_CONNECTION_CONFIG,
+  checkPicks,
   QueryBuilderRefusal,
   toTerms,
   type BuilderPicks,
@@ -380,8 +381,37 @@ describe("the SQL query builder", () => {
         },
         noKey(terms),
       );
-      expect(joined.count).toBe(true);
+      expect(joined.count).toBe(false);
       expect(joined.fields.every((f) => f.measures.length === 0)).toBe(true);
+      // Grouping, listing and filtering stay.
+      expect(joined.fields.some((f) => f.group && f.filter)).toBe(true);
+    });
+
+    it("offers no count at any step of a join, first or last, and checkPicks refuses one", () => {
+      const keyless = terms.filter(
+        (t) => !(t.parentKey === "entity:orders" && t.primaryKey),
+      );
+      // orders (no key) as the start, then as the last step.
+      const first = {
+        start: "orders",
+        steps: [
+          {
+            relationship: PLACED,
+            direction: "out" as const,
+            entity: "customers",
+          },
+        ],
+      };
+      const [start] = builder.options(first, keyless);
+      expect(start.count).toBe(false);
+      const picks = {
+        shape: "measure" as const,
+        path: orders,
+        measure: { fn: "count" as const, step: 1 },
+      };
+      expect(
+        checkPicks(picks, { terms: keyless, visible: keyless, builder }),
+      ).toMatch(/cannot count/);
     });
 
     it("counts its rows, duplicates and all", async () => {
