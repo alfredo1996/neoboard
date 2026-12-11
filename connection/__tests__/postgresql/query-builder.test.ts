@@ -37,6 +37,9 @@ CREATE TABLE nokey (x text, n int);
 CREATE TABLE arr (id int PRIMARY KEY, nums numeric(10,2)[], names text[], vs character varying[], tss timestamp[]);
 CREATE TYPE mood AS ENUM ('ok', 'sad');
 CREATE TABLE moods (id int PRIMARY KEY, m mood, t time, iv interval, j jsonb, js json);
+CREATE EXTENSION IF NOT EXISTS citext;
+CREATE TABLE ci (id int PRIMARY KEY, c citext, ch character(3));
+INSERT INTO ci VALUES (1,'Larry','A'),(2,'Moe','BC');
 CREATE TABLE "we""ird" ("id" int PRIMARY KEY, "a" text, "sum" int, "g" text,
                         "k1" int, "m" int, "select" text, "na me" text);
 
@@ -317,6 +320,21 @@ describe("the SQL query builder", () => {
       expect(await count("age", ">=", null)).toBe(3);
       expect(await count("since", "<", null)).toBe(3);
       expect(await count("country", "=", null)).toBe(3);
+    });
+
+    it("= on a citext field ignores case, on a character(n) field ignores trailing blanks", async () => {
+      const ci = (field: string, value: string) =>
+        rowsOf(
+          {
+            shape: "measure",
+            path: { start: "ci", steps: [] },
+            measure: { fn: "count", step: 0 },
+            filters: [{ step: 0, field, op: "=" as never, parameter: "p" }],
+          },
+          { param_p: value },
+        ).then((r) => n(r[0].count));
+      expect(await ci("c", "larry")).toBe(1);
+      expect(await ci("ch", "A  ")).toBe(1);
     });
 
     it("= and != on a text field", async () => {

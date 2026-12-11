@@ -66,7 +66,10 @@ function readParam(
   if (/^timestamp(\(\d\))?( with(out)? time zone)?$/.test(t)) {
     return `${token}::${t.includes("with time zone") ? "timestamptz" : "timestamp"}`;
   }
-  if (/^(text|citext|name|character( varying)?(\(\d+\))?)$/.test(t)) {
+  // citext and fixed-width character keep their own comparison (case, blanks).
+  if (t === "citext") return `${token}::citext`;
+  if (/^character(\(\d+\))?$/.test(t)) return `${token}::bpchar`;
+  if (/^(text|name|character varying(\(\d+\))?)$/.test(t)) {
     return `${token}::text`;
   }
   return undefined;
