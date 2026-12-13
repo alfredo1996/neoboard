@@ -16,7 +16,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 
 ### Added
 
-- **A workspace model provider.** An admin sets the model provider in Settings; the server can complete a prompt with it. Nothing calls it until a feature asks (#2417).
+- **A workspace model provider.** An admin sets the model provider in Settings; the server can complete a prompt with it. Describe uses it (#2417, #2418).
 - **Describe, in the widget editor.** Describe the chart you want and a query is written into the editor. Describe never runs it: you read it, then run it yourself (#2418).
 - **A read-only MCP server at `/api/mcp`.** An assistant with an API key reads dashboards, connections and a connection's model, and runs read-only queries. Every tool is read-only (#1694). A tool manager can also publish a saved query as a tool the assistant can call (#2419).
 - **The connection's model in the widget editor.** The model sits beside the query, and a click inserts a name at the cursor. A single server read returns the model ready for a prompt, without hidden or unverified terms (#1693, #2574).
@@ -26,17 +26,20 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 - **Table click actions read another column.** A click action takes its value from another column of the row, and a table can hide saved columns. A click runs every rule on its column, and a NeoDash import keeps them all (#2624, #2649).
 - **Filters.** The dashboard's page tabs and filter bar stay pinned, and the bar shows a chip for every selector. Clicking an active filter opens its selector in place (#2625, #2626). The date selectors have month and year menus and can stop at a month or a year, and their dates follow the dashboard's language (#2646, #2629). An empty selector can mean no filter, so its widgets run with null instead of waiting (#2628).
 
-### Changed
-
-- **The CLI and the connector SDK release on their own tags.** Product tags publish nothing to npm (#1876).
-- **ESLint fails on an import across the component, connection and connector-sdk boundaries**, so CI enforces them (#1879).
-
 ### Fixed
 
 - **Switching page starts the new page at the top** (#2623).
 - **A grouped table keeps its groups when its rows refresh** (#2634).
 - **An imported NeoDash table action is clickable on its field column only** and sets the value column (#2631).
 - **Selectors in a titled card draw no label line**, so a row of cards lines up (#2645).
+
+### Upgrading
+
+- Migrations 0011 (settings), 0012 (dashboard tags), 0013 (model provider) and 0014 (MCP tools) run on boot when `MIGRATE_ON_START` is `1` or `true`, which the image, the production compose files and the Helm chart set by default. Running from source does not set it: use `npm run db:migrate`.
+- Settings → System lets an admin override an environment variable from the UI: a saved value wins over the environment, so `REGISTRATION_ENABLED=false` can now be switched back on there. To pin a value, list its variable in `SETTINGS_LOCKED`, comma-separated (`SETTINGS_LOCKED=REGISTRATION_ENABLED,LOG_LEVEL`); a locked key keeps the environment value (#2416).
+- Every existing `nb_` API key now also reaches `/api/mcp`, with the role of the user who owns it. Per-key scopes come later (#909). Revoke a key you do not want an assistant to use.
+- Describe sends the connection's model (names and descriptions, never rows) and your sentence to the model provider an admin sets in Settings. That is an outside service unless the provider is local. With no provider set, nothing is sent (#2418).
+- Publishing a saved query as an MCP tool needs the new per-user **manage tools** permission (migration 0014). It is off for creators by default; admins always have it (#2419).
 
 ## [1.9.2] — 2026-12-04 — One-line install, undo and dashboard locale
 
