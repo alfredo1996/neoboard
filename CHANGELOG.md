@@ -38,7 +38,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 - Migrations 0011 (settings), 0012 (dashboard tags), 0013 (model provider) and 0014 (MCP tools) run on boot when `MIGRATE_ON_START` is `1` or `true`, which the image, the production compose files and the Helm chart set by default. Running from source does not set it: use `npm run db:migrate`.
 - Settings → System lets an admin override an environment variable from the UI: a saved value wins over the environment, so `REGISTRATION_ENABLED=false` can now be switched back on there. To pin a value, list its variable in `SETTINGS_LOCKED`, comma-separated (`SETTINGS_LOCKED=REGISTRATION_ENABLED,LOG_LEVEL`); a locked key keeps the environment value (#2416).
 - Every existing `nb_` API key now also reaches `/api/mcp`, with the role of the user who owns it. Per-key scopes come later (#909). Revoke a key you do not want an assistant to use.
-- Describe sends the connection's model (names and descriptions, never rows) and your sentence to the model provider an admin sets in Settings. That is an outside service unless the provider is local. With no provider set, nothing is sent (#2418).
+- Describe sends the connection's model (its names, types, keys and descriptions, never rows) and your sentence to the model provider an admin sets in Settings. That is an outside service unless the provider is local. With no provider set, nothing is sent (#2418).
 - Publishing a saved query as an MCP tool needs the new per-user **manage tools** permission (migration 0014). It is off for creators by default; admins always have it (#2419).
 
 ## [1.9.2] — 2026-12-04 — One-line install, undo and dashboard locale
