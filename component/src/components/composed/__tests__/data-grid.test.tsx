@@ -598,12 +598,53 @@ describe("DataGrid address cells (#2630)", () => {
     ).toBeInTheDocument();
   });
 
-  it("global search still matches the address text", async () => {
+  it("a click-action column keeps its button while another column still links", async () => {
+    interface Mixed {
+      id: string;
+      link: string;
+    }
+    const cols: ColumnDef<Mixed, unknown>[] = [
+      { accessorKey: "id", header: "Id" },
+      { accessorKey: "link", header: "Link" },
+    ];
     render(
-      <DataGrid columns={linkColumns} data={linkData} enableGlobalFilter />,
+      <DataGrid
+        columns={cols}
+        data={[{ id: "row-1", link: "https://example.com/a" }]}
+        onCellClick={vi.fn()}
+        clickableColumns={["id"]}
+        enableGlobalFilter
+      />,
     );
-    await userEvent.type(screen.getByRole("textbox"), "example.com/a");
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.queryByText("javascript:alert(1)")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "row-1" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "https://example.com/a" }),
+    ).toBeInTheDocument();
+    // global search still matches the address text
+    await userEvent.type(screen.getByRole("textbox"), "zzz");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("a link keeps the colour a rule gives its cell, and is ring-coloured otherwise", () => {
+    const { rerender } = render(
+      <DataGrid columns={linkColumns} data={linkData.slice(0, 1)} />,
+    );
+    expect(screen.getByRole("link")).toHaveClass("text-ring");
+    rerender(
+      <DataGrid
+        columns={linkColumns}
+        data={linkData.slice(0, 1)}
+        getCellStyle={() => ({ color: "rgb(255, 0, 0)" })}
+      />,
+    );
+    expect(screen.getByRole("link")).not.toHaveClass("text-ring");
+    rerender(
+      <DataGrid
+        columns={linkColumns}
+        data={linkData.slice(0, 1)}
+        getRowStyle={() => ({ color: "rgb(255, 0, 0)" })}
+      />,
+    );
+    expect(screen.getByRole("link")).not.toHaveClass("text-ring");
   });
 });

@@ -877,6 +877,40 @@ function DataGrid<TData>({
                       }
 
                       // Normal data cell
+                      const cellValue = cell.getValue();
+                      const cellStyle = getCellStyle?.(
+                        row.original as TData,
+                        cell.column.id,
+                      );
+                      const content = flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      );
+                      // A whole http, https, mailto or tel address is a link
+                      // (#2630); a click-action column takes the button. A
+                      // colour a rule or threshold gives the cell or row is
+                      // theirs: the link inherits it (keeps underline + icon).
+                      const link =
+                        !cellClickable && isLinkUrl(cellValue) ? (
+                          <a
+                            href={cellValue}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                              !cellStyle?.color &&
+                                !rowStyle?.color &&
+                                "text-ring",
+                            )}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {content}
+                            <ExternalLink
+                              className="h-3 w-3 shrink-0 opacity-60"
+                              aria-hidden
+                            />
+                          </a>
+                        ) : null;
                       return (
                         <TableCell
                           key={cell.id}
@@ -900,10 +934,7 @@ function DataGrid<TData>({
                             // the whole cell is still the target (#980).
                             cellClickable && "relative",
                           )}
-                          style={getCellStyle?.(
-                            row.original as TData,
-                            cell.column.id,
-                          )}
+                          style={cellStyle}
                         >
                           {cellClickable ? (
                             // Real <button> so the click action is keyboard-
@@ -928,36 +959,10 @@ function DataGrid<TData>({
                                 });
                               }}
                             >
-                              {flexRender(
-                                cell.column.columnDef.cell,
-                                cell.getContext(),
-                              )}
+                              {content}
                             </button>
-                          ) : isLinkUrl(cell.getValue()) ? (
-                            // A whole http, https, mailto or tel address is a
-                            // link (#2630); a click-action column took the
-                            // button above. The text is still the raw value.
-                            <a
-                              href={cell.getValue() as string}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-sm text-ring hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {flexRender(
-                                cell.column.columnDef.cell,
-                                cell.getContext(),
-                              )}
-                              <ExternalLink
-                                className="h-3 w-3 shrink-0 opacity-60"
-                                aria-hidden
-                              />
-                            </a>
                           ) : (
-                            flexRender(
-                              cell.column.columnDef.cell,
-                              cell.getContext(),
-                            )
+                            (link ?? content)
                           )}
                         </TableCell>
                       );
