@@ -384,6 +384,36 @@ function renderHeader<TData>(header: Header<TData, unknown>) {
   return flexRender(def, header.getContext());
 }
 
+/** A table cell's address as a new-tab link (#2630). A colour a rule or
+ * threshold gives the cell or row is theirs: the link inherits it. */
+function CellLink({
+  href,
+  cellStyle,
+  rowStyle,
+  children,
+}: Readonly<{
+  href: string;
+  cellStyle?: React.CSSProperties;
+  rowStyle?: React.CSSProperties;
+  children: React.ReactNode;
+}>) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn(
+        "inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        !cellStyle?.color && !rowStyle?.color && "text-ring",
+      )}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {children}
+      <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+    </a>
+  );
+}
+
 function DataGrid<TData>({
   columns,
   data,
@@ -892,24 +922,13 @@ function DataGrid<TData>({
                       // theirs: the link inherits it (keeps underline + icon).
                       const link =
                         !cellClickable && isLinkUrl(cellValue) ? (
-                          <a
+                          <CellLink
                             href={cellValue}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                              !cellStyle?.color &&
-                                !rowStyle?.color &&
-                                "text-ring",
-                            )}
-                            onClick={(e) => e.stopPropagation()}
+                            cellStyle={cellStyle}
+                            rowStyle={rowStyle}
                           >
                             {content}
-                            <ExternalLink
-                              className="h-3 w-3 shrink-0 opacity-60"
-                              aria-hidden
-                            />
-                          </a>
+                          </CellLink>
                         ) : null;
                       return (
                         <TableCell
