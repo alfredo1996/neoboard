@@ -16,6 +16,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 
 ### Added
 
+- **A table cell holding a web, mail or phone address is a link.** A whole `http`, `https`, `mailto` or `tel` value opens in a new tab, with nothing to set up; a column with a click action keeps its action (#2630).
 - **A workspace model provider.** An admin sets the model provider in Settings; the server can complete a prompt with it. Describe uses it (#2417, #2418).
 - **Describe, in the widget editor.** Describe the chart you want and a query is written into the editor. Describe never runs it: you read it, then run it yourself (#2418).
 - **A read-only MCP server at `/api/mcp`.** An assistant with an API key reads dashboards, connections and a connection's model, and runs read-only queries. Every tool is read-only (#1694). A tool manager can also publish a saved query as a tool the assistant can call (#2419).

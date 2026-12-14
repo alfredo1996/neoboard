@@ -557,3 +557,94 @@ describe("DataGrid", () => {
     });
   });
 });
+
+describe("DataGrid address cells (#2630)", () => {
+  interface LinkRow {
+    id: number;
+    link: string;
+  }
+  const linkColumns: ColumnDef<LinkRow, unknown>[] = [
+    { accessorKey: "link", header: "Link" },
+  ];
+  const linkData: LinkRow[] = [
+    { id: 1, link: "https://example.com/a" },
+    { id: 2, link: "javascript:alert(1)" },
+    { id: 3, link: "see https://example.com" },
+  ];
+
+  it("renders a whole address as a new-tab link with an icon", () => {
+    render(<DataGrid columns={linkColumns} data={linkData} />);
+    const a = screen.getByRole("link", { name: "https://example.com/a" });
+    expect(a).toHaveAttribute("href", "https://example.com/a");
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    expect(a.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("renders a refused value as plain text", () => {
+    render(<DataGrid columns={linkColumns} data={linkData} />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
+    expect(screen.getByText("see https://example.com")).toBeInTheDocument();
+  });
+
+  it("keeps the action button, not a link, in a column with a click action", () => {
+    render(
+      <DataGrid columns={linkColumns} data={linkData} onCellClick={vi.fn()} />,
+    );
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "https://example.com/a" }),
+    ).toBeInTheDocument();
+  });
+
+  it("a click-action column keeps its button while another column still links", async () => {
+    interface Mixed {
+      id: string;
+      link: string;
+    }
+    const cols: ColumnDef<Mixed, unknown>[] = [
+      { accessorKey: "id", header: "Id" },
+      { accessorKey: "link", header: "Link" },
+    ];
+    render(
+      <DataGrid
+        columns={cols}
+        data={[{ id: "row-1", link: "https://example.com/a" }]}
+        onCellClick={vi.fn()}
+        clickableColumns={["id"]}
+        enableGlobalFilter
+      />,
+    );
+    expect(screen.getByRole("button", { name: "row-1" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "https://example.com/a" }),
+    ).toBeInTheDocument();
+    // global search still matches the address text
+    await userEvent.type(screen.getByRole("textbox"), "zzz");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("a link keeps the colour a rule gives its cell, and is ring-coloured otherwise", () => {
+    const { rerender } = render(
+      <DataGrid columns={linkColumns} data={linkData.slice(0, 1)} />,
+    );
+    expect(screen.getByRole("link")).toHaveClass("text-ring");
+    rerender(
+      <DataGrid
+        columns={linkColumns}
+        data={linkData.slice(0, 1)}
+        getCellStyle={() => ({ color: "rgb(255, 0, 0)" })}
+      />,
+    );
+    expect(screen.getByRole("link")).not.toHaveClass("text-ring");
+    rerender(
+      <DataGrid
+        columns={linkColumns}
+        data={linkData.slice(0, 1)}
+        getRowStyle={() => ({ color: "rgb(255, 0, 0)" })}
+      />,
+    );
+    expect(screen.getByRole("link")).not.toHaveClass("text-ring");
+  });
+});
