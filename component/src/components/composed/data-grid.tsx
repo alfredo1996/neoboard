@@ -30,6 +30,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
+  ExternalLink,
   Inbox,
   Search,
 } from "lucide-react";
@@ -52,6 +53,7 @@ import {
   type NumberFormatConfig,
 } from "@/charts/chart-utils";
 import { isNumericCell } from "@/lib/numeric-cell";
+import { isLinkUrl } from "@/lib/link-url";
 import { useFormatLocale } from "@/lib/format-locale";
 import {
   inferColumnKind,
@@ -931,6 +933,26 @@ function DataGrid<TData>({
                                 cell.getContext(),
                               )}
                             </button>
+                          ) : isLinkUrl(cell.getValue()) ? (
+                            // A whole http, https, mailto or tel address is a
+                            // link (#2630); a click-action column took the
+                            // button above. The text is still the raw value.
+                            <a
+                              href={cell.getValue() as string}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-sm text-ring hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {flexRender(
+                                cell.column.columnDef.cell,
+                                cell.getContext(),
+                              )}
+                              <ExternalLink
+                                className="h-3 w-3 shrink-0 opacity-60"
+                                aria-hidden
+                              />
+                            </a>
                           ) : (
                             flexRender(
                               cell.column.columnDef.cell,
