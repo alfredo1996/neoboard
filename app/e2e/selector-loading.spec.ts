@@ -71,7 +71,7 @@ test("the dropdown shows Loading… while a search runs and keeps the typed term
   try {
     const release = await holdSearches(page);
     await page.goto(`/${id}`);
-    await page.getByRole("combobox", { name: "Star" }).click();
+    await page.getByRole("combobox", { name: "Star", exact: true }).click();
     await expect(page.getByRole("option")).toHaveCount(3, { timeout: 15_000 });
 
     const search = page.getByPlaceholder("Search…");
@@ -80,7 +80,9 @@ test("the dropdown shows Loading… while a search runs and keeps the typed term
       page.getByRole("status").filter({ hasText: "Loading…" }),
     ).toBeVisible();
     await expect(search).toHaveValue("Keanu");
-    await expect(page.getByText("No options found.")).toHaveCount(0);
+    await expect(
+      page.getByText("No options found.", { exact: true }),
+    ).toHaveCount(0);
 
     release();
     await expect(page.getByRole("option")).toHaveText(["Keanu Reeves"]);
@@ -115,7 +117,9 @@ test("a filter chip's popover shows Loading… while a search runs", async ({
     await search.fill("Keanu");
     await expect(popover.getByRole("status")).toHaveText("Loading…");
     await expect(search).toHaveValue("Keanu");
-    await expect(popover.getByText("No options found.")).toHaveCount(0);
+    await expect(
+      popover.getByText("No options found.", { exact: true }),
+    ).toHaveCount(0);
 
     release();
     await expect(popover.getByRole("option")).toHaveText(["Keanu Reeves"]);
