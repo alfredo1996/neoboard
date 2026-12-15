@@ -789,3 +789,61 @@ describe("ParamLabelScope inline (#2626)", () => {
     expect(screen.getByRole("option", { name: "Asia" })).toBeInTheDocument();
   });
 });
+
+describe("selector lists while their options query runs (#2675)", () => {
+  const OPTS = [{ label: "Keanu", value: "k" }];
+  // Both selectors share the rule; the dropdown opens on click.
+  const cases = [
+    {
+      name: "ParamSelector",
+      el: (options: typeof OPTS, fetching: boolean) => (
+        <ParamSelector
+          parameterName="movie"
+          options={options}
+          value=""
+          onChange={vi.fn()}
+          searchable
+          fetching={fetching}
+        />
+      ),
+    },
+    {
+      name: "ParamMultiSelector",
+      el: (options: typeof OPTS, fetching: boolean) => (
+        <ParamMultiSelector
+          parameterName="movie"
+          options={options}
+          values={[]}
+          onChange={vi.fn()}
+          searchable
+          fetching={fetching}
+        />
+      ),
+    },
+  ];
+
+  describe.each(cases)("$name", ({ el }) => {
+    const open = () => fireEvent.click(screen.getByRole("combobox"));
+
+    it("shows Loading, not 'No options found.', when fetching with no options", () => {
+      render(el([], true));
+      open();
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      expect(screen.queryByText("No options found.")).not.toBeInTheDocument();
+    });
+
+    it("shows 'No options found.' when not fetching with no options", () => {
+      render(el([], false));
+      open();
+      expect(screen.getByText("No options found.")).toBeInTheDocument();
+      expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    });
+
+    it("keeps the options beside the Loading row when fetching with options", () => {
+      render(el(OPTS, true));
+      open();
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      expect(screen.getByText("Keanu")).toBeInTheDocument();
+    });
+  });
+});

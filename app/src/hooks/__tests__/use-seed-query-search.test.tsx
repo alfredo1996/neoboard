@@ -83,6 +83,18 @@ describe("useSeedQuery — a new search term keeps the options on screen (#1742)
     expect(result.current.options).toEqual([KEANU]);
   });
 
+  it("reports fetching while the search term refetches (#2675)", async () => {
+    const { result, rerender } = renderSeedQuery({ param_country: "US" });
+    await waitFor(() => expect(result.current.options).toEqual([KEANU]));
+    expect(result.current.fetching).toBe(false);
+
+    rerender({ extraParams: { param_country: "US", param_search: "Kea" } });
+
+    await waitFor(() => expect(result.current.fetching).toBe(true));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.options).toEqual([KEANU]);
+  });
+
   it("drops the previous options when the parent changes, even under the same term (#1360)", async () => {
     // The form widget resets the term in an effect, so for one render the new
     // parent really does travel with the old term.

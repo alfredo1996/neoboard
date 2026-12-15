@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 
 /**
  * Filterable command palette (cmdk) — compose with CommandInput, CommandList,
@@ -195,12 +196,35 @@ const CommandShortcut = ({
 };
 CommandShortcut.displayName = "CommandShortcut";
 
+/**
+ * A "Loading…" row for a list whose options query is running (#2675). cmdk
+ * gives it role=progressbar with `label` as its accessible name.
+ */
+const CommandLoading = ({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof CommandPrimitive.Loading>) => (
+  <CommandPrimitive.Loading {...props}>
+    <div
+      className={cn(
+        "flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground",
+        className,
+      )}
+    >
+      <Spinner size="sm" role="presentation" aria-label={undefined} />
+      {children}
+    </div>
+  </CommandPrimitive.Loading>
+);
+
 export {
   Command,
   CommandDialog,
   CommandInput,
   CommandList,
   CommandEmpty,
+  CommandLoading,
   CommandGroup,
   CommandItem,
   filterOnLabel,

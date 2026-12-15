@@ -53,6 +53,7 @@ export function ParamSelect({
       }}
       placeholder={placeholder}
       loading={seed.loading}
+      fetching={seed.fetching}
       searchable={searchable}
       onSearch={searchable ? seed.setSearchTerm : undefined}
       serverFiltered={seed.serverFiltered}

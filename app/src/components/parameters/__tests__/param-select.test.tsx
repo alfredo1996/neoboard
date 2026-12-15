@@ -97,6 +97,7 @@ function makeSeed(over: Partial<SeedQueryResult> = {}): SeedQueryResult {
   return {
     options: [{ value: "42", label: "Forty-Two", rawValue: 42 }],
     loading: false,
+    fetching: false,
     error: null,
     refetch: vi.fn(),
     setSearchTerm,

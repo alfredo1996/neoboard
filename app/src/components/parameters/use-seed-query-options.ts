@@ -61,6 +61,8 @@ export interface SeedQueryResult {
   parentValue: string | undefined;
   /** See `seedFiltersOnServer`. */
   serverFiltered: boolean;
+  /** A seed query is running, a search refetch included (#2675). */
+  fetching: boolean;
 }
 
 /**
@@ -207,7 +209,7 @@ export function useSeedQueryOptions(
     { connectionId, database, query: seedQuery },
     {},
   );
-  const { options, loading, error, refetch } = useSeedQuery(
+  const { options, loading, fetching, error, refetch } = useSeedQuery(
     connectionId,
     seedQuery,
     needsSeed && parentReady,
@@ -234,6 +236,7 @@ export function useSeedQueryOptions(
   return {
     options,
     loading: loading && !held,
+    fetching,
     error: error ?? held,
     refetch,
     setSearchTerm,

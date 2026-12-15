@@ -51,6 +51,8 @@ export function useSeedQuery(
 ): {
   options: ParamSelectorOption[];
   loading: boolean;
+  /** A query is running, a search refetch included, where `loading` stays false (#2675). */
+  fetching: boolean;
   error: Error | null;
   /**
    * Re-run the seed query: the immediate way back after it fails (#1678). The
@@ -70,46 +72,48 @@ export function useSeedQuery(
   // x-query-priority (#1795): the first load is 2; a run after this selector
   // has shown options (a search term, a parent pick) is the user waiting: 1.
   const loaded = useRef(false);
-  const { data, isLoading, error, refetch } = useQuery<SeedQueryData>({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const res = await limitedFetch("/api/query", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-query-priority": loaded.current ? "1" : "2",
-        },
-        signal,
-        body: JSON.stringify({
-          connectionId,
-          ...(savedRef ? { ref: savedRef } : { query }),
-          params: extraParams ?? {},
-          ...(tenantId ? { tenantId } : {}),
-          ...(database && !savedRef ? { database } : {}),
-        }),
-      });
-      // connectionId is non-empty whenever the query is enabled (see below).
-      const { data: queryData } = await trackConnectorOutcome(
-        connectionId!,
-        unwrapFullResponse<SeedQueryData>(res),
-      );
-      return queryData;
-    },
-    enabled: enabled && !!connectionId && !!query,
-    staleTime: 30_000, // 30 s — options don't change often
-    // A dead connector must not be re-probed on every alt-tab (#1678).
-    refetchOnWindowFocus: false,
-    retry: false,
-    // A new search term keeps the current options on screen while it loads:
-    // `loading` swaps the selectors for a skeleton, and that unmount wiped the
-    // text being typed (#1742). Anything else changing — a cascading parent
-    // above all — starts empty, so the old parent's options can't linger (#1360).
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery &&
-      hashWithoutSearch(previousQuery.queryKey) === hashWithoutSearch(queryKey)
-        ? previousData
-        : undefined,
-  });
+  const { data, isLoading, isFetching, error, refetch } =
+    useQuery<SeedQueryData>({
+      queryKey,
+      queryFn: async ({ signal }) => {
+        const res = await limitedFetch("/api/query", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-query-priority": loaded.current ? "1" : "2",
+          },
+          signal,
+          body: JSON.stringify({
+            connectionId,
+            ...(savedRef ? { ref: savedRef } : { query }),
+            params: extraParams ?? {},
+            ...(tenantId ? { tenantId } : {}),
+            ...(database && !savedRef ? { database } : {}),
+          }),
+        });
+        // connectionId is non-empty whenever the query is enabled (see below).
+        const { data: queryData } = await trackConnectorOutcome(
+          connectionId!,
+          unwrapFullResponse<SeedQueryData>(res),
+        );
+        return queryData;
+      },
+      enabled: enabled && !!connectionId && !!query,
+      staleTime: 30_000, // 30 s — options don't change often
+      // A dead connector must not be re-probed on every alt-tab (#1678).
+      refetchOnWindowFocus: false,
+      retry: false,
+      // A new search term keeps the current options on screen while it loads:
+      // `loading` swaps the selectors for a skeleton, and that unmount wiped the
+      // text being typed (#1742). Anything else changing — a cascading parent
+      // above all — starts empty, so the old parent's options can't linger (#1360).
+      placeholderData: (previousData, previousQuery) =>
+        previousQuery &&
+        hashWithoutSearch(previousQuery.queryKey) ===
+          hashWithoutSearch(queryKey)
+          ? previousData
+          : undefined,
+    });
 
   useEffect(() => {
     if (data !== undefined) loaded.current = true;
@@ -120,5 +124,11 @@ export function useSeedQuery(
     return Array.isArray(data.data) ? data.data.map(seedRowToOption) : [];
   }, [data]);
 
-  return { options, loading: isLoading, error: error ?? null, refetch };
+  return {
+    options,
+    loading: isLoading,
+    fetching: isFetching,
+    error: error ?? null,
+    refetch,
+  };
 }

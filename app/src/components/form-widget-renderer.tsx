@@ -163,6 +163,7 @@ function FieldInput({
   const {
     options: seedOptions,
     loading,
+    fetching,
     error: seedError,
   } = useSeedQuery(
     connectionId,
@@ -242,6 +243,7 @@ function FieldInput({
           }}
           placeholder={field.placeholder}
           loading={loading}
+          fetching={fetching && !hasStaticOptions}
           searchable={field.searchable}
           onSearch={field.searchable ? setSearchTerm : undefined}
           serverFiltered={serverFiltered}
@@ -276,6 +278,7 @@ function FieldInput({
           }}
           placeholder={field.placeholder}
           loading={loading}
+          fetching={fetching && !hasStaticOptions}
           searchable={field.searchable}
           onSearch={field.searchable ? setSearchTerm : undefined}
           serverFiltered={serverFiltered}

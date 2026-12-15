@@ -13,6 +13,7 @@ import { MultiSelectField } from "../multi-select-field";
 import {
   Command,
   CommandEmpty,
+  CommandLoading,
   CommandGroup,
   CommandInput,
   CommandList,
@@ -41,6 +42,8 @@ export interface ParamMultiSelectorProps extends ExternalLabelProps {
   onChange: (values: string[]) => void;
   placeholder?: string;
   loading?: boolean;
+  /** The options query is running while the previous options stay on screen (#2675). */
+  fetching?: boolean;
   maxDisplay?: number;
   /** Enable search-as-you-type (triggers onSearch for server-side filtering). */
   searchable?: boolean;
@@ -80,6 +83,7 @@ function ParamMultiSelector({
   onChange,
   placeholder,
   loading = false,
+  fetching = false,
   maxDisplay = 3,
   searchable = false,
   onSearch,
@@ -167,8 +171,12 @@ function ParamMultiSelector({
       {/* #1283: options carry aria-checked, so the listbox must say
           multiple may be checked at once. */}
       <CommandList aria-multiselectable="true">
-        <CommandEmpty>No options found.</CommandEmpty>
-        <CommandGroup>
+        {fetching ? (
+          <CommandLoading label="Loading options">Loading…</CommandLoading>
+        ) : (
+          <CommandEmpty>No options found.</CommandEmpty>
+        )}
+        <CommandGroup className={fetching ? "opacity-50" : undefined}>
           {options.map((opt) => (
             <MultiSelectItem
               key={opt.value}

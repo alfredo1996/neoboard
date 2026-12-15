@@ -21,6 +21,7 @@ import {
 import {
   Command,
   CommandEmpty,
+  CommandLoading,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -68,6 +69,11 @@ export interface ParamSelectorProps extends ExternalLabelProps {
   onChange: (value: string) => void;
   placeholder?: string;
   loading?: boolean;
+  /**
+   * The options query is running while the previous options stay on screen (a
+   * search term, #2675): a Loading row shows, and "No options found." waits.
+   */
+  fetching?: boolean;
   /** Enable search-as-you-type (shows a search input that triggers onSearch). */
   searchable?: boolean;
   /** Called with the search term as the user types (for server-side filtering). */
@@ -131,6 +137,7 @@ function SelectorList({
   options,
   value,
   serverFiltered,
+  fetching,
   onSearch,
   onChange,
   onPicked,
@@ -138,6 +145,7 @@ function SelectorList({
   options: ParamSelectorOption[];
   value: string;
   serverFiltered: boolean;
+  fetching?: boolean;
   onSearch?: (term: string) => void;
   onChange: (value: string) => void;
   /** After any pick, the shown value included. */
@@ -150,8 +158,12 @@ function SelectorList({
         onValueChange={(term) => onSearch?.(term)}
       />
       <CommandList>
-        <CommandEmpty>No options found.</CommandEmpty>
-        <CommandGroup>
+        {fetching ? (
+          <CommandLoading label="Loading options">Loading…</CommandLoading>
+        ) : (
+          <CommandEmpty>No options found.</CommandEmpty>
+        )}
+        <CommandGroup className={fetching ? "opacity-50" : undefined}>
           {options.map((opt) => (
             <CommandItem
               key={opt.value}
@@ -191,6 +203,7 @@ function InlineSelector({
   value,
   onChange,
   loading = false,
+  fetching = false,
   onSearch,
   serverFiltered = false,
   parentValue,
@@ -226,6 +239,7 @@ function InlineSelector({
           options={options}
           value={value}
           serverFiltered={serverFiltered}
+          fetching={fetching}
           onSearch={onSearch}
           onChange={onChange}
           onPicked={() => {
@@ -275,6 +289,7 @@ function DropdownSelector({
   onChange,
   placeholder,
   loading = false,
+  fetching = false,
   searchable = false,
   onSearch,
   serverFiltered = false,
@@ -413,6 +428,7 @@ function DropdownSelector({
                 options={options}
                 value={value}
                 serverFiltered={serverFiltered}
+                fetching={fetching}
                 onSearch={onSearch}
                 onChange={onChange}
                 onPicked={() => handleOpenChange(false)}
