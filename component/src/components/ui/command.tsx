@@ -197,25 +197,25 @@ const CommandShortcut = ({
 CommandShortcut.displayName = "CommandShortcut";
 
 /**
- * A "Loading…" row for a list whose options query is running (#2675). cmdk
- * gives it role=progressbar with `label` as its accessible name.
+ * Says "Loading…" while a list's options query runs (#2675). A polite live
+ * region that stays mounted, so the change is announced; it sits outside the
+ * listbox because a progressbar there fails aria-required-children.
  */
-const CommandLoading = ({
+const CommandLoadingStatus = ({
+  fetching,
   className,
-  children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof CommandPrimitive.Loading>) => (
-  <CommandPrimitive.Loading {...props}>
-    <div
-      className={cn(
-        "flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground",
-        className,
-      )}
-    >
-      <Spinner size="sm" role="presentation" aria-label={undefined} />
-      {children}
-    </div>
-  </CommandPrimitive.Loading>
+}: {
+  fetching: boolean;
+  className?: string;
+}) => (
+  <div role="status" className={cn("text-sm text-muted-foreground", className)}>
+    {fetching && (
+      <div className="flex items-center gap-2 px-2 py-1.5">
+        <Spinner size="sm" role="presentation" aria-label={undefined} />
+        Loading…
+      </div>
+    )}
+  </div>
 );
 
 export {
@@ -224,7 +224,7 @@ export {
   CommandInput,
   CommandList,
   CommandEmpty,
-  CommandLoading,
+  CommandLoadingStatus,
   CommandGroup,
   CommandItem,
   filterOnLabel,

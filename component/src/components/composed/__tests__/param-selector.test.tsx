@@ -839,11 +839,58 @@ describe("selector lists while their options query runs (#2675)", () => {
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
     });
 
+    it("announces Loading through an always-mounted status outside the listbox, not a progressbar (F1)", () => {
+      const { rerender } = render(el([], false));
+      open();
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent("");
+      expect(screen.getByRole("listbox")).not.toContainElement(status);
+      expect(screen.getByRole("listbox")).not.toHaveAttribute("aria-busy");
+
+      rerender(el([], true));
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status).toHaveTextContent("Loading…");
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true");
+    });
+
     it("keeps the options beside the Loading row when fetching with options", () => {
       render(el(OPTS, true));
       open();
       expect(screen.getByText("Loading…")).toBeInTheDocument();
       expect(screen.getByText("Keanu")).toBeInTheDocument();
     });
+  });
+});
+
+describe("the plain (non-searchable) select while its options query runs (#2675)", () => {
+  const open = () => fireEvent.click(screen.getByRole("combobox"));
+
+  it("shows a disabled Loading row, not 'No options available', while fetching", () => {
+    render(
+      <ParamSelector
+        parameterName="movie"
+        options={[]}
+        value=""
+        onChange={vi.fn()}
+        fetching
+      />,
+    );
+    open();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText("No options available")).toBeNull();
+  });
+
+  it("keeps 'No options available' once settled", () => {
+    render(
+      <ParamSelector
+        parameterName="movie"
+        options={[]}
+        value=""
+        onChange={vi.fn()}
+      />,
+    );
+    open();
+    expect(screen.getByText("No options available")).toBeInTheDocument();
   });
 });

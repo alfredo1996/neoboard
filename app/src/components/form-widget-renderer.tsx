@@ -178,6 +178,9 @@ function FieldInput({
   const options = hasStaticOptions ? staticOptionsList : seedOptions;
   const serverFiltered =
     !hasStaticOptions && seedFiltersOnServer(field.searchable, field.seedQuery);
+  // The 300 ms before the request starts counts: no "No options found." yet (#2675).
+  const optionsFetching =
+    fetching || (serverFiltered && searchTerm !== debouncedSearch);
 
   // Clear cascading child when parent changes. Also drop the typed search
   // term, so it can't keep filtering the option set the new parent loads.
@@ -243,7 +246,7 @@ function FieldInput({
           }}
           placeholder={field.placeholder}
           loading={loading}
-          fetching={fetching && !hasStaticOptions}
+          fetching={optionsFetching}
           searchable={field.searchable}
           onSearch={field.searchable ? setSearchTerm : undefined}
           serverFiltered={serverFiltered}
@@ -278,7 +281,7 @@ function FieldInput({
           }}
           placeholder={field.placeholder}
           loading={loading}
-          fetching={fetching && !hasStaticOptions}
+          fetching={optionsFetching}
           searchable={field.searchable}
           onSearch={field.searchable ? setSearchTerm : undefined}
           serverFiltered={serverFiltered}

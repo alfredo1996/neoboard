@@ -21,7 +21,7 @@ import {
 import {
   Command,
   CommandEmpty,
-  CommandLoading,
+  CommandLoadingStatus,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -137,7 +137,7 @@ function SelectorList({
   options,
   value,
   serverFiltered,
-  fetching,
+  fetching = false,
   onSearch,
   onChange,
   onPicked,
@@ -157,13 +157,10 @@ function SelectorList({
         placeholder="Search…"
         onValueChange={(term) => onSearch?.(term)}
       />
-      <CommandList>
-        {fetching ? (
-          <CommandLoading label="Loading options">Loading…</CommandLoading>
-        ) : (
-          <CommandEmpty>No options found.</CommandEmpty>
-        )}
-        <CommandGroup className={fetching ? "opacity-50" : undefined}>
+      <CommandLoadingStatus fetching={fetching} />
+      <CommandList aria-busy={fetching || undefined}>
+        {!fetching && <CommandEmpty>No options found.</CommandEmpty>}
+        <CommandGroup>
           {options.map((opt) => (
             <CommandItem
               key={opt.value}
@@ -468,7 +465,16 @@ function DropdownSelector({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {!loading && options.length === 0 && (
+            {fetching && (
+              <SelectItem
+                value={PARAM_SELECTOR_EMPTY_SENTINEL}
+                disabled
+                className="text-muted-foreground text-sm"
+              >
+                Loading…
+              </SelectItem>
+            )}
+            {!loading && !fetching && options.length === 0 && (
               <SelectItem
                 value={PARAM_SELECTOR_EMPTY_SENTINEL}
                 disabled

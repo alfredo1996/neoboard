@@ -13,7 +13,7 @@ import { MultiSelectField } from "../multi-select-field";
 import {
   Command,
   CommandEmpty,
-  CommandLoading,
+  CommandLoadingStatus,
   CommandGroup,
   CommandInput,
   CommandList,
@@ -170,13 +170,13 @@ function ParamMultiSelector({
       )}
       {/* #1283: options carry aria-checked, so the listbox must say
           multiple may be checked at once. */}
-      <CommandList aria-multiselectable="true">
-        {fetching ? (
-          <CommandLoading label="Loading options">Loading…</CommandLoading>
-        ) : (
-          <CommandEmpty>No options found.</CommandEmpty>
-        )}
-        <CommandGroup className={fetching ? "opacity-50" : undefined}>
+      <CommandLoadingStatus fetching={fetching} />
+      <CommandList
+        aria-multiselectable="true"
+        aria-busy={fetching || undefined}
+      >
+        {!fetching && <CommandEmpty>No options found.</CommandEmpty>}
+        <CommandGroup>
           {options.map((opt) => (
             <MultiSelectItem
               key={opt.value}

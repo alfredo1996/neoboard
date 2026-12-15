@@ -76,7 +76,9 @@ test("the dropdown shows Loading… while a search runs and keeps the typed term
 
     const search = page.getByPlaceholder("Search…");
     await search.fill("Keanu");
-    await expect(page.getByText("Loading…", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading…" }),
+    ).toBeVisible();
     await expect(search).toHaveValue("Keanu");
     await expect(page.getByText("No options found.")).toHaveCount(0);
 
@@ -111,7 +113,7 @@ test("a filter chip's popover shows Loading… while a search runs", async ({
 
     const search = popover.getByPlaceholder("Search…");
     await search.fill("Keanu");
-    await expect(popover.getByText("Loading…", { exact: true })).toBeVisible();
+    await expect(popover.getByRole("status")).toHaveText("Loading…");
     await expect(search).toHaveValue("Keanu");
     await expect(popover.getByText("No options found.")).toHaveCount(0);
 

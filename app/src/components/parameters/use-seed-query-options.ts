@@ -233,14 +233,17 @@ export function useSeedQueryOptions(
       ? lastError
       : null;
 
+  const serverFiltered = seedFiltersOnServer(searchable, seedQuery);
   return {
     options,
     loading: loading && !held,
-    fetching,
+    // Also the debounce: no request yet, but "No options found." would be
+    // wrong for a list that is about to be replaced.
+    fetching: fetching || (serverFiltered && searchTerm !== debouncedSearch),
     error: error ?? held,
     refetch,
     setSearchTerm,
     parentValue,
-    serverFiltered: seedFiltersOnServer(searchable, seedQuery),
+    serverFiltered,
   };
 }

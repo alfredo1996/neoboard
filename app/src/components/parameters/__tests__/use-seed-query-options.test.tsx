@@ -30,12 +30,14 @@ type SeedSpyArgs = [
 type SeedSpyReturn = {
   options: { value: string; label: string }[];
   loading: boolean;
+  fetching?: boolean;
   error: Error | null;
   refetch: () => void;
 };
 const seedQuerySpy = vi.fn<(...args: SeedSpyArgs) => SeedSpyReturn>(() => ({
   options: [],
   loading: false,
+  fetching: false,
   error: null,
   refetch: vi.fn(),
 }));
@@ -557,6 +559,22 @@ describe("useSeedQueryOptions — a seed that consumes $param_search (#1743)", (
       vi.advanceTimersByTime(SEED_QUERY_SEARCH_DEBOUNCE_MS);
     });
     expect(lastCallArgs()[3]).toEqual({ param_search: "" });
+  });
+
+  it("reports fetching from the keystroke, before the debounce fires (#2675)", () => {
+    const { result } = renderHook(() =>
+      useSeedQueryOptions("select", "conn-1", seed, undefined, true),
+    );
+    expect(result.current.fetching).toBe(false);
+
+    act(() => result.current.setSearchTerm("Kea"));
+    // The request has not started: "No options found." must not show yet.
+    expect(result.current.fetching).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(SEED_QUERY_SEARCH_DEBOUNCE_MS);
+    });
+    expect(result.current.fetching).toBe(false);
   });
 
   it("still leaves param_search out of a seed that does not consume it", () => {
