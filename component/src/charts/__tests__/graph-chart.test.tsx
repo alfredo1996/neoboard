@@ -1663,6 +1663,18 @@ describe("GraphChart look (#2229)", () => {
       expect(sent.map((r) => r.selected)).toEqual([false, true]);
     });
 
+    it("selects every relationship a list names (#2664)", () => {
+      render(
+        <GraphChart
+          nodes={movies}
+          edges={twoRels}
+          selectedRelationshipIds={["r-a", "r-b"]}
+        />,
+      );
+      const sent = capturedProps.rels as { selected?: boolean }[];
+      expect(sent.map((r) => r.selected)).toEqual([true, true]);
+    });
+
     it("selects nothing when no relationship is named", () => {
       render(<GraphChart nodes={movies} edges={twoRels} />);
       const sent = capturedProps.rels as { selected?: boolean }[];

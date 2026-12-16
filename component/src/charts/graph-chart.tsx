@@ -141,6 +141,8 @@ export interface GraphChartProps {
   overlayInset?: { side: "left" | "right"; width: number };
   /** The relationship NVL highlights, by its edge id (or NVL's own id). */
   selectedRelationshipId?: string;
+  /** Several relationships highlighted together, a path of them (#2664). */
+  selectedRelationshipIds?: readonly string[];
   /** Additional CSS classes */
   className?: string;
 }
@@ -330,7 +332,7 @@ function toNvlRelationship(
   index: number,
   showRelationshipLabels: boolean,
   dark: boolean,
-  selectedRelationshipId?: string,
+  selected: ReadonlySet<string>,
 ): NvlRelationship {
   return {
     id: relationshipId(edge, index),
@@ -344,9 +346,8 @@ function toNvlRelationship(
     color: edgeColor(edge.color, dark),
     width: 1,
     selected:
-      selectedRelationshipId !== undefined &&
-      (edge.id === selectedRelationshipId ||
-        relationshipId(edge, index) === selectedRelationshipId),
+      (edge.id !== undefined && selected.has(edge.id)) ||
+      selected.has(relationshipId(edge, index)),
   };
 }
 
@@ -388,6 +389,7 @@ function GraphChartInner({
   paramValues,
   overlayInset,
   selectedRelationshipId,
+  selectedRelationshipIds,
   className,
 }: GraphChartProps) {
   const nvlRef = useRef<NVL>(null);
@@ -531,19 +533,22 @@ function GraphChartInner({
     ],
   );
 
-  const nvlRels = useMemo(
-    () =>
-      edges.map((e, i) =>
-        toNvlRelationship(
-          e,
-          i,
-          showRelationshipLabels,
-          dark,
-          selectedRelationshipId,
-        ),
-      ),
-    [edges, showRelationshipLabels, dark, selectedRelationshipId],
-  );
+  // Keyed by content: a parent passing a fresh array each render must not
+  // rebuild every relationship.
+  const highlightKey = JSON.stringify([
+    selectedRelationshipId,
+    selectedRelationshipIds,
+  ]);
+  const nvlRels = useMemo(() => {
+    const [one, many] = JSON.parse(highlightKey) as [
+      string | undefined,
+      string[] | undefined,
+    ];
+    const selected = new Set([...(one == null ? [] : [one]), ...(many ?? [])]);
+    return edges.map((e, i) =>
+      toNvlRelationship(e, i, showRelationshipLabels, dark, selected),
+    );
+  }, [edges, showRelationshipLabels, dark, highlightKey]);
 
   const fitGraph = useCallback(() => {
     if (nvlRef.current) {
