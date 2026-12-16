@@ -57,6 +57,9 @@ function countByLabel(nodes: GraphNode[]): [string, number][] {
 
 export type GraphNodeSize = "small" | "medium" | "large";
 
+/** How much of the pane a graph with fixed positions fills after the fit. */
+const FIXED_FIT_ROOM = 0.8;
+
 /** Maps nodeSize option to a pixel multiplier for the base NVL node size. */
 const NODE_SIZE_SCALE: Record<GraphNodeSize, number> = {
   small: 0.6,
@@ -127,6 +130,11 @@ export interface GraphChartProps {
   showNodeCount?: boolean;
   /** Draw the colour legend (per-label counts). Default true. */
   showLegend?: boolean;
+  /**
+   * Nodes stay where their x and y put them: no layout runs and the layout
+   * menu is gone (#2664). For a small graph a caller has already placed.
+   */
+  fixedPositions?: boolean;
   /** Relationship caption size, a multiple of NVL's default 1 (#2664). */
   relationshipCaptionSize?: number;
   /**
@@ -392,6 +400,7 @@ function GraphChartInner({
   showNodeCount = true,
   showLegend = true,
   relationshipCaptionSize,
+  fixedPositions,
   footer,
   stylingRules,
   paramValues,
@@ -575,10 +584,19 @@ function GraphChartInner({
   ]);
 
   const fitGraph = useCallback(() => {
-    if (nvlRef.current) {
-      nvlRef.current.fit(nodesRef.current.map((n) => n.id));
+    const nvl = nvlRef.current;
+    if (!nvl) return;
+    const ids = nodesRef.current.map((n) => n.id);
+    if (!fixedPositions) {
+      nvl.fit(ids);
+      return;
     }
-  }, []);
+    // NVL fits the nodes alone; a self-loop and the outer rings draw past
+    // them, so step back a little rather than clip them.
+    nvl.fit(ids, { animated: false });
+    // The fit lands on the next frame: read its zoom after it.
+    requestAnimationFrame(() => nvl.setZoom(nvl.getScale() * FIXED_FIT_ROOM));
+  }, [fixedPositions]);
 
   /** Multiplier applied to the current zoom level on each zoom button press. */
   const ZOOM_STEP = 1.25;
@@ -886,24 +904,28 @@ function GraphChartInner({
             <path d="M1 5V2h3M12 2h3v3M15 11v3h-3M4 14H1v-3" />
           </svg>
         </button>
-        <div className="h-4 w-px bg-border/60" />
-        <select
-          value={layout}
-          onChange={(e) => {
-            const next = e.target.value as GraphLayout;
-            setLayout(next);
-            fittedRef.current = false; // a new layout needs a new fit
-            onLayoutChange?.(next);
-          }}
-          className="h-6 cursor-pointer rounded border-0 bg-transparent pr-4 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground"
-          aria-label="Graph layout"
-        >
-          {(Object.keys(LAYOUT_LABELS) as GraphLayout[]).map((key) => (
-            <option key={key} value={key}>
-              {LAYOUT_LABELS[key]}
-            </option>
-          ))}
-        </select>
+        {!fixedPositions && (
+          <>
+            <div className="h-4 w-px bg-border/60" />
+            <select
+              value={layout}
+              onChange={(e) => {
+                const next = e.target.value as GraphLayout;
+                setLayout(next);
+                fittedRef.current = false; // a new layout needs a new fit
+                onLayoutChange?.(next);
+              }}
+              className="h-6 cursor-pointer rounded border-0 bg-transparent pr-4 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground"
+              aria-label="Graph layout"
+            >
+              {(Object.keys(LAYOUT_LABELS) as GraphLayout[]).map((key) => (
+                <option key={key} value={key}>
+                  {LAYOUT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         {hasLabels && (
           <>
             <div className="h-4 w-px bg-border/60" />
@@ -1056,7 +1078,7 @@ function GraphChartInner({
         ref={nvlRef}
         nodes={nvlNodes}
         rels={nvlRels}
-        layout={toNvlLayout(layout)}
+        layout={fixedPositions ? "free" : toNvlLayout(layout)}
         mouseEventCallbacks={mouseEventCallbacks}
         nvlCallbacks={nvlCallbacks}
         nvlOptions={nvlOptions}

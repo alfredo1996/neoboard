@@ -204,6 +204,24 @@ export const PathHighlight: Story = {
   },
 };
 
+/** Nodes stay where they are put, with big relationship names (#2664). */
+export const FixedPositions: Story = {
+  args: {
+    nodes: socialNodes.slice(0, 3).map((n, i) => ({ ...n, x: i * 500, y: 0 })),
+    edges: socialEdges
+      .filter(
+        (e) =>
+          ["alice", "bob", "charlie"].includes(e.source) &&
+          ["alice", "bob", "charlie"].includes(e.target),
+      )
+      .map((e, i) => ({ ...e, id: `e${i}` })),
+    fixedPositions: true,
+    autoFit: true,
+    relationshipCaptionSize: 3.5,
+    showLegend: false,
+  },
+};
+
 export const ColoredEdges: Story = {
   args: {
     nodes: socialNodes,

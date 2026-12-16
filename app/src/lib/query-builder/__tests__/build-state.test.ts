@@ -88,6 +88,33 @@ describe("the Model as a graph", () => {
   });
 });
 
+describe("modelGraph placement", () => {
+  const ent = (key: string) => ({ kind: "entity", key }) as ModelTerm;
+  const rel = (key: string, from: string, to: string) =>
+    ({ kind: "relationship", key, joins: [{ from, to }] }) as ModelTerm;
+
+  it("puts the pair joined most side by side, on one row, the rest off it", () => {
+    const g = modelGraph([
+      ent("City"),
+      ent("Movie"),
+      ent("Person"),
+      rel("BORN_IN", "Person", "City"),
+      rel("ACTED_IN", "Person", "Movie"),
+      rel("DIRECTED", "Person", "Movie"),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at("Person").y).toBe(at("Movie").y);
+    expect(Math.abs(at("Person").x - at("Movie").x)).toBeGreaterThan(300);
+    expect(at("City").y).not.toBe(at("Person").y);
+  });
+
+  it("gives every node a position, joined or not", () => {
+    const g = modelGraph([ent("A"), ent("B"), ent("C"), ent("D")]);
+    const spots = new Set(g.nodes.map((n) => `${n.x},${n.y}`));
+    expect(spots.size).toBe(4);
+  });
+});
+
 describe("pathHighlight", () => {
   it("rings every entity and bolds every relationship of a path", () => {
     const longer = {

@@ -193,6 +193,42 @@ export const edgeId = (relationship: string, source: string, target: string) =>
 
 /** Entities become nodes, every join of a relationship an edge. */
 export function modelGraph(terms: ModelTerm[]) {
+  const { nodes: bare, edges } = drawGraph(terms);
+  return { nodes: place(bare, edges), edges };
+}
+
+/**
+ * Where each entity sits (#2664). The pair with most relationships between
+ * them goes side by side on one row, far enough apart for every name to lie
+ * flat between them; the others fan out above and below the row.
+ * ponytail: a heuristic for the few entities a Model usually has; a large
+ * Model wants a real layout.
+ */
+const SPAN = 520;
+function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
+  const weight = new Map<string, number>();
+  for (const e of edges) {
+    const k = JSON.stringify([e.source, e.target].sort());
+    weight.set(k, (weight.get(k) ?? 0) + 1);
+  }
+  const heaviest = [...weight.entries()].sort((a, b) => b[1] - a[1])[0];
+  const pair: string[] = heaviest ? JSON.parse(heaviest[0]) : [];
+  const first = nodes.filter((n) => pair.includes(n.id));
+  const rest = nodes.filter((n) => !pair.includes(n.id));
+  // Without a pair, the first two entities are the row.
+  const row = first.length ? first : nodes.slice(0, 2);
+  const others = first.length ? rest : nodes.slice(2);
+  return [
+    ...row.map((n, i) => ({ ...n, x: i * SPAN, y: 0 })),
+    ...others.map((n, i) => ({
+      ...n,
+      x: (SPAN * (i + 1)) / (others.length + 1),
+      y: (i % 2 === 0 ? -1 : 1) * SPAN * 0.5,
+    })),
+  ].sort((a, b) => nodes.indexOf(a) - nodes.indexOf(b));
+}
+
+function drawGraph(terms: ModelTerm[]) {
   const shown = terms.filter((t) => !t.hidden && !t.orphaned);
   const nodes = shown
     .filter((t) => t.kind === "entity")

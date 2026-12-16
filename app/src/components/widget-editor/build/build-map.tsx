@@ -17,7 +17,13 @@ import {
 import { Choice } from "./choice";
 
 export interface MapGraph {
-  nodes: Array<{ id: string; label: string; labels: string[] }>;
+  nodes: Array<{
+    id: string;
+    label: string;
+    labels: string[];
+    x?: number;
+    y?: number;
+  }>;
   edges: ModelEdge[];
 }
 
@@ -111,14 +117,14 @@ export function BuildMap({
           <GraphChart
             nodes={graph.nodes}
             edges={graph.edges}
-            layout="force"
+            fixedPositions
             autoFit
             showNodeCount={false}
-            nodeSize="small"
+            nodeSize="large"
             showLegend={false}
             // Several relationships can join the same two entities: their
             // names are the thing to read, so they are drawn large.
-            relationshipCaptionSize={1.8}
+            relationshipCaptionSize={3.5}
             showRelationshipLabels
             selectedNodeIds={highlight.nodeIds}
             selectedRelationshipIds={highlight.edgeIds}

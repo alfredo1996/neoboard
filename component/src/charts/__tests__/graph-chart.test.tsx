@@ -1688,6 +1688,37 @@ describe("GraphChart look (#2229)", () => {
       expect(sent.map((r) => r.captionSize)).toEqual([2, 2]);
     });
 
+    it("keeps the given positions and offers no layout menu when fixedPositions is set (#2664)", () => {
+      const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+      render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+      expect(capturedProps.layout).toBe("free");
+      const sent = capturedProps.nodes as { x?: number }[];
+      expect(sent.map((n) => n.x)).toEqual(placed.map((n) => n.x));
+      expect(screen.queryByLabelText("Graph layout")).not.toBeInTheDocument();
+    });
+
+    it("fits fixed positions with room round them, for what draws outside the nodes (#2664)", () => {
+      const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+      render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+      const fit = vi.fn();
+      const setZoom = vi.fn();
+      (capturedProps.ref as { current: unknown }).current = {
+        fit,
+        setZoom,
+        getScale: () => 1,
+      };
+      const frame = vi
+        .spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation((cb) => {
+          cb(0);
+          return 0;
+        });
+      fireEvent.click(screen.getByLabelText("Fit graph"));
+      frame.mockRestore();
+      expect(fit).toHaveBeenCalledWith(expect.any(Array), { animated: false });
+      expect(setZoom).toHaveBeenCalledWith(0.8);
+    });
+
     it("draws no colour legend when showLegend is false (#2664)", () => {
       const { rerender } = render(
         <GraphChart nodes={movies} edges={twoRels} />,
