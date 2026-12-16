@@ -193,6 +193,17 @@ export const WithSelection: Story = {
   },
 };
 
+/** The Build window's path (#2664): entities ringed, every relationship on it bold. */
+export const PathHighlight: Story = {
+  args: {
+    nodes: socialNodes,
+    edges: socialEdges.map((e, i) => ({ ...e, id: `e${i}` })),
+    layout: "circular",
+    selectedNodeIds: ["alice", "bob", "diana"],
+    selectedRelationshipIds: ["e0", "e2"],
+  },
+};
+
 export const ColoredEdges: Story = {
   args: {
     nodes: socialNodes,
