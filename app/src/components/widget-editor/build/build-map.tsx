@@ -29,6 +29,9 @@ export interface BuildMapProps {
   readonly onPath: (path: BuilderPath | null) => void;
 }
 
+const offerKey = (o: PathStep) =>
+  JSON.stringify([o.relationship, o.direction, o.entity]);
+
 const arrow = (s: PathStep) => (s.direction === "in" ? "←" : "→");
 
 /**
@@ -36,7 +39,13 @@ const arrow = (s: PathStep) => (s.direction === "in" ? "←" : "→");
  * relationship follows it, up to three in a row. The same path is a row of
  * chips and two labelled lists, so it can be picked without the canvas.
  */
-export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
+export function BuildMap({
+  graph,
+  path,
+  options,
+  onPath: setPath,
+}: BuildMapProps) {
+  // The offer picked in "Then follow", by what it follows; "" for none.
   const [pending, setPending] = useState("");
   const labelOfNode = useMemo(
     () => new Map(graph.nodes.map((n) => [n.id, n.label])),
@@ -46,6 +55,11 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
     () => new Map(graph.edges.map((e) => [e.relationship, e.label])),
     [graph.edges],
   );
+  // A new path has other offers: a half-made pick does not carry over.
+  const onPath = (next: BuilderPath | null) => {
+    setPending("");
+    setPath(next);
+  };
   const entity = (id: string) => labelOfNode.get(id) ?? id;
   const rel = (key: string) => labelOfRel.get(key) ?? key;
 
@@ -70,7 +84,7 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
   };
 
   const followNow = () => {
-    const offer = offers[Number(pending)];
+    const offer = offers.find((o) => offerKey(o) === pending);
     if (!path || !offer) return;
     onPath(
       follow(path, {
@@ -79,7 +93,6 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
         entity: offer.entity,
       }),
     );
-    setPending("");
   };
 
   const hint = path
@@ -98,9 +111,14 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
           <GraphChart
             nodes={graph.nodes}
             edges={graph.edges}
-            layout="circular"
+            layout="force"
             autoFit
             showNodeCount={false}
+            nodeSize="small"
+            showLegend={false}
+            // Several relationships can join the same two entities: their
+            // names are the thing to read, so they are drawn large.
+            relationshipCaptionSize={1.8}
             showRelationshipLabels
             selectedNodeIds={highlight.nodeIds}
             selectedRelationshipIds={highlight.edgeIds}
@@ -145,8 +163,8 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
                 className="w-64"
                 value={pending}
                 placeholder="A relationship"
-                options={offers.map((o, i) => ({
-                  value: String(i),
+                options={offers.map((o) => ({
+                  value: offerKey(o),
                   label: `${arrow(o)} ${o.displayName || rel(o.relationship)} ${arrow(o)} ${o.entityDisplayName || entity(o.entity)}`,
                 }))}
                 onChange={setPending}
@@ -155,7 +173,7 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
                 type="button"
                 variant="ghost"
                 size="sm"
-                disabled={pending === ""}
+                disabled={!offers.some((o) => offerKey(o) === pending)}
                 onClick={followNow}
               >
                 + Follow

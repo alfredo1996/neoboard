@@ -43,6 +43,11 @@ describe("collectSelectors", () => {
       ),
     ).toEqual([{ name: "year", title: "A", kind: "text" }]);
   });
+  it("reads a cascading select as the select it is, so it still fits a field", () => {
+    expect(collectSelectors(layout([sel("city", "cascading-select")]))).toEqual(
+      [{ name: "city", title: "city", kind: "select" }],
+    );
+  });
   it("has none without a layout", () => {
     expect(collectSelectors(undefined)).toEqual([]);
   });

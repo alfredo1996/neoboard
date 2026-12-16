@@ -125,6 +125,10 @@ export interface GraphChartProps {
    * where the pill is the only count there is.
    */
   showNodeCount?: boolean;
+  /** Draw the colour legend (per-label counts). Default true. */
+  showLegend?: boolean;
+  /** Relationship caption size, a multiple of NVL's default 1 (#2664). */
+  relationshipCaptionSize?: number;
   /**
    * Content for the bottom row, shared with the legend so the two never
    * overlap (a consumer's status bar, for one).
@@ -333,6 +337,7 @@ function toNvlRelationship(
   showRelationshipLabels: boolean,
   dark: boolean,
   selected: ReadonlySet<string>,
+  captionSize?: number,
 ): NvlRelationship {
   return {
     id: relationshipId(edge, index),
@@ -340,6 +345,7 @@ function toNvlRelationship(
     to: edge.target,
     caption: showRelationshipLabels ? edge.label : undefined,
     type: edge.label,
+    captionSize,
     // NVL's default relationship grey nearly vanishes on the dark canvas
     // (#1154) — give uncolored edges an explicit mid-grey in dark mode.
     // Normalize to hex either way; NVL doesn't render hsl() (#1157).
@@ -384,6 +390,8 @@ function GraphChartInner({
   onCaptionMapChange,
   autoFit,
   showNodeCount = true,
+  showLegend = true,
+  relationshipCaptionSize,
   footer,
   stylingRules,
   paramValues,
@@ -434,7 +442,10 @@ function GraphChartInner({
     [nodes, dark],
   );
 
-  const legendRows = useMemo(() => countByLabel(nodes), [nodes]);
+  const legendRows = useMemo(
+    () => (showLegend ? countByLabel(nodes) : []),
+    [nodes, showLegend],
+  );
   // Per label, the distinct colours its nodes are painted with.
   const legendColors = useMemo(() => {
     const m = new Map<string, Set<string>>();
@@ -546,9 +557,22 @@ function GraphChartInner({
     ];
     const selected = new Set([...(one == null ? [] : [one]), ...(many ?? [])]);
     return edges.map((e, i) =>
-      toNvlRelationship(e, i, showRelationshipLabels, dark, selected),
+      toNvlRelationship(
+        e,
+        i,
+        showRelationshipLabels,
+        dark,
+        selected,
+        relationshipCaptionSize,
+      ),
     );
-  }, [edges, showRelationshipLabels, dark, highlightKey]);
+  }, [
+    edges,
+    showRelationshipLabels,
+    dark,
+    highlightKey,
+    relationshipCaptionSize,
+  ]);
 
   const fitGraph = useCallback(() => {
     if (nvlRef.current) {

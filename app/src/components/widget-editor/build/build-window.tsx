@@ -15,7 +15,9 @@ import {
   emptyState,
   holdsTypedQuery,
   modelGraph,
+  extendsPath,
   reconcile,
+  shapesFor,
   toPicks,
   type BuildState,
   type Selector,
@@ -85,9 +87,13 @@ function Body({
     () => (answer ? reconcile(draft, answer, chartType) : draft),
     [draft, answer, chartType],
   );
+  // A connector may offer no shape this chart can be fed (a graph needs the
+  // path itself): nothing is built, and the window says so.
+  const cannotDraw =
+    !!answer && shapesFor(chartType, answer.steps).length === 0;
   const picks = useMemo(
-    () => (answer ? toPicks(state) : null),
-    [answer, state],
+    () => (answer && !cannotDraw ? toPicks(state) : null),
+    [answer, cannotDraw, state],
   );
   const built = useBuiltQuery(connectionId, picks);
   const query = built.data?.query ?? null;
@@ -116,9 +122,11 @@ function Body({
           <BuildMap
             graph={graph}
             path={draft.path}
-            options={optionsQuery.data}
+            // The answer for the path just left offers the wrong steps.
+            options={answer}
             // A new path shifts every step, so what was picked on the old
-            // one is chosen again (by default); filters are kept while valid.
+            // one is chosen again (by default). Filters name steps by number:
+            // they stay only on a path that extends the old one.
             onPath={(path) =>
               setDraft({
                 ...state,
@@ -126,6 +134,7 @@ function Body({
                 measure: null,
                 group: null,
                 fields: [],
+                filters: extendsPath(draft.path, path) ? state.filters : [],
               })
             }
           />
@@ -163,7 +172,13 @@ function Body({
               </Button>
             </div>
           )}
-          {answer && state.path ? (
+          {cannotDraw ? (
+            <p className="text-sm text-muted-foreground">
+              This connection cannot draw a {chartType} from a path, so Build
+              has nothing to write for it. Choose another chart type, or write
+              the query.
+            </p>
+          ) : answer && state.path ? (
             <BuildLines
               state={state}
               options={answer}

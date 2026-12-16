@@ -413,9 +413,14 @@ function RowsInput({
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          const n = Number.parseInt(e.target.value, 10);
+          // The whole input: "1e3" is not 1, and 10001 is not accepted.
+          const n = /^\d{1,5}$/.test(e.target.value)
+            ? Number(e.target.value)
+            : 0;
           if (n >= 1 && n <= 10_000) onRows(n);
         }}
+        // What was typed but not accepted gives way to the accepted count.
+        onBlur={() => setText(String(rows))}
       />
       <span className="text-muted-foreground">rows</span>
     </>

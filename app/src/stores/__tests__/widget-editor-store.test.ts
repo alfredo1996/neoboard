@@ -956,6 +956,36 @@ describe("card options (#2394)", () => {
       expect(getState().builder).toEqual({ state: picks, query: "built" });
     });
 
+    const load = (queryBuilder: unknown) =>
+      getState().loadFromWidget({
+        id: "w1",
+        chartType: "bar",
+        connectionId: "c",
+        query: "built",
+        settings: { queryBuilder },
+      });
+
+    it.each([
+      ["a path with no steps", { ...picks, path: { start: "A" } }],
+      [
+        "a start that is not a name",
+        { ...picks, path: { start: 4, steps: [] } },
+      ],
+      ["filters that are not a list", { ...picks, filters: "x" }],
+    ])(
+      "drops an imported save with %s instead of crashing the window",
+      (_n, state) => {
+        load({ state, query: "built" });
+        expect(getState().builder).toBeNull();
+      },
+    );
+
+    it("fills a save made before a field existed from the empty state", () => {
+      const { sort: _sort, ...old } = picks;
+      load({ state: old, query: "built" });
+      expect(getState().builder?.state.sort).toBe(emptyState().sort);
+    });
+
     it.each(["resetForAdd", "setConnectionId"])(
       "%s drops picks that belong to another connection",
       (action) => {

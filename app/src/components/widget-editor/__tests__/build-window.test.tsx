@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BuildWindow } from "../build/build-window";
@@ -34,8 +41,14 @@ vi.mock("@/components/lazy-graph-chart", () => ({
     onNodeSelect?: (ids: string[]) => void;
     onRelationshipClick?: (e: { edge: { id: string } }) => void;
     edges: Array<{ id: string }>;
+    showLegend?: boolean;
+    relationshipCaptionSize?: number;
   }) => (
-    <div>
+    <div
+      data-testid="map-props"
+      data-legend={String(p.showLegend)}
+      data-caption-size={p.relationshipCaptionSize}
+    >
       <p data-testid="ringed">{(p.selectedNodeIds ?? []).join(",")}</p>
       <p data-testid="bold">{(p.selectedRelationshipIds ?? []).length}</p>
       <button onClick={() => p.onNodeSelect?.(["Movie"])}>map: Movie</button>
@@ -126,7 +139,7 @@ const selectors = [
   { name: "win", title: "Release window", kind: "date-range" },
 ];
 
-function setup(open = true) {
+function setup(open = true, chartType = "bar") {
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider
@@ -139,7 +152,7 @@ function setup(open = true) {
         onOpenChange={onOpenChange}
         connectionId="c1"
         connectionName="Movies Graph"
-        chartType="bar"
+        chartType={chartType}
         selectors={selectors}
       />
     </QueryClientProvider>,
@@ -148,6 +161,22 @@ function setup(open = true) {
 }
 
 const store = () => useWidgetEditorStore.getState();
+
+/** Radix Select needs these two, which jsdom lacks. */
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => {};
+
+async function pick(
+  user: ReturnType<typeof userEvent.setup>,
+  list: string,
+  option: string,
+) {
+  await user.click(await screen.findByRole("combobox", { name: list }));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
+const lastPicks = () =>
+  [...calls].reverse().find((c) => c.action === "build")?.picks as
+    Record<string, unknown> | undefined;
 const path2 = {
   start: "Movie",
   steps: [{ relationship: "ACTED_IN", direction: "in", entity: "Person" }],
@@ -381,5 +410,241 @@ describe("the Build button", () => {
     expect(
       await screen.findByRole("heading", { name: "Build a query" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the Build window, review round (#2664)", () => {
+  const saved = (over = {}) =>
+    store().writeBuilt("BUILT QUERY", {
+      ...emptyState(),
+      path: path2 as never,
+      measure: { fn: "count", step: 0, field: "" },
+      group: { step: 1, field: "name" },
+      ...over,
+    });
+
+  it("drops a late answer to older picks: Use writes the newer query", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Call;
+        if (body.action !== "build") return route(init);
+        calls.push(body);
+        if (body.picks?.path.steps.length === 0) {
+          await gate;
+          return ok({ query: "OLD QUERY" });
+        }
+        return ok({ query: "NEW QUERY" });
+      }),
+    );
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByText("map: Movie"));
+    await user.click(await screen.findByText("map: ACTED_IN"));
+    const use = await screen.findByRole("button", { name: "Use this query" });
+    await waitFor(() => expect(use).toBeEnabled());
+    await act(async () => {
+      release();
+      await gate;
+    });
+    await user.click(use);
+    expect(store().query).toBe("NEW QUERY");
+  });
+
+  it("says the Model no longer matches when the options are refused, and Start over clears the path", async () => {
+    saved();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Call;
+        return body.action === "options" && body.path
+          ? new Response(
+              JSON.stringify({
+                data: null,
+                error: "no such entity",
+                meta: null,
+              }),
+              { status: 400, headers: { "Content-Type": "application/json" } },
+            )
+          : route(init);
+      }),
+    );
+    const user = userEvent.setup();
+    setup();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The Model no longer matches these picks",
+    );
+    await user.click(screen.getByRole("button", { name: "Start over" }));
+    expect(
+      await screen.findByText("Pick an entity on the map to begin."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Path" })).toBeNull();
+  });
+
+  it("builds nothing for a graph the connector cannot draw from a path, and says so", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Call;
+        return body.action === "options"
+          ? ok({
+              steps: { ...steps, path: false },
+              entities,
+              follow: [],
+              path: body.path ? [movie] : [],
+            })
+          : route(init);
+      }),
+    );
+    const user = userEvent.setup();
+    setup(true, "graph");
+    await user.click(await screen.findByText("map: Movie"));
+    expect(
+      await screen.findByText(/cannot draw a graph from a path/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use this query" }),
+    ).toBeDisabled();
+    expect(calls.some((c) => c.action === "build")).toBe(false);
+  });
+
+  it("offers no relationship while the options of a new path load (no stale offers)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Call;
+        if (body.action === "options" && body.path?.steps.length === 1) {
+          await gate;
+        }
+        return route(init);
+      }),
+    );
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByText("map: Movie"));
+    expect(await screen.findByLabelText("Then follow")).toBeInTheDocument();
+    await user.click(screen.getByText("map: ACTED_IN"));
+    expect(screen.queryByLabelText("Then follow")).toBeNull();
+    await act(async () => {
+      release();
+      await gate;
+    });
+  });
+
+  it("forgets a half-made 'Then follow' pick when the path changes", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByText("map: Movie"));
+    await pick(user, "Then follow", "← ACTED_IN ← Person");
+    expect(screen.getByRole("button", { name: "+ Follow" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByText("map: Movie"));
+    expect(await screen.findByLabelText("Then follow")).toHaveTextContent(
+      "A relationship",
+    );
+    expect(screen.getByRole("button", { name: "+ Follow" })).toBeDisabled();
+  });
+
+  it("keeps filters while the path is extended, clears them when it is restarted", async () => {
+    saved({
+      path: { start: "Movie", steps: [] },
+      group: { step: 0, field: "released" },
+      filters: [{ step: 0, field: "released", op: ">=", parameter: "year" }],
+    });
+    const user = userEvent.setup();
+    setup();
+    expect(await screen.findByLabelText("Filter 1 field")).toBeInTheDocument();
+    await user.click(screen.getByText("map: ACTED_IN"));
+    expect(await screen.findByLabelText("Filter 1 field")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(screen.getByText("map: Movie"));
+    expect(
+      await screen.findByRole("button", { name: "+ Add a filter" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Filter 1 field")).toBeNull();
+  });
+
+  it("draws the map with no legend and readable relationship captions", async () => {
+    setup();
+    const props = await screen.findByTestId("map-props");
+    expect(props).toHaveAttribute("data-legend", "false");
+    expect(Number(props.getAttribute("data-caption-size"))).toBeGreaterThan(1);
+  });
+
+  it("edits the measure, the sort and the filters, and builds from each", async () => {
+    saved({
+      filters: [{ step: 0, field: "released", op: ">=", parameter: "year" }],
+    });
+    const user = userEvent.setup();
+    setup();
+    await pick(user, "Measure", "Count of Person");
+    await waitFor(() =>
+      expect(lastPicks()?.measure).toMatchObject({ fn: "count", step: 1 }),
+    );
+    await pick(user, "Sort", "Smallest first");
+    await waitFor(() =>
+      expect(lastPicks()?.sort).toMatchObject({ direction: "asc" }),
+    );
+    await pick(user, "Filter 1 comparison", "=");
+    await waitFor(() =>
+      expect((lastPicks()?.filters as { op: string }[])[0].op).toBe("="),
+    );
+    // The new field is text; the Year selector sends text, so it is kept.
+    await pick(user, "Filter 1 field", "Person · name");
+    await waitFor(() =>
+      expect(lastPicks()?.filters).toMatchObject([
+        { step: 1, field: "name", parameter: "year" },
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "+ Add a filter" }));
+    expect(await screen.findByLabelText("Filter 2 field")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove filter 2" }));
+    await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
+    expect(screen.queryByLabelText("Filter 1 field")).toBeNull();
+  });
+
+  it("lists fields for a table: add one, remove one, switch to a measure by a group", async () => {
+    saved({ shape: "fields", fields: [{ step: 0, field: "released" }] });
+    const user = userEvent.setup();
+    setup(true, "table");
+    await pick(user, "Field 1", "Person · name");
+    await waitFor(() =>
+      expect(lastPicks()?.fields).toEqual([{ step: 1, field: "name" }]),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "+ Add a field" }),
+    );
+    await waitFor(() =>
+      expect(lastPicks()?.fields).toEqual([
+        { step: 1, field: "name" },
+        { step: 0, field: "released" },
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "Remove field 2" }));
+    // The picks for one field are cached from before: read the line itself.
+    await waitFor(() => expect(screen.queryByLabelText("Field 2")).toBeNull());
+    await pick(user, "What to show", "A measure by a group");
+    await waitFor(() => expect(lastPicks()?.shape).toBe("measureByGroup"));
+  });
+
+  it("takes a row count only when the whole input is a number from 1 to 10000", async () => {
+    saved();
+    const user = userEvent.setup();
+    setup();
+    const rows = await screen.findByLabelText("Rows");
+    // Pasted whole, so no valid prefix is ever accepted on the way.
+    fireEvent.change(rows, { target: { value: "1e3" } });
+    expect(lastPicks()?.rows).toBe(10);
+    fireEvent.change(rows, { target: { value: "10001" } });
+    expect(lastPicks()?.rows).toBe(10);
+    fireEvent.blur(rows);
+    expect(rows).toHaveValue("10");
+    await user.clear(rows);
+    await user.type(rows, "25");
+    await waitFor(() => expect(lastPicks()?.rows).toBe(25));
   });
 });

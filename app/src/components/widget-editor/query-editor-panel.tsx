@@ -452,38 +452,41 @@ export function QueryEditorPanel({
             : "[&_.cm-editor]:max-h-[320px]"
         }
       />
-      {note && (
-        <div
-          className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground"
-          data-testid="describe-note"
-        >
-          {note.built
-            ? "Written from your picks in Build."
-            : "Written from your description."}
-          {note.terms.length > 0 && (
-            <>
-              {" "}
-              From the model:{" "}
-              <strong>{note.terms.map((t) => t.key).join(", ")}</strong>.
-            </>
-          )}{" "}
-          {note.built ? "" : "Read it before you run it."}
-          {note.previous !== null && (
-            <>
-              {" "}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={restoreDescribed}
-              >
-                {note.built
-                  ? "Restore the query from before"
-                  : "Restore previous query"}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      {/* Mounted before the note, so a screen reader announces it (#2664). */}
+      <output className="block empty:m-0">
+        {note && (
+          <div
+            className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground"
+            data-testid="describe-note"
+          >
+            {note.built
+              ? "Written from your picks in Build."
+              : "Written from your description."}
+            {note.terms.length > 0 && (
+              <>
+                {" "}
+                From the model:{" "}
+                <strong>{note.terms.map((t) => t.key).join(", ")}</strong>.
+              </>
+            )}{" "}
+            {note.built ? "" : "Read it before you run it."}
+            {note.previous !== null && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="font-semibold underline"
+                  onClick={restoreDescribed}
+                >
+                  {note.built
+                    ? "Restore the query from before"
+                    : "Restore previous query"}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </output>
     </div>
   );
 }

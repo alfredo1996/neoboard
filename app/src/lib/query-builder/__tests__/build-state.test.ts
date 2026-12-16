@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   edgeId,
   emptyState,
+  extendsPath,
   fittingSelectors,
   holdsTypedQuery,
   modelGraph,
@@ -245,5 +246,46 @@ describe("holdsTypedQuery", () => {
     ["MATCH (m)", "MATCH (n)", true],
   ])("%j built from %j: %s", (q, built, expected) => {
     expect(holdsTypedQuery(q, built)).toBe(expected);
+  });
+});
+
+describe("extendsPath (filters survive only an extended path)", () => {
+  const a = { relationship: "R", direction: "out", entity: "B" } as const;
+  const b = { relationship: "S", direction: "out", entity: "C" } as const;
+  it.each([
+    ["no path before", null, { start: "A", steps: [] }, true],
+    [
+      "the same path",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [a] },
+      true,
+    ],
+    [
+      "one more step",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [a, b] },
+      true,
+    ],
+    [
+      "another start",
+      { start: "A", steps: [] },
+      { start: "B", steps: [] },
+      false,
+    ],
+    [
+      "another first step",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [b] },
+      false,
+    ],
+    [
+      "a shorter path",
+      { start: "A", steps: [a, b] },
+      { start: "A", steps: [a] },
+      false,
+    ],
+    ["cleared", { start: "A", steps: [] }, null, false],
+  ])("%s", (_n, prev, next, expected) => {
+    expect(extendsPath(prev, next)).toBe(expected);
   });
 });

@@ -20,7 +20,7 @@ import {
 } from "@/lib/plugin/chart-helpers";
 import { migrateColorThresholds } from "@/lib/dashboard/migrate-color-thresholds";
 import { stableStringify } from "@/lib/stable-stringify";
-import type { BuildState } from "@/lib/query-builder/build-state";
+import { emptyState, type BuildState } from "@/lib/query-builder/build-state";
 
 // ParamUIType/DateSubType are string unions — define locally to avoid importing
 // the React component file (which pulls in @neoboard/components UI barrel).
@@ -79,12 +79,22 @@ export interface SavedBuild {
 function parseSavedBuild(raw: unknown): SavedBuild | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { state, query } = raw as Partial<SavedBuild>;
+  if (typeof query !== "string" || typeof state !== "object" || !state) {
+    return null;
+  }
+  const merged = { ...emptyState(), ...state };
+  const { path } = merged;
+  const pathOk =
+    path === null ||
+    (typeof path === "object" &&
+      typeof path.start === "string" &&
+      Array.isArray(path.steps));
   const ok =
-    typeof query === "string" &&
-    typeof state === "object" &&
-    state !== null &&
-    typeof state.shape === "string";
-  return ok ? { state, query } : null;
+    typeof merged.shape === "string" &&
+    pathOk &&
+    Array.isArray(merged.fields) &&
+    Array.isArray(merged.filters);
+  return ok ? { state: merged, query } : null;
 }
 
 export interface QueryHistoryEntry {

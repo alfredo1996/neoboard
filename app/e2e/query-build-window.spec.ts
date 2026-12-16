@@ -31,6 +31,8 @@ const SELECTOR = {
   },
 };
 
+const BAR_TITLE = "Build bar chart";
+
 let cleanup: (() => Promise<void>) | undefined;
 test.afterEach(async () => {
   await cleanup?.();
@@ -87,6 +89,10 @@ const docOf = (dialog: Locator) =>
       (el as any).__cmView.state.doc.toString(),
     );
 
+// The editor's text lands a beat after a click: read it until it settles.
+const docHas = (dialog: Locator, text: string) =>
+  expect.poll(() => docOf(dialog), { timeout: 10_000 }).toContain(text);
+
 const button = (where: Locator, name: string) =>
   where.getByRole("button", { name, exact: true });
 
@@ -116,6 +122,7 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
 
   // A bar chart: Count of Movie by Person · name, Movie ← ACTED_IN ← Person.
   const dialog = await addWidget(page, /Movies Graph/);
+  await dialog.getByLabel("Widget Title").fill(BAR_TITLE);
   await expect(button(dialog, "Build…")).toBeEnabled();
   await button(dialog, "Build…").click();
   const win = await followActedIn(page);
@@ -160,7 +167,7 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   await expect(win.getByTestId("build-query-text")).toContainText("ACTED_IN");
   await button(win, "Use this query").click();
   await expect(win).toBeHidden();
-  expect(await docOf(dialog)).toContain("ACTED_IN");
+  await docHas(dialog, "ACTED_IN");
   await expect(dialog.getByTestId("describe-note")).toContainText(
     "Written from your picks in Build.",
   );
@@ -184,7 +191,7 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
     await page.screenshot({ path: `${SHOTS}/window-graph-${SCHEME}.png` });
   }
   await button(gwin, "Use this query").click();
-  expect(await docOf(graphDialog)).toContain("ACTED_IN");
+  await docHas(graphDialog, "ACTED_IN");
   await button(graphDialog, "Add Widget").click();
   await expect(graphDialog).toBeHidden();
   await saveDashboard(page);
@@ -192,7 +199,7 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   // Reopen the bar chart: the picks are back; change one.
   await page.reload();
   await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
-  const card = page.locator("[data-widget-id]").nth(1);
+  const card = page.locator("[data-widget-id]").filter({ hasText: BAR_TITLE });
   await card.hover();
   await button(card, "Widget actions").click();
   await page
@@ -217,9 +224,9 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   await button(again, "Show the query").click();
   await expect(again.getByTestId("build-query-text")).toContainText("title");
   await button(again, "Use this query").click();
-  expect(await docOf(edit)).toContain("title");
+  await docHas(edit, "title");
   await button(edit, "Restore the query from before").click();
-  expect(await docOf(edit)).toContain("ACTED_IN");
+  await docHas(edit, "ACTED_IN");
 });
 
 test("a typed query is flagged before it is replaced, and restored after", async ({
@@ -241,13 +248,13 @@ test("a typed query is flagged before it is replaced, and restored after", async
   }
   // Cancel changes nothing.
   await button(win, "Cancel").click();
-  expect(await docOf(dialog)).toBe("RETURN 1 AS typed");
+  await expect.poll(() => docOf(dialog)).toBe("RETURN 1 AS typed");
   await button(dialog, "Build…").click();
   await pick(page, windowOf(page), "Start entity", "Movie");
   await button(windowOf(page), "Replace my query").click();
-  expect(await docOf(dialog)).not.toContain("typed");
+  await docHas(dialog, "Movie");
   await button(dialog, "Restore the query from before").click();
-  expect(await docOf(dialog)).toBe("RETURN 1 AS typed");
+  await expect.poll(() => docOf(dialog)).toBe("RETURN 1 AS typed");
 });
 
 test("table demo: a foreign key is a relationship named by its column", async ({
@@ -272,7 +279,7 @@ test("table demo: a foreign key is a relationship named by its column", async ({
     await page.screenshot({ path: `${SHOTS}/window-table-${SCHEME}.png` });
   }
   await button(win, "Use this query").click();
-  expect(await docOf(dialog)).toContain("movies");
+  await docHas(dialog, "movies");
 });
 
 test("a widget on its own database has Build greyed, with the reason", async ({
@@ -293,4 +300,40 @@ test("a widget on its own database has Build greyed, with the reason", async ({
   if (SHOTS) {
     await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });
   }
+});
+
+test("a viewer sees the built chart wait for the selector, then draw once it is set", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page, true);
+  const dialog = await addWidget(page, /Movies Graph/);
+  await dialog.getByLabel("Widget Title").fill(BAR_TITLE);
+  await button(dialog, "Build…").click();
+  const win = await followActedIn(page);
+  await button(win, "+ Add a filter").click();
+  await pick(page, win, "Filter 1 field", "Movie · released");
+  await pick(page, win, "Filter 1 selector", "Selector: Year");
+  await expect(win.getByTestId("build-waiting-params")).toBeVisible();
+  await button(win, "Use this query").click();
+  await button(dialog, "Add Widget").click();
+  await expect(dialog).toBeHidden();
+  await saveDashboard(page);
+
+  // The saved dashboard, opened to be read: the selector is unset.
+  await page.goto(page.url().replace(/\/edit$/, ""));
+  const bar = page.locator("[data-widget-id]").filter({ hasText: BAR_TITLE });
+  await expect(
+    bar.getByText("Pick a year above to see this.", { exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  await page
+    .locator("[data-widget-id='w-year']")
+    .getByRole("textbox")
+    .fill("1999");
+  await page.keyboard.press("Enter");
+  await expect(bar.locator("canvas").first()).toBeVisible({ timeout: 20_000 });
+  await expect(
+    bar.getByText("Pick a year above to see this.", { exact: true }),
+  ).toBeHidden();
 });

@@ -143,6 +143,22 @@ export const sameStep = (a: PathStep, b: PathStep) =>
   a.direction === b.direction &&
   a.entity === b.entity;
 
+/**
+ * Is `next` the path `prev` with steps added (or the same)? Then the step
+ * numbers in the picks still name the same entities; on any other path they
+ * would re-bind to a same-named field of another entity.
+ */
+export const extendsPath = (
+  prev: BuilderPath | null,
+  next: BuilderPath | null,
+) =>
+  !!next &&
+  (!prev ||
+    (prev.start === next.start &&
+      prev.steps.every(
+        (s, i) => !!next.steps[i] && sameStep(s, next.steps[i]),
+      )));
+
 // ── The Model as a graph ────────────────────────────────────────────
 
 /** The slice of an ontology term the map reads. */

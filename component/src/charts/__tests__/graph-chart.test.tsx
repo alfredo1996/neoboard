@@ -1675,6 +1675,30 @@ describe("GraphChart look (#2229)", () => {
       expect(sent.map((r) => r.selected)).toEqual([true, true]);
     });
 
+    it("sizes relationship captions by relationshipCaptionSize (#2664)", () => {
+      render(
+        <GraphChart
+          nodes={movies}
+          edges={twoRels}
+          showRelationshipLabels
+          relationshipCaptionSize={2}
+        />,
+      );
+      const sent = capturedProps.rels as { captionSize?: number }[];
+      expect(sent.map((r) => r.captionSize)).toEqual([2, 2]);
+    });
+
+    it("draws no colour legend when showLegend is false (#2664)", () => {
+      const { rerender } = render(
+        <GraphChart nodes={movies} edges={twoRels} />,
+      );
+      expect(screen.getByTestId("graph-legend")).toBeInTheDocument();
+      rerender(
+        <GraphChart nodes={movies} edges={twoRels} showLegend={false} />,
+      );
+      expect(screen.queryByTestId("graph-legend")).not.toBeInTheDocument();
+    });
+
     it("selects nothing when no relationship is named", () => {
       render(<GraphChart nodes={movies} edges={twoRels} />);
       const sent = capturedProps.rels as { selected?: boolean }[];
