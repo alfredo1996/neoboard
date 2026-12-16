@@ -167,6 +167,7 @@ export type {
   PathStep,
   QueryBuilder,
   StepOptions,
+  ValueType,
 } from "./query-builder";
 
 /// Connector type constants

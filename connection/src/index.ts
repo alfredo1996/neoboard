@@ -79,6 +79,7 @@ export type {
   PathStep,
   BuilderSteps,
   StepOptions,
+  ValueType,
   FieldOptions,
   QueryBuilder,
 } from "@neoboard/connector-sdk";

@@ -23,6 +23,7 @@ import {
   type QueryBuilder,
   type SchemaTerm,
   type StepOptions,
+  type ValueType,
 } from "@neoboard/connector-sdk";
 
 /**
@@ -46,6 +47,14 @@ const CAST: Record<string, (p: string) => string> = {
   LocalDateTime: (p) => `localdatetime(datetime(${p}))`,
 };
 const NUMERIC = new Set(["Long", "Integer", "Double", "Float"]);
+const DATES = new Set(["Date", "DateTime", "LocalDateTime"]);
+
+function valueTypeOf(type: string | undefined): ValueType | undefined {
+  if (type === undefined || !(type in CAST)) return undefined;
+  if (NUMERIC.has(type)) return "number";
+  if (DATES.has(type)) return "date";
+  return type === "Boolean" ? "boolean" : "text";
+}
 
 /**
  * A name as a quoted identifier. A backslash is refused: Neo4j reads
@@ -88,6 +97,7 @@ function fieldOptions(terms: SchemaTerm[], entity: string): FieldOptions[] {
         field: t.key,
         group: true,
         filter: t.type !== undefined && t.type in CAST,
+        valueType: valueTypeOf(t.type),
         measures: NUMERIC.has(t.type ?? "")
           ? (["sum", "avg", "min", "max"] as const).slice()
           : [],
