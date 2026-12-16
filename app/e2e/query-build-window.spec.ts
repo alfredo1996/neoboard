@@ -100,7 +100,12 @@ async function followActedIn(page: Page) {
 
 const SHOTS = process.env.BUILD_SHOTS_DIR;
 const SCHEME = process.env.BUILD_SCHEME === "dark" ? "dark" : "light";
-test.use({ colorScheme: SCHEME, viewport: { width: 1440, height: 900 } });
+// BUILD_WIDTH=820 looks at the tablet floor.
+const WIDTH = Number(process.env.BUILD_WIDTH ?? 1440);
+test.use({
+  colorScheme: SCHEME,
+  viewport: { width: WIDTH, height: WIDTH < 1000 ? 1100 : 900 },
+});
 
 test("graph demo: a bar chart and a graph are built, saved, reopened and changed", async ({
   page,
@@ -128,7 +133,10 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   await button(win, "+ Add a filter").click();
   await pick(page, win, "Filter 1 field", "Movie · released");
   await expect(
-    win.getByText(/holds numbers, so only selectors that send one number/),
+    win.getByText(
+      "Movie · released holds numbers, so only selectors that send one number are offered: Year.",
+      { exact: true },
+    ),
   ).toBeVisible();
   await pick(page, win, "Filter 1 selector", "Selector: Year");
   await expect(win.getByTestId("build-waiting-params")).toHaveText(
@@ -138,8 +146,14 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   await expect(
     win.getByTestId("build-preview").locator("canvas").first(),
   ).toBeVisible({ timeout: 20_000 });
+  await expect(win.getByTestId("build-preview")).toContainText(
+    "Preview shows up to 25 rows · ",
+    { timeout: 20_000 },
+  );
   if (SHOTS) {
-    await page.screenshot({ path: `${SHOTS}/window-bar-${SCHEME}.png` });
+    await page.screenshot({
+      path: `${SHOTS}/window-bar-${SCHEME}${WIDTH === 1440 ? "" : `-${WIDTH}`}.png`,
+    });
   }
 
   await button(win, "Show the query").click();
@@ -269,11 +283,13 @@ test("a widget on its own database has Build greyed, with the reason", async ({
   await open(page);
   const dialog = await addWidget(page, SEEDED_PG_OPTION);
   await dialog.getByRole("combobox", { name: /Database/ }).click();
-  await page.getByRole("option").nth(1).click();
+  const db = page.getByRole("option").nth(1);
+  const name = ((await db.textContent()) ?? "").trim();
+  await db.click();
   await expect(button(dialog, "Build…")).toBeDisabled();
-  await expect(
-    dialog.getByText(/Build works on the connection’s default database/),
-  ).toBeVisible();
+  await expect(dialog.locator("#build-override-note")).toHaveText(
+    `Build works on the connection’s default database; this widget runs on “${name}”. Clear Database to build.`,
+  );
   if (SHOTS) {
     await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });
   }

@@ -184,6 +184,8 @@ export function modelGraph(terms: ModelTerm[]) {
       id: t.key,
       label: t.displayName || t.key,
       labels: [t.displayName || t.key],
+      // A fixed size: the map shows structure, not counts.
+      value: 50,
     }));
   const known = new Set(nodes.map((n) => n.id));
   const edges: ModelEdge[] = shown

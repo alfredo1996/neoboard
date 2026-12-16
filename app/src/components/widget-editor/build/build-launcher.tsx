@@ -1,9 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@neoboard/components";
 import { canBuildFor, type Selector } from "@/lib/query-builder/build-state";
-import { BuildWindow } from "./build-window";
+
+// The window carries the graph, the preview chart and the plugin registry: it
+// is fetched when Build… is first opened, not with the editor.
+const BuildWindow = dynamic(
+  () => import("./build-window").then((m) => ({ default: m.BuildWindow })),
+  { ssr: false },
+);
 
 export interface BuildLauncherProps {
   readonly connectionId: string;
@@ -32,6 +39,9 @@ export function BuildButton({
   selectors,
 }: BuildLauncherProps) {
   const [open, setOpen] = useState(false);
+  // Mounted at the first click, so the chunk is not fetched for an editor
+  // that never builds.
+  const [used, setUsed] = useState(false);
   // The store sets `database` to undefined on a new connection: "none" too.
   const overridden = !!database;
   return (
@@ -41,18 +51,23 @@ export function BuildButton({
         variant="secondary"
         disabled={!connectionId || overridden}
         aria-describedby={overridden ? "build-override-note" : undefined}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setUsed(true);
+          setOpen(true);
+        }}
       >
         Build…
       </Button>
-      <BuildWindow
-        open={open}
-        onOpenChange={setOpen}
-        connectionId={connectionId}
-        connectionName={connectionName}
-        chartType={chartType}
-        selectors={selectors}
-      />
+      {used && (
+        <BuildWindow
+          open={open}
+          onOpenChange={setOpen}
+          connectionId={connectionId}
+          connectionName={connectionName}
+          chartType={chartType}
+          selectors={selectors}
+        />
+      )}
     </>
   );
 }

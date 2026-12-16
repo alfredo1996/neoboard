@@ -89,7 +89,7 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-lg border bg-card">
       <p className="px-4 pt-3 text-sm text-muted-foreground">{hint}</p>
-      <div className="relative min-h-[220px] flex-1" data-testid="build-map">
+      <div className="relative min-h-[260px] flex-1" data-testid="build-map">
         {graph.nodes.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             This connection's Model has no entities to build from.
@@ -101,6 +101,7 @@ export function BuildMap({ graph, path, options, onPath }: BuildMapProps) {
             layout="circular"
             autoFit
             showNodeCount={false}
+            showRelationshipLabels
             selectedNodeIds={highlight.nodeIds}
             selectedRelationshipIds={highlight.edgeIds}
             onNodeSelect={onNodeSelect}

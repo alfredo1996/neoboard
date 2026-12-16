@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@neoboard/components";
+import { cn } from "@/lib/utils";
 
 export interface ChoiceOption {
   readonly value: string;
@@ -36,7 +37,7 @@ export function Choice({
 }: ChoiceProps) {
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger aria-label={label} className={className}>
+      <SelectTrigger aria-label={label} className={cn("w-auto", className)}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
