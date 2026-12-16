@@ -70,6 +70,7 @@ function makeSeed(overrides: Partial<SeedQueryResult> = {}): SeedQueryResult {
   return {
     options: [],
     loading: false,
+    fetching: false,
     error: null,
     refetch: vi.fn(),
     setSearchTerm: vi.fn(),

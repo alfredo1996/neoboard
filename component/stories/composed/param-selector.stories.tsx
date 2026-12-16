@@ -250,3 +250,28 @@ export const DependentBesideIndependent: Story = {
     </div>
   ),
 };
+
+/**
+ * The list of a filter chip's popover while its options query runs (#2675): a
+ * status line outside the listbox, the old options kept. Gated by axe.
+ */
+export const FetchingInline: Story = {
+  render: (args) => (
+    <ParamLabelScope label="City" inline>
+      <Controlled {...args} />
+    </ParamLabelScope>
+  ),
+  args: {
+    parameterName: "city",
+    options: cities,
+    value: "",
+    onChange: () => {},
+    searchable: true,
+    fetching: true,
+  },
+};
+
+export const FetchingInlineEmpty: Story = {
+  ...FetchingInline,
+  args: { ...FetchingInline.args, options: [] },
+};

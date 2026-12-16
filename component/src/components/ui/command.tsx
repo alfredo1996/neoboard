@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { spinnerVariants } from "@/components/ui/spinner";
 
 /**
  * Filterable command palette (cmdk) — compose with CommandInput, CommandList,
@@ -195,12 +196,37 @@ const CommandShortcut = ({
 };
 CommandShortcut.displayName = "CommandShortcut";
 
+/**
+ * Says "Loading…" while a list's options query runs (#2675). A polite live
+ * region that stays mounted, so the change is announced; it sits outside the
+ * listbox because a progressbar there fails aria-required-children.
+ */
+const CommandLoadingStatus = ({
+  fetching,
+  className,
+}: {
+  fetching: boolean;
+  className?: string;
+}) => (
+  // <output> carries the implicit "status" role (Sonar S6819); its content is
+  // phrasing only, so the row is a span.
+  <output className={cn("block text-sm text-muted-foreground", className)}>
+    {fetching && (
+      <span className="flex items-center gap-2 px-2 py-1.5">
+        <span aria-hidden className={spinnerVariants({ size: "sm" })} />
+        {"Loading…"}
+      </span>
+    )}
+  </output>
+);
+
 export {
   Command,
   CommandDialog,
   CommandInput,
   CommandList,
   CommandEmpty,
+  CommandLoadingStatus,
   CommandGroup,
   CommandItem,
   filterOnLabel,

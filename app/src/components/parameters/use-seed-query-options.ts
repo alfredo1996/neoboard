@@ -61,6 +61,8 @@ export interface SeedQueryResult {
   parentValue: string | undefined;
   /** See `seedFiltersOnServer`. */
   serverFiltered: boolean;
+  /** A seed query is running, a search refetch included (#2675). */
+  fetching: boolean;
 }
 
 /**
@@ -207,7 +209,7 @@ export function useSeedQueryOptions(
     { connectionId, database, query: seedQuery },
     {},
   );
-  const { options, loading, error, refetch } = useSeedQuery(
+  const { options, loading, fetching, error, refetch } = useSeedQuery(
     connectionId,
     seedQuery,
     needsSeed && parentReady,
@@ -231,13 +233,17 @@ export function useSeedQueryOptions(
       ? lastError
       : null;
 
+  const serverFiltered = seedFiltersOnServer(searchable, seedQuery);
   return {
     options,
     loading: loading && !held,
+    // Also the debounce: no request yet, but "No options found." would be
+    // wrong for a list that is about to be replaced.
+    fetching: fetching || (serverFiltered && searchTerm !== debouncedSearch),
     error: error ?? held,
     refetch,
     setSearchTerm,
     parentValue,
-    serverFiltered: seedFiltersOnServer(searchable, seedQuery),
+    serverFiltered,
   };
 }

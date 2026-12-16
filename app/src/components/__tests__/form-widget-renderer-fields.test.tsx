@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -208,6 +209,7 @@ vi.mock("@/hooks/use-seed-query", () => ({
     return {
       options: [{ value: "ok", label: "OK", rawValue: 42 }],
       loading: false,
+      fetching: false,
     };
   },
 }));
@@ -544,6 +546,35 @@ describe("FormWidgetRenderer — FieldInput per type", () => {
     ]);
     const last = paramSelectorProps[paramSelectorProps.length - 1];
     expect(last.serverFiltered).toBe(true);
+  });
+
+  // #2675: "No options found." must not show in the 300 ms before the request.
+  it("reports fetching to a searchable seed select from the keystroke", () => {
+    vi.useFakeTimers();
+    try {
+      renderForm([
+        makeField({
+          id: "s",
+          parameterName: "person",
+          parameterType: "select",
+          seedQuery:
+            "MATCH (p) WHERE p.name CONTAINS $param_search RETURN p.name AS value",
+          searchable: true,
+        }),
+      ]);
+      const last = () => paramSelectorProps[paramSelectorProps.length - 1];
+      expect(last().fetching).toBe(false);
+
+      act(() => (last().onSearch as (t: string) => void)("Kea"));
+      expect(last().fetching).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(last().fetching).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // #1743: a missing $param_search fails the seed query outright, so an empty
