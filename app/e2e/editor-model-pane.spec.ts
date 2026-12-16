@@ -132,4 +132,59 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       dialog.getByTitle("Insert people", { exact: true }),
     ).toBeVisible();
   });
+  test("a widget on another database is told the Model is the default's, and gets no Describe (#2665)", async ({
+    page,
+    authPage,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Model Pane DB ${uid()}`,
+    );
+    dashboardCleanup = cleanup;
+    await page.goto(`/${id}/edit`);
+    await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
+
+    await page
+      .getByRole("button", { name: "Add Widget", exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Add Widget",
+      exact: true,
+    });
+    await dialog
+      .getByRole("combobox", { name: "Connection", exact: true })
+      .click();
+    await page
+      .getByRole("option", { name: /Movies DB \(PostgreSQL\)/ })
+      .click();
+    await dialog.getByRole("button", { name: "Model", exact: true }).click();
+    // On the connection's default database: no notice, Describe is there.
+    await expect(
+      dialog.getByRole("button", { name: "Open people", exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("note")).toHaveCount(0);
+
+    await dialog
+      .getByRole("combobox", { name: "Database (optional)", exact: true })
+      .click();
+    await page.getByRole("option", { name: "neoboard", exact: true }).click();
+
+    // Two notes: the Model pane's and Describe's.
+    await expect(dialog.getByRole("note")).toHaveCount(2);
+    await expect(
+      dialog.getByText(
+        "This model describes the connection's default database, not neoboard.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("textbox", {
+        name: "Describe the chart you want",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+  });
 });

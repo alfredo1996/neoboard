@@ -28,6 +28,7 @@ function setup(props: Partial<React.ComponentProps<typeof DescribeRow>> = {}) {
     >
       <DescribeRow
         connectionId="c1"
+        database=""
         chartType="bar"
         onWritten={onWritten}
         {...props}
@@ -46,6 +47,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("DescribeRow", () => {
+  it("is not offered on a widget database override, and says why (#2665)", () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup({ database: "other" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Write query" })).toBeNull();
+    expect(screen.getByRole("note")).toHaveTextContent("default database");
+  });
+
   it("renders nothing for a form widget", () => {
     fetchMock.mockImplementation(async () => available(true));
     const { container } = setup({ chartType: "form" });
@@ -181,6 +190,7 @@ describe("DescribeRow", () => {
         <QueryClientProvider client={new QueryClient()}>
           <DescribeRow
             connectionId="c1"
+            database=""
             chartType="bar"
             onWritten={onWritten}
             {...change}

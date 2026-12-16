@@ -35,6 +35,9 @@ const limiter = new RateLimiter({ maxAttempts: 10, windowMs: 60_000 });
 
 const bodySchema = z.object({
   connectionId: z.string().min(1),
+  // The widget's own database. The Model is the connection's default
+  // database's, so a named one is refused (#2665).
+  database: z.string().optional(),
   // Read queries only: a form writes, so it has no Describe.
   chartType: z
     .enum(CHART_TYPES)
@@ -102,7 +105,14 @@ export async function POST(request: Request) {
     if (session.role === "reader") return forbidden();
     const parsed = validateBody(bodySchema, await readJsonBody(request));
     if (!parsed.success) return parsed.response;
-    const { connectionId, chartType, sentence } = parsed.data;
+    const { connectionId, chartType, sentence, database } = parsed.data;
+    if (database) {
+      return refuse(
+        "BAD_REQUEST",
+        "The model describes the connection's default database.",
+        { reason: "database_override" },
+      );
+    }
 
     const limit = limiter.check(session.userId);
     if (!limit.allowed) {

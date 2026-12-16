@@ -191,6 +191,7 @@ export function QueryEditorPanel({
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
+  const database = useWidgetEditorStore((s) => s.database);
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
   // The last Describe's note lives in the store, so it outlasts this panel's
   // unmounting when the user visits Style or Behavior (#2418).
@@ -390,6 +391,7 @@ export function QueryEditorPanel({
     <div className="space-y-1.5">
       <DescribeRow
         connectionId={connectionId}
+        database={database}
         chartType={chartType}
         onWritten={writeDescribed}
         actions={

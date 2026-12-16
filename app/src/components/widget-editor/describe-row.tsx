@@ -18,6 +18,8 @@ const NO_PROVIDER =
 
 export interface DescribeRowProps {
   readonly connectionId: string;
+  /** The widget's own database; "" is the connection's default (#2665). */
+  readonly database: string;
   readonly chartType: string;
   /** The editor takes the query; nothing runs. */
   readonly onWritten: (query: string, terms: GeneratedQuery["terms"]) => void;
@@ -33,6 +35,7 @@ export interface DescribeRowProps {
  */
 export function DescribeRow({
   connectionId,
+  database,
   chartType,
   onWritten,
   actions,
@@ -49,6 +52,15 @@ export function DescribeRow({
   useEffect(() => () => controller.current?.abort(), [connectionId, chartType]);
 
   if (chartType === "form") return null;
+  // The model is the default database's: not sent for another one (#2665).
+  if (database) {
+    return (
+      <p role="note" className="text-xs text-muted-foreground">
+        Describe is off: the model describes the connection&apos;s default
+        database, and this widget runs on another one.
+      </p>
+    );
+  }
 
   const noProvider = available === false;
   const noConnection = !connectionId;

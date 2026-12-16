@@ -1137,6 +1137,7 @@ export function WidgetEditorModal({
                 <ModelPane
                   key={connectionId}
                   connectionId={connectionId}
+                  database={database}
                   language={editorLanguage}
                   onInsert={(text) => editorRef.current?.insert(text)}
                   onRun={isForm ? undefined : runPreview}
