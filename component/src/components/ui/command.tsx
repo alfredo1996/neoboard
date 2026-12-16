@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
+import { spinnerVariants } from "@/components/ui/spinner";
 
 /**
  * Filterable command palette (cmdk) — compose with CommandInput, CommandList,
@@ -208,14 +208,16 @@ const CommandLoadingStatus = ({
   fetching: boolean;
   className?: string;
 }) => (
-  <div role="status" className={cn("text-sm text-muted-foreground", className)}>
+  // <output> carries the implicit "status" role (Sonar S6819); its content is
+  // phrasing only, so the row is a span.
+  <output className={cn("block text-sm text-muted-foreground", className)}>
     {fetching && (
-      <div className="flex items-center gap-2 px-2 py-1.5">
-        <Spinner size="sm" role="presentation" aria-label={undefined} />
+      <span className="flex items-center gap-2 px-2 py-1.5">
+        <span aria-hidden className={spinnerVariants({ size: "sm" })} />
         Loading…
-      </div>
+      </span>
     )}
-  </div>
+  </output>
 );
 
 export {
