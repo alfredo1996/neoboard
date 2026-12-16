@@ -16,9 +16,9 @@
 #   NEOBOARD_DIR       where the install lives (default ./neoboard)
 #   NEOBOARD_BIN_DIR   where the binary goes (default ~/.local/bin)
 #
-# Re-running is safe: docker/.env (the secrets) is never rewritten, the image
-# version already recorded is kept, and the binary is replaced only when
-# NEOBOARD_VERSION is given.
+# Re-running is safe: docker/.env (the secrets) is never rewritten, and the
+# binary and the recorded image move to the release this script pins, or to
+# NEOBOARD_VERSION when given (#2676).
 set -eu
 
 # ---- Names: the one place to edit for the org transfer (#1213) and the rename (#1970)
@@ -155,15 +155,10 @@ install_from_npm() {
   [ -x "$cli" ] || die "npm installed $NB_NPM_PACKAGE but $cli is not there."
 }
 
+# A re-run moves the CLI to this script's release, the same as a clean install:
+# keeping the old one said "Setup complete" on an unchanged app (#2676).
 if [ -z "$arch" ]; then
-  if [ -z "${NEOBOARD_VERSION:-}" ] && command -v "$NB_CMD" >/dev/null 2>&1; then
-    say "Keeping the installed $NB_CMD (set NEOBOARD_VERSION to change it)"
-    cli="$NB_CMD"
-  else
-    install_from_npm
-  fi
-elif [ -x "$cli" ] && [ -z "${NEOBOARD_VERSION:-}" ]; then
-  say "Keeping the installed $cli (set NEOBOARD_VERSION to change it)"
+  install_from_npm
 else
   install_binary
   if [ "$BINARY_RUNS" != 1 ]; then
@@ -176,13 +171,9 @@ fi
 mkdir -p "$DIR"
 NEOBOARD_DIR="$DIR"
 export NEOBOARD_DIR
-# The release is pinned into docker/.env the first time, and moved only when asked.
-if [ -n "${NEOBOARD_VERSION:-}" ] || [ ! -f "$DIR/docker/.env" ]; then
-  NEOBOARD_VERSION="$VERSION"
-  export NEOBOARD_VERSION
-else
-  unset NEOBOARD_VERSION
-fi
+# setup pins this release into docker/.env (the secrets in it stay as they are).
+NEOBOARD_VERSION="$VERSION"
+export NEOBOARD_VERSION
 
 say "Running: $NB_CMD setup (in $DIR)"
 "$cli" setup || die "setup did not finish; see the messages above, then: $NB_CMD doctor"

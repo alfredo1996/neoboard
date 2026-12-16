@@ -122,11 +122,11 @@ function sh(script, env) {
 }
 
 // What release.yml publishes: the script with the tag's version in it.
-function pinnedScript() {
+function pinnedScript(version = VERSION) {
   const assets = join(tmp, "assets");
   mkdirSync(assets, { recursive: true });
   writeFileSync(join(assets, ASSET), FAKE_BINARY);
-  execFileSync("sh", [ASSEMBLE, VERSION, assets]);
+  execFileSync("sh", [ASSEMBLE, version, assets]);
   return join(assets, "install.sh");
 }
 
@@ -365,27 +365,30 @@ describe("web installer: a clean install", () => {
 });
 
 describe("web installer: a re-run", () => {
-  it("keeps the binary and the recorded version, and leaves .env untouched", async () => {
-    const pinned = pinnedScript();
-    release(VERSION);
-    const run = () =>
-      sh(pinned, {
+  it("moves the binary and the recorded image to the release this script pins, and leaves .env to setup", async () => {
+    const run = (version) => {
+      const pinned = pinnedScript(version);
+      release(version);
+      return sh(pinned, {
         PATH: makePath(true),
         HOME: home,
         NB_TEST_LOG: log,
         NEOBOARD_RELEASES_URL: base,
       });
-    expect((await run()).status).toBe(0);
+    };
+    expect((await run(VERSION)).status).toBe(0);
     mkdirSync(join(tmp, "neoboard/docker"), { recursive: true });
     const envFile = join(tmp, "neoboard/docker/.env");
     writeFileSync(envFile, "ENCRYPTION_KEY=keep\n");
     requests.length = 0;
 
-    expect((await run()).status).toBe(0);
-    expect(requests).toEqual([]);
+    // #2676: a newer installer with no NEOBOARD_VERSION used to say "Setup
+    // complete" and keep the old app.
+    expect((await run("1.10.0")).status).toBe(0);
+    expect(requests).toContain(`/download/v1.10.0/${ASSET}`);
     const calls = readFileSync(log, "utf8").trim().split("\n");
-    expect(calls[0]).toContain(`version=${VERSION}`); // first run pins
-    expect(calls[1]).toContain("version=UNSET"); // re-run keeps what is recorded
+    expect(calls[0]).toContain(`version=${VERSION}`);
+    expect(calls[1]).toContain("version=1.10.0");
     expect(readFileSync(envFile, "utf8")).toBe("ENCRYPTION_KEY=keep\n");
   });
 });
