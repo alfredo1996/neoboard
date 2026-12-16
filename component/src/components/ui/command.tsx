@@ -214,7 +214,7 @@ const CommandLoadingStatus = ({
     {fetching && (
       <span className="flex items-center gap-2 px-2 py-1.5">
         <span aria-hidden className={spinnerVariants({ size: "sm" })} />
-        Loading…
+        {"Loading…"}
       </span>
     )}
   </output>
