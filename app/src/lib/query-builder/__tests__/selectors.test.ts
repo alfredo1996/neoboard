@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import type { DashboardLayoutV2 } from "@/lib/db/schema";
+import { collectSelectors } from "../selectors";
+
+const sel = (
+  name: unknown,
+  type: string,
+  title?: string,
+  chartType = "parameter-select",
+) => ({
+  id: String(name),
+  chartType,
+  connectionId: "",
+  query: "",
+  settings: {
+    title,
+    chartOptions: { parameterName: name, parameterType: type },
+  },
+});
+const layout = (widgets: unknown[]) =>
+  ({ pages: [{ id: "p", widgets }] }) as unknown as DashboardLayoutV2;
+
+describe("collectSelectors", () => {
+  it("lists selector widgets by name, kind and title", () => {
+    expect(
+      collectSelectors(
+        layout([sel("year", "text", "Year"), sel("g", "multi-select")]),
+      ),
+    ).toEqual([
+      { name: "year", title: "Year", kind: "text" },
+      { name: "g", title: "g", kind: "multi-select" },
+    ]);
+  });
+  it("leaves out other widgets, a name that cannot be a parameter, and repeats", () => {
+    expect(
+      collectSelectors(
+        layout([
+          sel("bar", "select", "x", "bar"),
+          sel("bad name", "select"),
+          sel("year", "text", "A"),
+          sel("year", "date", "B"),
+        ]),
+      ),
+    ).toEqual([{ name: "year", title: "A", kind: "text" }]);
+  });
+  it("has none without a layout", () => {
+    expect(collectSelectors(undefined)).toEqual([]);
+  });
+});

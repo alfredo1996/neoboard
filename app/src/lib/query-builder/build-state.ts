@@ -1,0 +1,431 @@
+/**
+ * The Build window's state (#2664) and what is derived from it: the picks the
+ * route takes, the graph that draws the Model, and which selectors fit a
+ * filter. Pure. The app writes no query text; it only names things the
+ * connector's own options offered.
+ *
+ * Browser code: type imports only from `@neoboard/connection`, whose runtime
+ * barrel pulls the database drivers.
+ */
+import type {
+  BuilderFilter,
+  BuilderPath,
+  BuilderPicks,
+  BuilderSort,
+  BuilderSteps,
+  FieldOptions,
+  FieldRef,
+  FilterOp,
+  MeasureFn,
+  PathStep,
+  StepOptions,
+  ValueType,
+} from "@neoboard/connection";
+
+// Mirrors of the SDK's limits; the route enforces the real ones.
+export const MAX_FOLLOWED = 3;
+export const MAX_FILTER_LINES = 3;
+export const DEFAULT_ROWS = 10;
+export const DEFAULT_PATH_ROWS = 50;
+
+export const FILTER_OP_LABELS: ReadonlyArray<readonly [FilterOp, string]> = [
+  ["=", "="],
+  ["!=", "≠"],
+  ["<", "<"],
+  ["<=", "≤"],
+  [">", ">"],
+  [">=", "≥"],
+];
+
+// ── What the route answers ──────────────────────────────────────────
+
+export interface FollowOption extends PathStep {
+  displayName: string;
+  entityDisplayName: string;
+}
+export interface FieldAnswer extends FieldOptions {
+  displayName: string;
+}
+export interface StepAnswer extends Omit<StepOptions, "fields"> {
+  displayName: string;
+  fields: FieldAnswer[];
+}
+export interface OptionsAnswer {
+  steps: BuilderSteps;
+  entities: Array<{ entity: string; displayName: string }>;
+  follow: FollowOption[];
+  path: StepAnswer[];
+}
+
+// ── The state ───────────────────────────────────────────────────────
+
+export type SortKey = "largest" | "smallest" | "az" | "za";
+
+export interface FilterDraft {
+  step: number;
+  field: string;
+  op: FilterOp;
+  /** A selector's parameter name; "" until chosen. */
+  parameter: string;
+}
+
+export interface MeasureDraft {
+  fn: MeasureFn;
+  step: number;
+  field: string;
+}
+
+export interface BuildState {
+  path: BuilderPath | null;
+  shape: BuilderPicks["shape"];
+  measure: MeasureDraft | null;
+  group: FieldRef | null;
+  fields: FieldRef[];
+  filters: FilterDraft[];
+  sort: SortKey;
+  /** null: the shape's own default (10 rows, 50 for the path itself). */
+  rows: number | null;
+}
+
+export const emptyState = (): BuildState => ({
+  path: null,
+  shape: "measureByGroup",
+  measure: null,
+  group: null,
+  fields: [],
+  filters: [],
+  sort: "largest",
+  rows: null,
+});
+
+export const defaultRows = (shape: BuilderPicks["shape"]) =>
+  shape === "path" ? DEFAULT_PATH_ROWS : DEFAULT_ROWS;
+
+/** Which chart types Build writes a query for. */
+const BUILDABLE = new Set([
+  "bar",
+  "line",
+  "pie",
+  "table",
+  "single-value",
+  "graph",
+]);
+export const canBuildFor = (chartType: string) => BUILDABLE.has(chartType);
+
+/** The shapes a chart can be fed, the first being the default. */
+export function shapesFor(
+  chartType: string,
+  steps: BuilderSteps,
+): BuilderPicks["shape"][] {
+  if (chartType === "graph") return steps.path ? ["path"] : [];
+  if (chartType === "single-value") return ["measure"];
+  if (chartType === "table") return ["fields", "measureByGroup"];
+  return ["measureByGroup"];
+}
+
+// ── The path ────────────────────────────────────────────────────────
+
+export const entitiesOf = (path: BuilderPath | null): string[] =>
+  path ? [path.start, ...path.steps.map((s) => s.entity)] : [];
+
+export const startPath = (entity: string): BuilderPath => ({
+  start: entity,
+  steps: [],
+});
+
+export const follow = (path: BuilderPath, step: PathStep): BuilderPath => ({
+  ...path,
+  steps: [...path.steps, step],
+});
+
+export const sameStep = (a: PathStep, b: PathStep) =>
+  a.relationship === b.relationship &&
+  a.direction === b.direction &&
+  a.entity === b.entity;
+
+// ── The Model as a graph ────────────────────────────────────────────
+
+/** The slice of an ontology term the map reads. */
+export interface ModelTerm {
+  kind: string;
+  key: string;
+  displayName?: string;
+  hidden?: boolean;
+  orphaned?: boolean;
+  joins?: Array<{ from: string; to: string; fromColumns?: string[] }>;
+}
+
+export interface ModelEdge {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+  relationship: string;
+}
+
+/**
+ * A relationship's name on the map. A join that names its own columns is a
+ * foreign key: it reads as its column (`movie_id`), whatever its stored key.
+ */
+function relationshipLabel(term: ModelTerm, columns?: string[]) {
+  if (term.displayName) return term.displayName;
+  return columns?.length ? columns.join(", ") : term.key;
+}
+
+export const edgeId = (relationship: string, source: string, target: string) =>
+  JSON.stringify([relationship, source, target]);
+
+/** Entities become nodes, every join of a relationship an edge. */
+export function modelGraph(terms: ModelTerm[]) {
+  const shown = terms.filter((t) => !t.hidden && !t.orphaned);
+  const nodes = shown
+    .filter((t) => t.kind === "entity")
+    .map((t) => ({
+      id: t.key,
+      label: t.displayName || t.key,
+      labels: [t.displayName || t.key],
+    }));
+  const known = new Set(nodes.map((n) => n.id));
+  const edges: ModelEdge[] = shown
+    .filter((t) => t.kind === "relationship")
+    .flatMap((t) =>
+      (t.joins ?? [])
+        .filter((j) => known.has(j.from) && known.has(j.to))
+        .map((j) => ({
+          id: edgeId(t.key, j.from, j.to),
+          source: j.from,
+          target: j.to,
+          label: relationshipLabel(t, j.fromColumns),
+          relationship: t.key,
+        })),
+    );
+  return { nodes, edges };
+}
+
+/** The entities ringed and the relationships made bold for a path. */
+export function pathHighlight(path: BuilderPath | null) {
+  if (!path) return { nodeIds: [], edgeIds: [] };
+  let here = path.start;
+  const edgeIds = path.steps.map((s) => {
+    const id =
+      s.direction === "out"
+        ? edgeId(s.relationship, here, s.entity)
+        : edgeId(s.relationship, s.entity, here);
+    here = s.entity;
+    return id;
+  });
+  return { nodeIds: [...new Set(entitiesOf(path))], edgeIds };
+}
+
+/**
+ * The step a click on a relationship follows from the path's end, or
+ * undefined when the connector does not offer it from there.
+ */
+export function stepForEdge(
+  edge: Pick<ModelEdge, "relationship" | "source" | "target">,
+  last: string,
+  offers: FollowOption[],
+): PathStep | undefined {
+  const direction = edge.source === last ? "out" : "in";
+  const entity = direction === "out" ? edge.target : edge.source;
+  if (edge.source !== last && edge.target !== last) return undefined;
+  const found = offers.find(
+    (o) =>
+      o.relationship === edge.relationship &&
+      o.direction === direction &&
+      o.entity === entity,
+  );
+  // Only the step: its names ride along in the offer, never in the picks.
+  return found && { relationship: found.relationship, direction, entity };
+}
+
+// ── Selectors that fit a filter ─────────────────────────────────────
+
+export interface Selector {
+  /** The parameter's name, as `$param_<name>` will carry it. */
+  name: string;
+  title: string;
+  /** The selector widget's own kind (`select`, `text`, `date`, …). */
+  kind: string;
+}
+
+/**
+ * The selector kinds that send ONE value the field can be compared with. A
+ * range or a multi-select sends no single value, so none is offered (the
+ * server cannot see the dashboard; the engine review of #1696).
+ */
+const FITS: Record<ValueType, readonly string[]> = {
+  number: ["select", "text"],
+  text: ["select", "text"],
+  boolean: ["select", "text"],
+  date: ["date"],
+};
+
+const VALUE_WORD: Record<ValueType, string> = {
+  number: "numbers",
+  text: "text",
+  boolean: "true or false",
+  date: "dates",
+};
+const SENDS_WORD: Record<ValueType, string> = {
+  number: "one number",
+  text: "one text",
+  boolean: "one value",
+  date: "one date",
+};
+const KIND_WORD: Record<string, string> = {
+  "multi-select": "a multi-select",
+  "date-range": "a date range",
+  "number-range": "a number range",
+  "date-relative": "a relative date",
+};
+
+export function fittingSelectors(
+  valueType: ValueType | undefined,
+  selectors: Selector[],
+) {
+  const kinds = valueType ? FITS[valueType] : [];
+  return {
+    fits: selectors.filter((s) => kinds.includes(s.kind)),
+    rest: selectors.filter((s) => !kinds.includes(s.kind)),
+  };
+}
+
+/** The one line under Where: why these selectors and not the others. */
+export function selectorReason(
+  fieldLabel: string,
+  valueType: ValueType | undefined,
+  selectors: Selector[],
+): string {
+  if (!valueType) return "";
+  const { fits, rest } = fittingSelectors(valueType, selectors);
+  const head = `${fieldLabel} holds ${VALUE_WORD[valueType]}, so only selectors that send ${SENDS_WORD[valueType]} are offered`;
+  const names = fits.length ? `: ${fits.map((s) => s.title).join(", ")}` : "";
+  const out = rest
+    .filter((s) => KIND_WORD[s.kind])
+    .map((s) => `“${s.title}” (${KIND_WORD[s.kind]}) is not`);
+  return `${head}${names}.${out.length ? ` ${out.join("; ")}.` : ""}`;
+}
+
+// ── Reconciling the state with what the connector offers ────────────
+
+const fieldAt = (path: StepAnswer[], ref: FieldRef | null) =>
+  ref ? path[ref.step]?.fields.find((f) => f.field === ref.field) : undefined;
+
+const prefer = (fields: FieldAnswer[], pred: (f: FieldAnswer) => boolean) => {
+  const ok = fields.filter(pred);
+  return ok.find((f) => f.field === "name") ?? ok[0];
+};
+
+/**
+ * The state made valid against fresh options: a pick that names a step or a
+ * field the path no longer offers is dropped, an empty one gets a default.
+ * Never invents a filter.
+ */
+export function reconcile(
+  state: BuildState,
+  options: OptionsAnswer,
+  chartType: string,
+): BuildState {
+  const shapes = shapesFor(chartType, options.steps);
+  const shape = shapes.includes(state.shape)
+    ? state.shape
+    : (shapes[0] ?? state.shape);
+  const steps = options.path;
+  const last = steps.length - 1;
+  const next: BuildState = { ...state, shape };
+
+  if (!state.path) return next;
+  if (shape === "path") return next;
+
+  const m = state.measure;
+  const measureOk =
+    m &&
+    (m.fn === "count"
+      ? steps[m.step]?.count
+      : fieldAt(steps, m)?.measures.includes(m.fn as never));
+  if (!measureOk) {
+    const first = steps.findIndex((s) => s.count);
+    next.measure = first >= 0 ? { fn: "count", step: first, field: "" } : null;
+  }
+
+  if (shape === "measureByGroup") {
+    if (!fieldAt(steps, state.group)?.group) {
+      const f = prefer(steps[last]?.fields ?? [], (x) => x.group);
+      next.group = f ? { step: last, field: f.field } : null;
+    }
+  }
+  if (shape === "fields") {
+    const kept = state.fields.filter((r) => fieldAt(steps, r)?.group);
+    if (kept.length) next.fields = kept;
+    else {
+      next.fields = (steps[0]?.fields ?? [])
+        .filter((f) => f.group)
+        .slice(0, 2)
+        .map((f) => ({ step: 0, field: f.field }));
+    }
+  }
+  next.filters = state.filters.filter(
+    (f) => !f.field || fieldAt(steps, f)?.filter,
+  );
+  return next;
+}
+
+// ── The picks the route takes ───────────────────────────────────────
+
+const SORTS: Record<SortKey, BuilderSort> = {
+  largest: { by: "measure", direction: "desc" },
+  smallest: { by: "measure", direction: "asc" },
+  az: { by: "group", direction: "asc" },
+  za: { by: "group", direction: "desc" },
+};
+
+/** The picks for the state, or null while something is still to choose. */
+export function toPicks(state: BuildState): BuilderPicks | null {
+  const { path } = state;
+  if (!path) return null;
+  const filters: BuilderFilter[] = state.filters
+    .filter((f) => f.field && f.parameter)
+    .map(({ step, field, op, parameter }) => ({ step, field, op, parameter }));
+  const rows = state.rows ?? defaultRows(state.shape);
+  const common = {
+    path,
+    ...(filters.length ? { filters } : {}),
+  };
+  const m = state.measure;
+  const measure =
+    m &&
+    (m.fn === "count"
+      ? ({ fn: "count", step: m.step } as const)
+      : ({ fn: m.fn, step: m.step, field: m.field } as const));
+  switch (state.shape) {
+    case "path":
+      return { ...common, shape: "path", rows };
+    case "measure":
+      return measure ? { ...common, shape: "measure", measure } : null;
+    case "fields":
+      return state.fields.length
+        ? {
+            ...common,
+            shape: "fields",
+            fields: state.fields,
+            rows,
+          }
+        : null;
+    case "measureByGroup":
+      return measure && state.group
+        ? {
+            ...common,
+            shape: "measureByGroup",
+            measure,
+            group: state.group,
+            sort: SORTS[state.sort],
+            rows,
+          }
+        : null;
+  }
+}
+
+/** Does the editor hold text the author typed, which a build would replace? */
+export const holdsTypedQuery = (query: string, builtQuery: string | null) =>
+  query.trim() !== "" && query !== builtQuery;

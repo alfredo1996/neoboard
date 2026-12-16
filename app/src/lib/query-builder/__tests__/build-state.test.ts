@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import {
+  edgeId,
+  emptyState,
+  fittingSelectors,
+  holdsTypedQuery,
+  modelGraph,
+  pathHighlight,
+  reconcile,
+  selectorReason,
+  shapesFor,
+  stepForEdge,
+  toPicks,
+  type FollowOption,
+  type ModelTerm,
+  type OptionsAnswer,
+  type Selector,
+  type StepAnswer,
+} from "../build-state";
+
+const field = (f: string, extra = {}) => ({
+  field: f,
+  displayName: f,
+  group: true,
+  filter: true,
+  measures: [] as never[],
+  ...extra,
+});
+const step = (entity: string, fields = [field("name")], count = true) =>
+  ({ entity, displayName: entity, count, fields }) as StepAnswer;
+const steps = {
+  follow: true,
+  filter: true,
+  measures: ["count", "sum"],
+  path: true,
+  sort: true,
+  rows: true,
+} as OptionsAnswer["steps"];
+const answer = (path: StepAnswer[]): OptionsAnswer => ({
+  steps,
+  entities: [],
+  follow: [],
+  path,
+});
+const acted = {
+  relationship: "ACTED_IN",
+  direction: "in" as const,
+  entity: "Person",
+};
+const path = { start: "Movie", steps: [acted] };
+
+describe("the Model as a graph", () => {
+  const terms: ModelTerm[] = [
+    { kind: "entity", key: "Movie" },
+    { kind: "entity", key: "Person", displayName: "People" },
+    { kind: "entity", key: "Secret", hidden: true },
+    {
+      kind: "relationship",
+      key: "ACTED_IN",
+      joins: [{ from: "Person", to: "Movie" }],
+    },
+    {
+      kind: "relationship",
+      key: "acted(movie_id)->movie(id)",
+      joins: [{ from: "Movie", to: "Person", fromColumns: ["movie_id"] }],
+    },
+    {
+      kind: "relationship",
+      key: "TO_SECRET",
+      joins: [{ from: "Movie", to: "Secret" }],
+    },
+  ];
+
+  it("draws entities as nodes and joins as edges, hidden ones left out", () => {
+    const g = modelGraph(terms);
+    expect(g.nodes.map((n) => n.id)).toEqual(["Movie", "Person"]);
+    expect(g.nodes[1].label).toBe("People");
+    expect(g.edges.map((e) => e.relationship)).toEqual([
+      "ACTED_IN",
+      "acted(movie_id)->movie(id)",
+    ]);
+  });
+
+  it("names a foreign key by its column, from the join, not the connector", () => {
+    expect(modelGraph(terms).edges[1].label).toBe("movie_id");
+    expect(modelGraph(terms).edges[0].label).toBe("ACTED_IN");
+  });
+});
+
+describe("pathHighlight", () => {
+  it("rings every entity and bolds every relationship of a path", () => {
+    const longer = {
+      start: "Movie",
+      steps: [
+        acted,
+        { relationship: "FOLLOWS", direction: "out" as const, entity: "P2" },
+      ],
+    };
+    expect(pathHighlight(longer)).toEqual({
+      nodeIds: ["Movie", "Person", "P2"],
+      edgeIds: [
+        edgeId("ACTED_IN", "Person", "Movie"),
+        edgeId("FOLLOWS", "Person", "P2"),
+      ],
+    });
+  });
+  it("highlights nothing without a path", () => {
+    expect(pathHighlight(null)).toEqual({ nodeIds: [], edgeIds: [] });
+  });
+});
+
+describe("stepForEdge", () => {
+  const offers: FollowOption[] = [
+    { ...acted, displayName: "", entityDisplayName: "" },
+  ];
+  it.each([
+    ["an edge the connector offers", "Person", "Movie", "Movie", true],
+    ["an edge that does not touch the end", "Person", "Movie", "Other", false],
+    ["an edge in the other direction", "Movie", "Person", "Movie", false],
+  ])("%s", (_n, source, target, last, found) => {
+    const edge = { relationship: "ACTED_IN", source, target };
+    expect(stepForEdge(edge, last, offers) !== undefined).toBe(found);
+  });
+  it("returns the bare step, without the offer's display names", () => {
+    const edge = {
+      relationship: "ACTED_IN",
+      source: "Person",
+      target: "Movie",
+    };
+    expect(stepForEdge(edge, "Movie", offers)).toEqual(acted);
+  });
+});
+
+describe("selectors that fit a field", () => {
+  const selectors: Selector[] = [
+    { name: "year", title: "Year", kind: "text" },
+    { name: "win", title: "Release window", kind: "date-range" },
+    { name: "day", title: "Day", kind: "date" },
+    { name: "many", title: "Genres", kind: "multi-select" },
+  ];
+  it.each([
+    ["number", ["year"]],
+    ["date", ["day"]],
+    [undefined, []],
+  ] as const)("%s offers %j", (type, names) => {
+    expect(fittingSelectors(type, selectors).fits.map((s) => s.name)).toEqual(
+      names,
+    );
+  });
+  it("says why, naming what is left out", () => {
+    expect(selectorReason("Movie · released", "number", selectors)).toBe(
+      "Movie · released holds numbers, so only selectors that send one number are offered: Year. “Release window” (a date range) is not; “Genres” (a multi-select) is not.",
+    );
+  });
+});
+
+describe("toPicks", () => {
+  const ready = {
+    ...emptyState(),
+    path,
+    measure: { fn: "count" as const, step: 0, field: "" },
+    group: { step: 1, field: "name" },
+  };
+  it("builds a measure by group, sorted, with the rows", () => {
+    expect(toPicks(ready)).toEqual({
+      shape: "measureByGroup",
+      path,
+      measure: { fn: "count", step: 0 },
+      group: { step: 1, field: "name" },
+      sort: { by: "measure", direction: "desc" },
+      rows: 10,
+    });
+  });
+  it("waits while the group is not chosen", () => {
+    expect(toPicks({ ...ready, group: null })).toBeNull();
+    expect(toPicks(emptyState())).toBeNull();
+  });
+  it("sends a filter only once it names a field and a selector", () => {
+    const f = { step: 0, field: "released", op: ">=" as const };
+    const picks = toPicks({
+      ...ready,
+      filters: [
+        { ...f, parameter: "year" },
+        { ...f, parameter: "" },
+      ],
+    });
+    expect(picks?.filters).toEqual([{ ...f, parameter: "year" }]);
+  });
+  it("returns the path itself with 50 rows", () => {
+    expect(toPicks({ ...emptyState(), path, shape: "path" })).toEqual({
+      shape: "path",
+      path,
+      rows: 50,
+    });
+  });
+});
+
+describe("reconcile", () => {
+  it("fills the defaults for a fresh path: count of the start, by the last name", () => {
+    const out = reconcile(
+      { ...emptyState(), path },
+      answer([step("Movie"), step("Person", [field("age"), field("name")])]),
+      "bar",
+    );
+    expect(out.measure).toEqual({ fn: "count", step: 0, field: "" });
+    expect(out.group).toEqual({ step: 1, field: "name" });
+  });
+  it("drops a pick the shorter path no longer has", () => {
+    const out = reconcile(
+      {
+        ...emptyState(),
+        path: { start: "Movie", steps: [] },
+        measure: { fn: "count", step: 0, field: "" },
+        group: { step: 1, field: "name" },
+        filters: [
+          { step: 1, field: "name", op: "=", parameter: "p" },
+          { step: 0, field: "", op: "=", parameter: "" },
+        ],
+      },
+      answer([step("Movie", [field("title")])]),
+      "bar",
+    );
+    expect(out.group).toEqual({ step: 0, field: "title" });
+    expect(out.filters).toEqual([
+      { step: 0, field: "", op: "=", parameter: "" },
+    ]);
+  });
+  it("takes the shape the chart needs", () => {
+    const out = reconcile(
+      { ...emptyState(), path },
+      answer([step("Movie"), step("Person")]),
+      "graph",
+    );
+    expect(out.shape).toBe("path");
+    expect(shapesFor("single-value", steps)).toEqual(["measure"]);
+    expect(shapesFor("graph", { ...steps, path: false })).toEqual([]);
+  });
+});
+
+describe("holdsTypedQuery", () => {
+  it.each([
+    ["", null, false],
+    ["MATCH (n)", null, true],
+    ["MATCH (n)", "MATCH (n)", false],
+    ["MATCH (m)", "MATCH (n)", true],
+  ])("%j built from %j: %s", (q, built, expected) => {
+    expect(holdsTypedQuery(q, built)).toBe(expected);
+  });
+});

@@ -76,6 +76,12 @@ export {
 export type {
   BuilderPicks,
   BuilderPath,
+  BuilderFilter,
+  BuilderSort,
+  FieldRef,
+  FilterOp,
+  Measure,
+  MeasureFn,
   PathStep,
   BuilderSteps,
   StepOptions,

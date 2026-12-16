@@ -1,3 +1,4 @@
+import { emptyState } from "@/lib/query-builder/build-state";
 import { describe, it, expect, beforeEach } from "vitest";
 import { useWidgetEditorStore, editorSnapshot } from "../widget-editor-store";
 
@@ -917,5 +918,52 @@ describe("card options (#2394)", () => {
       getState().writeDescribed("", terms);
       expect(editorSnapshot(getState())).toBe(before);
     });
+  });
+  describe("Build (#2664)", () => {
+    const picks = { ...emptyState(), path: { start: "Movie", steps: [] } };
+
+    it("writes the query, keeps the typed one to restore, and saves the picks with it", () => {
+      getState().setQuery("mine");
+      getState().writeBuilt("MATCH (a) RETURN a", picks);
+      expect(getState().query).toBe("MATCH (a) RETURN a");
+      expect(getState().builder).toEqual({
+        state: picks,
+        query: "MATCH (a) RETURN a",
+      });
+      expect(getState().describeNote).toMatchObject({
+        previous: "mine",
+        built: true,
+      });
+      // A built query is the connector's text, not a model's: it may run.
+      expect(getState().describeUnrun).toBeNull();
+    });
+
+    it("restores the query from before with the same Restore as Describe", () => {
+      getState().setQuery("mine");
+      getState().writeBuilt("built", picks);
+      getState().restoreDescribed();
+      expect(getState().query).toBe("mine");
+    });
+
+    it("reopens with the picks the widget was saved with", () => {
+      getState().loadFromWidget({
+        id: "w1",
+        chartType: "bar",
+        connectionId: "c",
+        query: "built",
+        settings: { queryBuilder: { state: picks, query: "built" } },
+      });
+      expect(getState().builder).toEqual({ state: picks, query: "built" });
+    });
+
+    it.each(["resetForAdd", "setConnectionId"])(
+      "%s drops picks that belong to another connection",
+      (action) => {
+        getState().writeBuilt("built", picks);
+        if (action === "resetForAdd") getState().resetForAdd();
+        else getState().setConnectionId("other");
+        expect(getState().builder).toBeNull();
+      },
+    );
   });
 });

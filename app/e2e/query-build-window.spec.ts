@@ -1,0 +1,280 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  test,
+  expect,
+  ALICE,
+  SEEDED_PG_OPTION,
+  createTestDashboard,
+  editingCrumb,
+  putPage,
+  saveDashboard,
+  typeInEditor,
+  uid,
+} from "./fixtures";
+
+/**
+ * The Build window (#2664): the connection's Model as a graph, three lines and
+ * the real chart, then "Use this query". The path is started through the
+ * window's labelled lists (what a map click also fills), so the specs do not
+ * depend on where the canvas draws a node; the click handlers are unit-tested.
+ */
+test.describe.configure({ mode: "serial" });
+
+const SELECTOR = {
+  id: "w-year",
+  chartType: "parameter-select",
+  connectionId: "",
+  query: "",
+  settings: {
+    title: "Year",
+    chartOptions: { parameterName: "year", parameterType: "text" },
+  },
+};
+
+let cleanup: (() => Promise<void>) | undefined;
+test.afterEach(async () => {
+  await cleanup?.();
+  cleanup = undefined;
+});
+
+async function open(page: Page, withSelector = false) {
+  const made = await createTestDashboard(page.request, `Build ${uid()}`);
+  cleanup = made.cleanup;
+  if (withSelector) {
+    await putPage(
+      page.request,
+      made.id,
+      [SELECTOR],
+      [{ i: "w-year", x: 0, y: 0, w: 4, h: 2 }],
+    );
+  }
+  await page.goto(`/${made.id}/edit`);
+  await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
+}
+
+async function addWidget(page: Page, connection: RegExp, chart?: string) {
+  await page
+    .getByRole("button", { name: "Add Widget", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Add Widget", exact: true });
+  if (chart) {
+    await dialog
+      .getByRole("combobox", { name: "Chart Type", exact: true })
+      .click();
+    await page.getByRole("option", { name: chart, exact: true }).click();
+  }
+  await dialog
+    .getByRole("combobox", { name: "Connection", exact: true })
+    .click();
+  await page.getByRole("option", { name: connection }).click();
+  return dialog;
+}
+
+const windowOf = (page: Page) =>
+  page.getByRole("dialog", { name: "Build a query", exact: true });
+
+async function pick(page: Page, win: Locator, list: string, option: string) {
+  await win.getByRole("combobox", { name: list, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+const docOf = (dialog: Locator) =>
+  dialog
+    .locator("[data-testid='codemirror-container']")
+    .evaluate((el: HTMLElement) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (el as any).__cmView.state.doc.toString(),
+    );
+
+const button = (where: Locator, name: string) =>
+  where.getByRole("button", { name, exact: true });
+
+async function followActedIn(page: Page) {
+  const win = windowOf(page);
+  await pick(page, win, "Start entity", "Movie");
+  await pick(page, win, "Then follow", "← ACTED_IN ← Person");
+  await button(win, "+ Follow").click();
+  return win;
+}
+
+const SHOTS = process.env.BUILD_SHOTS_DIR;
+const SCHEME = process.env.BUILD_SCHEME === "dark" ? "dark" : "light";
+test.use({ colorScheme: SCHEME, viewport: { width: 1440, height: 900 } });
+
+test("graph demo: a bar chart and a graph are built, saved, reopened and changed", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page, true);
+
+  // A bar chart: Count of Movie by Person · name, Movie ← ACTED_IN ← Person.
+  const dialog = await addWidget(page, /Movies Graph/);
+  await expect(button(dialog, "Build…")).toBeEnabled();
+  await button(dialog, "Build…").click();
+  const win = await followActedIn(page);
+  await expect(
+    win.getByRole("list", { name: "Path", exact: true }).getByRole("listitem"),
+  ).toHaveText(["Path", "Movie", "ACTED_IN", "Person"]);
+  await expect(
+    win.getByRole("combobox", { name: "Group by", exact: true }),
+  ).toHaveText("Person · name");
+  await expect(
+    win.getByTestId("build-preview").locator("canvas").first(),
+  ).toBeVisible({ timeout: 20_000 });
+
+  // A filter offers the dashboard's selector, and says why.
+  await button(win, "+ Add a filter").click();
+  await pick(page, win, "Filter 1 field", "Movie · released");
+  await expect(
+    win.getByText(/holds numbers, so only selectors that send one number/),
+  ).toBeVisible();
+  await pick(page, win, "Filter 1 selector", "Selector: Year");
+  await expect(win.getByTestId("build-waiting-params")).toHaveText(
+    "Waiting for parameters…",
+  );
+  await button(win, "Remove filter 1").click();
+  await expect(
+    win.getByTestId("build-preview").locator("canvas").first(),
+  ).toBeVisible({ timeout: 20_000 });
+  if (SHOTS) {
+    await page.screenshot({ path: `${SHOTS}/window-bar-${SCHEME}.png` });
+  }
+
+  await button(win, "Show the query").click();
+  await expect(win.getByTestId("build-query-text")).toContainText("ACTED_IN");
+  await button(win, "Use this query").click();
+  await expect(win).toBeHidden();
+  expect(await docOf(dialog)).toContain("ACTED_IN");
+  await expect(dialog.getByTestId("describe-note")).toContainText(
+    "Written from your picks in Build.",
+  );
+  await button(dialog, "Add Widget").click();
+  await expect(dialog).toBeHidden();
+
+  // A graph: the path itself, 50 rows by default.
+  const graphDialog = await addWidget(page, /Movies Graph/, "Graph");
+  await button(graphDialog, "Build…").click();
+  const gwin = await followActedIn(page);
+  await expect(
+    gwin.getByText("The path itself", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    gwin.getByRole("textbox", { name: "Rows", exact: true }),
+  ).toHaveValue("50");
+  await expect(
+    gwin.getByTestId("build-preview").locator("canvas").first(),
+  ).toBeVisible({ timeout: 20_000 });
+  if (SHOTS) {
+    await page.screenshot({ path: `${SHOTS}/window-graph-${SCHEME}.png` });
+  }
+  await button(gwin, "Use this query").click();
+  expect(await docOf(graphDialog)).toContain("ACTED_IN");
+  await button(graphDialog, "Add Widget").click();
+  await expect(graphDialog).toBeHidden();
+  await saveDashboard(page);
+
+  // Reopen the bar chart: the picks are back; change one.
+  await page.reload();
+  await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
+  const card = page.locator("[data-widget-id]").nth(1);
+  await card.hover();
+  await button(card, "Widget actions").click();
+  await page
+    .getByRole("menuitem", { name: "Edit Widget", exact: true })
+    .click();
+  const edit = page.getByRole("dialog", { name: "Edit Widget", exact: true });
+  await button(edit, "Build…").click();
+  const again = windowOf(page);
+  await expect(
+    again
+      .getByRole("list", { name: "Path", exact: true })
+      .getByRole("listitem"),
+  ).toHaveText(["Path", "Movie", "ACTED_IN", "Person"]);
+  await expect(
+    again.getByRole("combobox", { name: "Group by", exact: true }),
+  ).toHaveText("Person · name");
+  await expect(again.getByTestId("build-replace-warning")).toBeHidden();
+  await pick(page, again, "Group by", "Movie · title");
+  await expect(
+    again.getByRole("combobox", { name: "Group by", exact: true }),
+  ).toHaveText("Movie · title");
+  await button(again, "Show the query").click();
+  await expect(again.getByTestId("build-query-text")).toContainText("title");
+  await button(again, "Use this query").click();
+  expect(await docOf(edit)).toContain("title");
+  await button(edit, "Restore the query from before").click();
+  expect(await docOf(edit)).toContain("ACTED_IN");
+});
+
+test("a typed query is flagged before it is replaced, and restored after", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page);
+  const dialog = await addWidget(page, /Movies Graph/);
+  await typeInEditor(dialog, page, "RETURN 1 AS typed");
+  await button(dialog, "Build…").click();
+  const win = windowOf(page);
+  await pick(page, win, "Start entity", "Movie");
+  await expect(win.getByTestId("build-replace-warning")).toContainText(
+    "The editor holds a query you typed.",
+  );
+  if (SHOTS) {
+    await page.screenshot({ path: `${SHOTS}/window-warning-${SCHEME}.png` });
+  }
+  // Cancel changes nothing.
+  await button(win, "Cancel").click();
+  expect(await docOf(dialog)).toBe("RETURN 1 AS typed");
+  await button(dialog, "Build…").click();
+  await pick(page, windowOf(page), "Start entity", "Movie");
+  await button(windowOf(page), "Replace my query").click();
+  expect(await docOf(dialog)).not.toContain("typed");
+  await button(dialog, "Restore the query from before").click();
+  expect(await docOf(dialog)).toBe("RETURN 1 AS typed");
+});
+
+test("table demo: a foreign key is a relationship named by its column", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page);
+  const dialog = await addWidget(page, SEEDED_PG_OPTION);
+  await button(dialog, "Build…").click();
+  const win = windowOf(page);
+  await pick(page, win, "Start entity", "roles");
+  await pick(page, win, "Then follow", "→ movie_id → movies");
+  await button(win, "+ Follow").click();
+  await expect(
+    win.getByRole("list", { name: "Path", exact: true }).getByRole("listitem"),
+  ).toHaveText(["Path", "roles", "movie_id", "movies"]);
+  await expect(
+    win.getByTestId("build-preview").locator("canvas").first(),
+  ).toBeVisible({ timeout: 20_000 });
+  if (SHOTS) {
+    await page.screenshot({ path: `${SHOTS}/window-table-${SCHEME}.png` });
+  }
+  await button(win, "Use this query").click();
+  expect(await docOf(dialog)).toContain("movies");
+});
+
+test("a widget on its own database has Build greyed, with the reason", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page);
+  const dialog = await addWidget(page, SEEDED_PG_OPTION);
+  await dialog.getByRole("combobox", { name: /Database/ }).click();
+  await page.getByRole("option").nth(1).click();
+  await expect(button(dialog, "Build…")).toBeDisabled();
+  await expect(
+    dialog.getByText(/Build works on the connection’s default database/),
+  ).toBeVisible();
+  if (SHOTS) {
+    await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });
+  }
+});
