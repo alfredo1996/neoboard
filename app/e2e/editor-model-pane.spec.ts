@@ -188,8 +188,8 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       "aria-describedby",
       "describe-override-note",
     );
-    await expect(dialog.locator("#describe-override-note")).toHaveText(
-      "Build and Describe work on the connection’s default database; this widget runs on “neoboard”. Clear Database to use them.",
+    await expect(dialog.locator("#describe-override-note")).toContainText(
+      "this widget runs on “neoboard”. Clear Database to",
     );
   });
 });

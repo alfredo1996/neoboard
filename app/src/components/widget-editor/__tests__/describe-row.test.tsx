@@ -140,6 +140,26 @@ describe("DescribeRow", () => {
     ).toHaveAttribute("id", "describe-override-note");
   });
 
+  it.each([
+    [
+      true,
+      "Build works on the connection’s default database; this widget runs on “other”. Clear Database to build. No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+    ],
+    [
+      false,
+      "No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+    ],
+  ])(
+    "with no provider and an override (Build %s), promises nothing Clear Database cannot give (#2665)",
+    async (withBuild, note) => {
+      fetchMock.mockImplementation(async () => available(false));
+      setup({ database: "other", withBuild });
+      const el = await screen.findByText(note);
+      expect(el).toHaveAttribute("id", "describe-override-note");
+      expect(field()).toHaveAttribute("aria-describedby", el.id);
+    },
+  );
+
   it("renders nothing for a form widget", () => {
     fetchMock.mockImplementation(async () => available(true));
     const { container } = setup({ chartType: "form" });

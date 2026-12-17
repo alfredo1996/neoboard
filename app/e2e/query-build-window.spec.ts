@@ -307,14 +307,18 @@ test("a widget on its own database has Build greyed, with the reason", async ({
     "describe-override-note",
   );
   // Describe follows the same pattern: visible, disabled, reason linked (#2665).
-  await expect(
-    dialog.getByRole("textbox", {
-      name: "Describe the chart you want",
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await expect(dialog.locator("#describe-override-note")).toHaveText(
-    `Build and Describe work on the connection’s default database; this widget runs on “${name}”. Clear Database to use them.`,
+  const describe = dialog.getByRole("textbox", {
+    name: "Describe the chart you want",
+    exact: true,
+  });
+  await expect(describe).toBeDisabled();
+  await expect(describe).toHaveAttribute(
+    "aria-describedby",
+    "describe-override-note",
+  );
+  // With no model provider (the seed has none) the note names only Build.
+  await expect(dialog.locator("#describe-override-note")).toContainText(
+    `this widget runs on “${name}”. Clear Database to`,
   );
   if (SHOTS) {
     await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });

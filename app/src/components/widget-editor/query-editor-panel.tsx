@@ -168,6 +168,12 @@ export interface QueryEditorPanelProps {
     connectionName: string;
     selectors: Selector[];
   };
+  /**
+   * #2665 — the database the widget really runs on. The modal passes "" for a
+   * connection with per-card databases off, which ignores the stored one.
+   * Absent, the stored value.
+   */
+  database?: string;
 }
 
 export function QueryEditorPanel({
@@ -182,12 +188,14 @@ export function QueryEditorPanel({
   modelShown = false,
   editorRef,
   build,
+  database: databaseProp,
 }: QueryEditorPanelProps) {
   const chartType = useWidgetEditorStore((s) => s.chartType);
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
-  const database = useWidgetEditorStore((s) => s.database);
+  const storedDatabase = useWidgetEditorStore((s) => s.database);
+  const database = databaseProp ?? storedDatabase;
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
   // The last Describe's note lives in the store, so it outlasts this panel's
   // unmounting when the user visits Style or Behavior (#2418).

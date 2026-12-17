@@ -25,6 +25,9 @@ export const overrideNote = (database: string, withBuild: boolean) =>
     ? `Build and Describe work on the connection’s default database; this widget runs on “${database}”. Clear Database to use them.`
     : `Describe works on the connection’s default database; this widget runs on “${database}”. Clear Database to describe.`;
 
+const buildNote = (database: string) =>
+  `Build works on the connection’s default database; this widget runs on “${database}”. Clear Database to build.`;
+
 export interface DescribeRowProps {
   readonly connectionId: string;
   /** The widget's own database; "" is the connection's default (#2665). */
@@ -79,7 +82,12 @@ export function DescribeRow({
   let help = HELP;
   if (noProvider) help = NO_PROVIDER;
   if (noConnection) help = "Choose a connection first.";
-  if (overridden) help = overrideNote(database, withBuild);
+  if (overridden) {
+    // With no provider, Clearing Database would not enable Describe: say only
+    // what it restores (Build), then the provider reason.
+    if (!noProvider) help = overrideNote(database, withBuild);
+    else if (withBuild) help = `${buildNote(database)} ${NO_PROVIDER}`;
+  }
   const describedBy = overridden ? OVERRIDE_ID : undefined;
 
   function write() {
