@@ -135,7 +135,7 @@ WHERE ($param_period_from::text IS NULL
 
 ## Seed Queries
 
-For **Select** and **Multiselect** parameters, you write a seed query that populates the dropdown options. The seed query runs once when the dashboard loads.
+For **Select** and **Multiselect** parameters, you write a seed query that populates the dropdown options. The seed query runs when the dashboard loads, and again when a parameter it reads changes.
 
 **Example seed query (Cypher):**
 

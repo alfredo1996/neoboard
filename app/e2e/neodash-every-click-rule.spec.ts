@@ -346,12 +346,19 @@ test.describe("NeoDash select reports (#2682)", () => {
       await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
 
       const card = (title: string) =>
-        page.getByTestId("widget-card").filter({ hasText: title });
+        page.getByTestId("widget-card").filter({
+          // The title's heading: a held-back selector's hint names another card.
+          has: page.getByRole("heading", { name: title, exact: true }),
+        });
       const pick = async (title: string, option: string) => {
         await card(title).getByRole("combobox").click();
         await page.getByRole("option", { name: option, exact: true }).click();
       };
 
+      // The held-back combo names what it waits for by that selector's title.
+      await expect(card("Pick combo").getByRole("combobox")).toHaveText(
+        /Select Pick model first/,
+      );
       await pick("Pick model", "alpha");
       await expect(
         card("Reader").getByRole("cell", { name: "alpha", exact: true }),

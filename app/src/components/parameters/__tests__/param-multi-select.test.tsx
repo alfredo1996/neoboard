@@ -40,6 +40,7 @@ vi.mock("@neoboard/components", () => ({
 
 /* ---------- import under test ---------- */
 import { ParamMultiSelect } from "../param-multi-select";
+import { ParameterSourceMapContext } from "../parameter-source-map-context";
 import { ConnectorUnavailableError } from "@/lib/api/api-client";
 import { hintForConnectionErrorCode } from "@/lib/connector/connection-error-classifier";
 
@@ -323,5 +324,31 @@ describe("ParamMultiSelect — prop forwarding", () => {
     expect(props.searchable).toBe(true);
     (props.onSearch as (t: string) => void)("ber");
     expect(seed.setSearchTerm).toHaveBeenCalledWith("ber");
+  });
+});
+
+describe("ParamMultiSelect — waiting for a grandparent (#2682)", () => {
+  it.each([
+    ["words", undefined, "Year"],
+    [
+      "its selector's title",
+      { year: [{ label: "Fiscal year" }] },
+      "Fiscal year",
+    ],
+  ])("hands down what it waits for as %s", (_n, sourceMap, expected) => {
+    render(
+      <ParameterSourceMapContext.Provider value={sourceMap as never}>
+        <ParamMultiSelect
+          parameterName="tags"
+          actions={makeActions(undefined, false)}
+          seed={makeSeed({ waitingFor: "year" })}
+          searchable={false}
+          parentParameterName="continent"
+        />
+      </ParameterSourceMapContext.Provider>,
+    );
+    const props = lastProps();
+    expect(props.waitingFor).toBe(expected);
+    expect(props.parentParameterName).toBe("year");
   });
 });

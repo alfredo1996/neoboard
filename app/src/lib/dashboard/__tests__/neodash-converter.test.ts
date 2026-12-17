@@ -1810,6 +1810,19 @@ describe("convertNeoDashWithNotes — select reports (#2682)", () => {
     expect(chartOptionsOf(own(nd, "two")).parentParameterName).toBeUndefined();
   });
 
+  it("a range rewrite leaves $param_search, the typed text, in a selector's seed", () => {
+    const nd = makeNeoDash(
+      [
+        select("klass", "MATCH (n) WHERE n.x CONTAINS $input RETURN n.x"),
+        makeReport({ query: "RETURN $neodash_search" }),
+      ],
+      { parameters: { neodash_search: 5 } },
+    );
+    expect(chartOptionsOf(own(nd, "klass")).seedQuery).toBe(
+      "MATCH (n) WHERE n.x CONTAINS $param_search RETURN n.x",
+    );
+  });
+
   it("does not make a multi-select the parent, whose cascade needs one value", () => {
     const nd = makeNeoDash([
       select("tags", "RETURN 1 AS value", { multiSelector: true }),

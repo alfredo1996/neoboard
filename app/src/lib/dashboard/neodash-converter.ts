@@ -693,7 +693,14 @@ function rewriteWidgetParams(
   if (!opts) return;
   for (const k of CONTENT_KEYS) {
     const v = opts[k];
-    if (typeof v === "string") opts[k] = v.replace(ref, replacement);
+    // `$param_search` in a seed is the typed text, whatever a parameter is named.
+    if (typeof v === "string")
+      opts[k] =
+        k === "seedQuery"
+          ? v.replace(ref, (m) =>
+              m === "$param_search" ? m : replacement.replaceAll("$$", "$"),
+            )
+          : v.replace(ref, replacement);
   }
 }
 

@@ -8,6 +8,7 @@ import {
 } from "./use-param-actions";
 import type { SeedQueryResult } from "./use-seed-query-options";
 import { SeedQueryError } from "./seed-query-error";
+import { useParamLabelOf } from "./parameter-source-map-context";
 
 interface ParamSelectProps {
   parameterName: string;
@@ -33,6 +34,7 @@ export function ParamSelect({
   const selectValue = actions.currentEntry
     ? String(actions.currentEntry.value ?? "")
     : "";
+  const waitingLabel = useParamLabelOf(seed.waitingFor);
   if (seed.error) {
     return <SeedQueryError error={seed.error} onRetry={seed.refetch} />;
   }
@@ -59,7 +61,7 @@ export function ParamSelect({
       serverFiltered={seed.serverFiltered}
       parentValue={seed.waitingFor ? undefined : seed.parentValue}
       parentParameterName={seed.waitingFor ?? parentParameterName}
-      waitingFor={seed.waitingFor}
+      waitingFor={waitingLabel}
       className={className}
     />
   );

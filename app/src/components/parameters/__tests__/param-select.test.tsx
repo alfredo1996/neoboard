@@ -62,6 +62,7 @@ vi.mock("@neoboard/components", () => ({
 
 /* ---------- import under test ---------- */
 import { ParamSelect } from "../param-select";
+import { ParameterSourceMapContext } from "../parameter-source-map-context";
 import { ConnectorUnavailableError } from "@/lib/api/api-client";
 import { hintForConnectionErrorCode } from "@/lib/connector/connection-error-classifier";
 
@@ -331,5 +332,43 @@ describe("ParamSelect — prop forwarding", () => {
     expect(props.placeholder).toBe("Pick one");
     expect(props.className).toBe("w-40");
     expect(screen.getByTestId("param-selector-choice")).toBeInTheDocument();
+  });
+});
+
+describe("ParamSelect — waiting for a grandparent (#2682)", () => {
+  const seed = makeSeed({ waitingFor: "year" });
+  const renderWaiting = (
+    sourceMap?: React.ComponentProps<
+      typeof ParameterSourceMapContext.Provider
+    >["value"],
+  ) => {
+    render(
+      <ParameterSourceMapContext.Provider value={sourceMap}>
+        <ParamSelect
+          parameterName="choice"
+          actions={makeActions()}
+          seed={seed}
+          searchable={false}
+          parentParameterName="continent"
+        />
+      </ParameterSourceMapContext.Provider>,
+    );
+    return paramSelectorProps[paramSelectorProps.length - 1];
+  };
+
+  it("hands down what it waits for, as words, and drops the parent's value", () => {
+    const props = renderWaiting();
+    expect(props.waitingFor).toBe("Year");
+    expect(props.parentParameterName).toBe("year");
+    expect(props.parentValue).toBeUndefined();
+  });
+
+  it("names it by its selector's title when the page has one", () => {
+    const props = renderWaiting({
+      year: [
+        { widgetId: "w", widgetTitle: "Fiscal year", label: "Fiscal year" },
+      ],
+    } as never);
+    expect(props.waitingFor).toBe("Fiscal year");
   });
 });
