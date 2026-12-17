@@ -18,7 +18,8 @@
 #
 # Re-running is safe: docker/.env (the secrets) is never rewritten, and the
 # binary and the recorded image move to the release this script pins, or to
-# NEOBOARD_VERSION when given (#2676).
+# NEOBOARD_VERSION when given (#2676). An older script stops rather than move a
+# newer install back, unless NEOBOARD_VERSION names the version.
 set -eu
 
 # ---- Names: the one place to edit for the org transfer (#1213) and the rename (#1970)
@@ -100,6 +101,7 @@ fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing. $hint_compose"
 
 # ---- 2. Which release
+asked_version="${NEOBOARD_VERSION:-}"
 VERSION="${NEOBOARD_VERSION:-$NB_PINNED_VERSION}"
 VERSION="${VERSION#v}"
 case "$VERSION" in
@@ -107,6 +109,42 @@ case "$VERSION" in
 esac
 printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ||
   die "NEOBOARD_VERSION must look like 1.9.2 (got \"$VERSION\")."
+
+# Migrations only go forward, so an older script run over a newer install must
+# not move the image back: stop before anything is downloaded or changed. Asking
+# for a version by name (NEOBOARD_VERSION) is the deliberate way back (#2676).
+# Not sort -V: it puts 1.10.0-rc.2 after 1.10.0. A tag that is not a version
+# (a local or custom image) is never "newer".
+newer_than() { # $1 > $2 as versions: X.Y.Z[-pre], a pre-release below its release
+  awk -v a="$1" -v b="$2" '
+    function core(v, o,  i, c) { i = index(v, "-"); split(i ? substr(v, 1, i - 1) : v, c, "."); o[1] = c[1] + 0; o[2] = c[2] + 0; o[3] = c[3] + 0; return i ? substr(v, i + 1) : "" }
+    function pre(x, y,  p, q, n, m, k) {
+      if (x == y) return 0
+      if (x == "") return 1
+      if (y == "") return -1
+      n = split(x, p, "."); m = split(y, q, ".")
+      for (k = 1; k <= n && k <= m; k++) {
+        if (p[k] == q[k]) continue
+        if (p[k] ~ /^[0-9]+$/ && q[k] ~ /^[0-9]+$/) return p[k] + 0 > q[k] + 0 ? 1 : -1
+        if (p[k] ~ /^[0-9]+$/) return -1
+        if (q[k] ~ /^[0-9]+$/) return 1
+        return p[k] > q[k] ? 1 : -1
+      }
+      return n > m ? 1 : (n < m ? -1 : 0)
+    }
+    BEGIN {
+      pa = core(a, x); pb = core(b, y)
+      for (k = 1; k <= 3; k++) if (x[k] != y[k]) exit (x[k] > y[k] ? 0 : 1)
+      exit (pre(pa, pb) > 0 ? 0 : 1)
+    }'
+}
+if [ -z "$asked_version" ] && [ -f "$DIR/docker/.env" ]; then
+  recorded=$(awk 'index($0, "NEOBOARD_IMAGE=") == 1 { v = substr($0, 16) } END { print v }' "$DIR/docker/.env")
+  recorded="${recorded##*:}"
+  if printf '%s' "$recorded" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' && newer_than "$recorded" "$VERSION"; then
+    die "$DIR already runs NeoBoard $recorded, and this script is for $VERSION: migrations only go forward. Nothing was changed. To move back on purpose, run it with NEOBOARD_VERSION=$VERSION on the sh side of the pipe; to upgrade, use the install.sh of release $recorded or newer."
+  fi
+fi
 
 # ---- 3. The CLI
 BIN_DIR="${NEOBOARD_BIN_DIR:-$HOME/.local/bin}"
@@ -159,6 +197,8 @@ install_from_npm() {
 # keeping the old one said "Setup complete" on an unchanged app (#2676).
 if [ -z "$arch" ]; then
   install_from_npm
+elif [ -x "$cli" ] && [ "$("$cli" --version 2>/dev/null)" = "$VERSION" ]; then
+  say "$NB_CMD $VERSION is already installed"
 else
   install_binary
   if [ "$BINARY_RUNS" != 1 ]; then

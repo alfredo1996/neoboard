@@ -294,14 +294,48 @@ jobs:
           test "$(docker exec neoboard-app printenv ADMIN_BOOTSTRAP_TOKEN)" = "$token"
           curl -s http://localhost:3000/api/auth/bootstrap-status | grep -q '"bootstrapRequired":true'
 
-      - name: A second run leaves .env untouched
+      - name: A second run of the same release leaves .env untouched
         run: |
           set -euo pipefail
           before=$(sha256sum "$NEOBOARD_DIR/docker/.env")
           sh "$ASSETS/install.sh" 2>&1 | tee "$RUNNER_TEMP/rerun.out"
           test "$(sha256sum "$NEOBOARD_DIR/docker/.env")" = "$before"
-          grep -q 'Keeping the installed' "$RUNNER_TEMP/rerun.out"
+          grep -q "neoboard $VERSION is already installed" "$RUNNER_TEMP/rerun.out"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health)" = 200
+
+      # #2676: the install.sh of a newer release, run with no NEOBOARD_VERSION,
+      # has to upgrade what is running, not say "Setup complete" and keep it.
+      # The second release is the same image under a second tag.
+      - name: A newer release's install.sh upgrades the app and keeps the secrets
+        env:
+          VERSION2: 0.0.1-ci
+        run: |
+          set -euo pipefail
+          docker tag "ghcr.io/alfredo1996/neoboard:$VERSION" "ghcr.io/alfredo1996/neoboard:$VERSION2"
+          assets2="$RUNNER_TEMP/serve/download/v$VERSION2"
+          mkdir -p "$assets2"
+          node cli/scripts/build-sea.mjs --version "$VERSION2" --out "$assets2/neoboard-linux-x64"
+          sh scripts/assemble-installer-assets.sh "$VERSION2" "$assets2"
+          secrets_before=$(grep -v '^NEOBOARD_IMAGE=' "$NEOBOARD_DIR/docker/.env" | sha256sum)
+          env -u NEOBOARD_VERSION sh "$assets2/install.sh" 2>&1 | tee "$RUNNER_TEMP/upgrade.out"
+          test "$(docker inspect neoboard-app --format '{{.Config.Image}}')" = "ghcr.io/alfredo1996/neoboard:$VERSION2"
+          grep -qx "NEOBOARD_IMAGE=ghcr.io/alfredo1996/neoboard:$VERSION2" "$NEOBOARD_DIR/docker/.env"
+          test "$(grep -v '^NEOBOARD_IMAGE=' "$NEOBOARD_DIR/docker/.env" | sha256sum)" = "$secrets_before"
+          for _ in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health)" = 200 ] && exit 0
+            sleep 2
+          done
+          echo "::error::the app is not healthy after the upgrade"; exit 1
+
+      - name: An older release's install.sh refuses to move the app back
+        run: |
+          set -uo pipefail
+          if sh "$ASSETS/install.sh" > "$RUNNER_TEMP/downgrade.out" 2>&1; then
+            echo "::error::an older install.sh moved a newer install back"; exit 1
+          fi
+          grep -q 'migrations only go forward' "$RUNNER_TEMP/downgrade.out" \
+            || { cat "$RUNNER_TEMP/downgrade.out"; echo "::error::no downgrade message"; exit 1; }
+          test "$(docker inspect neoboard-app --format '{{.Config.Image}}')" = "ghcr.io/alfredo1996/neoboard:0.0.1-ci"
 
       # From a directory that is not the install and with NEOBOARD_DIR unset:
       # the CLI has to find the install the way a user's next terminal would,

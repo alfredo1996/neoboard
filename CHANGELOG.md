@@ -30,6 +30,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 ### Fixed
 
 - **Switching page starts the new page at the top** (#2623).
+- **Running a newer release's one-line installer upgrades the install**: the binary and the recorded image move to that release, and an older script refuses to move a newer install back (#2676).
 - **A selector's list says "Loading…" while its options query runs**, in the dropdown and in a filter's popover, instead of showing nothing or "No options found." (#2675).
 - **A grouped table keeps its groups when its rows refresh** (#2634).
 - **An imported NeoDash table action is clickable on its field column only** and sets the value column (#2631).

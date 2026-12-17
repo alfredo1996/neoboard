@@ -139,7 +139,12 @@ function repinImage(envPath: string, version: string): void {
   const tmp = `${envPath}.${process.pid}.tmp`;
   writeFileSync(tmp, next, { mode: 0o600 });
   renameSync(tmp, envPath);
-  info(`NeoBoard image set to ${IMAGE_REPO}:${version}`);
+  // The last assignment is the one Compose uses; name it so a custom image
+  // that this replaces is not lost silently (#2676).
+  const old = [...text.matchAll(assignment)]
+    .pop()?.[0]
+    .replace(/^[^=:]*[=:][ \t]*/, "");
+  info(`NeoBoard image: ${old ?? "(none)"} -> ${IMAGE_REPO}:${version}`);
 }
 
 /**

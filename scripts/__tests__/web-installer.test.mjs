@@ -393,6 +393,97 @@ describe("web installer: a re-run", () => {
   });
 });
 
+describe("web installer: an install that is already newer (#2676)", () => {
+  const env = (extra = {}) => ({
+    PATH: makePath(true),
+    HOME: home,
+    NB_TEST_LOG: log,
+    NEOBOARD_RELEASES_URL: base,
+    ...extra,
+  });
+  const record = (image) => {
+    mkdirSync(join(tmp, "neoboard/docker"), { recursive: true });
+    writeFileSync(
+      join(tmp, "neoboard/docker/.env"),
+      `ENCRYPTION_KEY=keep\nNEOBOARD_IMAGE=${image}\n`,
+    );
+  };
+  const IMG = "ghcr.io/alfredo1996/neoboard:";
+  const run = (pinned, extra) => {
+    release(pinned);
+    return sh(pinnedScript(pinned), env(extra));
+  };
+
+  it.each([
+    ["1.11.0", "1.10.0"],
+    ["1.10.0", "1.10.0-rc.3"],
+    ["1.10.0-rc.10", "1.10.0-rc.2"],
+    ["1.10.1", "1.10.0"],
+    ["2.0.0", "1.99.99"],
+  ])(
+    "stops before downloading when .env records %s and this script pins %s",
+    async (recorded, pinned) => {
+      record(IMG + recorded);
+      requests.length = 0;
+      const r = await run(pinned);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(recorded);
+      expect(r.stderr).toContain(`NEOBOARD_VERSION=${pinned}`);
+      expect(requests).toEqual([]);
+      expect(existsSync(log)).toBe(false); // setup never ran
+    },
+  );
+
+  it.each([
+    ["1.10.0-rc.2", "1.10.0"],
+    ["1.10.0-rc.2", "1.10.0-rc.10"],
+    ["1.10.0", "1.10.0"],
+    ["1.9.2", "1.10.0"],
+    ["custom", "1.10.0"], // not a version: never "newer"
+  ])(
+    "upgrades when .env records %s and this script pins %s",
+    async (recorded, pinned) => {
+      record(IMG + recorded);
+      const r = await run(pinned);
+      expect(r.status).toBe(0);
+      expect(readFileSync(log, "utf8")).toContain(`version=${pinned}`);
+    },
+  );
+
+  it("moves back when the user names the version", async () => {
+    record(IMG + "1.11.0");
+    const r = await run("1.10.0", { NEOBOARD_VERSION: "1.10.0" });
+    expect(r.status).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain("version=1.10.0");
+  });
+
+  const installed = (version) => {
+    const bin = join(home, ".local/bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "neoboard"),
+      FAKE_BINARY.replace("echo 1.0.0", `echo ${version}`),
+    );
+    chmodSync(join(bin, "neoboard"), 0o755);
+  };
+
+  it("restarts with the installed binary, offline, when it already is this version", async () => {
+    installed("1.10.0");
+    const r = await sh(pinnedScript("1.10.0"), env()); // nothing served
+    expect(r.status).toBe(0);
+    expect(requests).toEqual([]);
+    expect(readFileSync(log, "utf8")).toContain("version=1.10.0");
+  });
+
+  it("downloads the binary when the installed one is another version", async () => {
+    installed("1.9.2");
+    release("1.10.0");
+    const r = await sh(pinnedScript("1.10.0"), env());
+    expect(r.status).toBe(0);
+    expect(requests).toContain(`/download/v1.10.0/${ASSET}`);
+  });
+});
+
 describe("assemble-installer-assets.sh: what release.yml attaches", () => {
   const assemble = (version, dir) =>
     spawnSync("sh", [ASSEMBLE, version, dir], { encoding: "utf8" });

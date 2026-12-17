@@ -30,7 +30,7 @@ What it guarantees:
 - The downloaded binary is checked against the release's `SHA256SUMS`; a mismatch stops the install and installs nothing.
 - It never uses sudo. If Docker needs elevated permission, it says so and stops.
 - Each release's script is pinned to that release's image and binary. To install a different release, set `NEOBOARD_VERSION` on the `sh` side of the pipe: `curl -fsSL https://github.com/alfredo1996/neoboard/releases/latest/download/install.sh | NEOBOARD_VERSION=1.9.2 sh`. Set before `curl`, it reaches only curl.
-- Running it again is safe: your secrets in `docker/.env` are never rewritten, and the binary and the recorded image move to the release the script is pinned to (or to `NEOBOARD_VERSION`, when you pass it), and only the image line changes. So the `install.sh` of a newer release upgrades an older install.
+- Running it again is safe: your secrets in `docker/.env` are never rewritten, and the binary and the recorded image move to the release the script is pinned to (or to `NEOBOARD_VERSION`, when you pass it), and only the image line changes. So the `install.sh` of a newer release upgrades an older install. The `install.sh` of an older release stops without changing anything, because migrations only go forward; to move back on purpose, pass `NEOBOARD_VERSION`.
 - The databases are published on `127.0.0.1` only.
 - It sends no telemetry.
 
