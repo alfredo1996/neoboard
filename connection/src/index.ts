@@ -76,9 +76,16 @@ export {
 export type {
   BuilderPicks,
   BuilderPath,
+  BuilderFilter,
+  BuilderSort,
+  FieldRef,
+  FilterOp,
+  Measure,
+  MeasureFn,
   PathStep,
   BuilderSteps,
   StepOptions,
+  ValueType,
   FieldOptions,
   QueryBuilder,
 } from "@neoboard/connector-sdk";

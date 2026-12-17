@@ -57,6 +57,9 @@ function countByLabel(nodes: GraphNode[]): [string, number][] {
 
 export type GraphNodeSize = "small" | "medium" | "large";
 
+/** How much of the pane a graph with fixed positions fills after the fit. */
+const FIXED_FIT_ROOM = 0.8;
+
 /** Maps nodeSize option to a pixel multiplier for the base NVL node size. */
 const NODE_SIZE_SCALE: Record<GraphNodeSize, number> = {
   small: 0.6,
@@ -125,6 +128,15 @@ export interface GraphChartProps {
    * where the pill is the only count there is.
    */
   showNodeCount?: boolean;
+  /** Draw the colour legend (per-label counts). Default true. */
+  showLegend?: boolean;
+  /**
+   * Nodes stay where their x and y put them: no layout runs and the layout
+   * menu is gone (#2664). For a small graph a caller has already placed.
+   */
+  fixedPositions?: boolean;
+  /** Relationship caption size, a multiple of NVL's default 1 (#2664). */
+  relationshipCaptionSize?: number;
   /**
    * Content for the bottom row, shared with the legend so the two never
    * overlap (a consumer's status bar, for one).
@@ -141,6 +153,8 @@ export interface GraphChartProps {
   overlayInset?: { side: "left" | "right"; width: number };
   /** The relationship NVL highlights, by its edge id (or NVL's own id). */
   selectedRelationshipId?: string;
+  /** Several relationships highlighted together, a path of them (#2664). */
+  selectedRelationshipIds?: readonly string[];
   /** Additional CSS classes */
   className?: string;
 }
@@ -330,7 +344,8 @@ function toNvlRelationship(
   index: number,
   showRelationshipLabels: boolean,
   dark: boolean,
-  selectedRelationshipId?: string,
+  selected: ReadonlySet<string>,
+  captionSize?: number,
 ): NvlRelationship {
   return {
     id: relationshipId(edge, index),
@@ -338,15 +353,15 @@ function toNvlRelationship(
     to: edge.target,
     caption: showRelationshipLabels ? edge.label : undefined,
     type: edge.label,
+    captionSize,
     // NVL's default relationship grey nearly vanishes on the dark canvas
     // (#1154) — give uncolored edges an explicit mid-grey in dark mode.
     // Normalize to hex either way; NVL doesn't render hsl() (#1157).
     color: edgeColor(edge.color, dark),
     width: 1,
     selected:
-      selectedRelationshipId !== undefined &&
-      (edge.id === selectedRelationshipId ||
-        relationshipId(edge, index) === selectedRelationshipId),
+      (edge.id !== undefined && selected.has(edge.id)) ||
+      selected.has(relationshipId(edge, index)),
   };
 }
 
@@ -383,11 +398,15 @@ function GraphChartInner({
   onCaptionMapChange,
   autoFit,
   showNodeCount = true,
+  showLegend = true,
+  relationshipCaptionSize,
+  fixedPositions,
   footer,
   stylingRules,
   paramValues,
   overlayInset,
   selectedRelationshipId,
+  selectedRelationshipIds,
   className,
 }: GraphChartProps) {
   const nvlRef = useRef<NVL>(null);
@@ -432,7 +451,10 @@ function GraphChartInner({
     [nodes, dark],
   );
 
-  const legendRows = useMemo(() => countByLabel(nodes), [nodes]);
+  const legendRows = useMemo(
+    () => (showLegend ? countByLabel(nodes) : []),
+    [nodes, showLegend],
+  );
   // Per label, the distinct colours its nodes are painted with.
   const legendColors = useMemo(() => {
     const m = new Map<string, Set<string>>();
@@ -531,25 +553,54 @@ function GraphChartInner({
     ],
   );
 
-  const nvlRels = useMemo(
-    () =>
-      edges.map((e, i) =>
-        toNvlRelationship(
-          e,
-          i,
-          showRelationshipLabels,
-          dark,
-          selectedRelationshipId,
-        ),
+  // Keyed by content: a parent passing a fresh array each render must not
+  // rebuild every relationship.
+  const highlightKey = JSON.stringify([
+    selectedRelationshipId,
+    selectedRelationshipIds,
+  ]);
+  const nvlRels = useMemo(() => {
+    const [one, many] = JSON.parse(highlightKey) as [
+      string | undefined,
+      string[] | undefined,
+    ];
+    const selected = new Set([...(one == null ? [] : [one]), ...(many ?? [])]);
+    return edges.map((e, i) =>
+      toNvlRelationship(
+        e,
+        i,
+        showRelationshipLabels,
+        dark,
+        selected,
+        relationshipCaptionSize,
       ),
-    [edges, showRelationshipLabels, dark, selectedRelationshipId],
-  );
+    );
+  }, [
+    edges,
+    showRelationshipLabels,
+    dark,
+    highlightKey,
+    relationshipCaptionSize,
+  ]);
 
   const fitGraph = useCallback(() => {
-    if (nvlRef.current) {
-      nvlRef.current.fit(nodesRef.current.map((n) => n.id));
+    const nvl = nvlRef.current;
+    if (!nvl) return;
+    const ids = nodesRef.current.map((n) => n.id);
+    if (!fixedPositions) {
+      nvl.fit(ids);
+      return;
     }
-  }, []);
+    // NVL fits the nodes alone; a self-loop and the outer rings draw past
+    // them, so step back a little rather than clip them.
+    // NVL's own floor (0.075) cuts a ring of fifty in a short pane.
+    nvl.fit(ids, { animated: false, minZoom: 0.001 });
+    // NVL applies the fit in its own next frame, and setZoom drops a fit not
+    // yet applied: wait two frames, then read the fitted zoom.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => nvl.setZoom(nvl.getScale() * FIXED_FIT_ROOM)),
+    );
+  }, [fixedPositions]);
 
   /** Multiplier applied to the current zoom level on each zoom button press. */
   const ZOOM_STEP = 1.25;
@@ -857,24 +908,28 @@ function GraphChartInner({
             <path d="M1 5V2h3M12 2h3v3M15 11v3h-3M4 14H1v-3" />
           </svg>
         </button>
-        <div className="h-4 w-px bg-border/60" />
-        <select
-          value={layout}
-          onChange={(e) => {
-            const next = e.target.value as GraphLayout;
-            setLayout(next);
-            fittedRef.current = false; // a new layout needs a new fit
-            onLayoutChange?.(next);
-          }}
-          className="h-6 cursor-pointer rounded border-0 bg-transparent pr-4 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground"
-          aria-label="Graph layout"
-        >
-          {(Object.keys(LAYOUT_LABELS) as GraphLayout[]).map((key) => (
-            <option key={key} value={key}>
-              {LAYOUT_LABELS[key]}
-            </option>
-          ))}
-        </select>
+        {!fixedPositions && (
+          <>
+            <div className="h-4 w-px bg-border/60" />
+            <select
+              value={layout}
+              onChange={(e) => {
+                const next = e.target.value as GraphLayout;
+                setLayout(next);
+                fittedRef.current = false; // a new layout needs a new fit
+                onLayoutChange?.(next);
+              }}
+              className="h-6 cursor-pointer rounded border-0 bg-transparent pr-4 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground"
+              aria-label="Graph layout"
+            >
+              {(Object.keys(LAYOUT_LABELS) as GraphLayout[]).map((key) => (
+                <option key={key} value={key}>
+                  {LAYOUT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         {hasLabels && (
           <>
             <div className="h-4 w-px bg-border/60" />
@@ -1027,7 +1082,7 @@ function GraphChartInner({
         ref={nvlRef}
         nodes={nvlNodes}
         rels={nvlRels}
-        layout={toNvlLayout(layout)}
+        layout={fixedPositions ? "free" : toNvlLayout(layout)}
         mouseEventCallbacks={mouseEventCallbacks}
         nvlCallbacks={nvlCallbacks}
         nvlOptions={nvlOptions}

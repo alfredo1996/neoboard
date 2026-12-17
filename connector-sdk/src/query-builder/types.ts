@@ -96,9 +96,18 @@ export interface BuilderSteps {
   rows: boolean;
 }
 
+/**
+ * The kind of value a filter on a field compares with, in the builder's own
+ * words, so the app can offer only the selectors that fit (#2664). Absent for
+ * a field a filter cannot use.
+ */
+export type ValueType = "number" | "text" | "date" | "boolean";
+
 /** What one field of one step offers. */
 export interface FieldOptions {
   field: string;
+  /** What a filter on this field compares with; set when `filter` is true. */
+  valueType?: ValueType;
   group: boolean;
   filter: boolean;
   /** The measures this field can take (never `count`, which counts entities). */

@@ -44,9 +44,9 @@ test.describe("Stopping a slow preview", () => {
       // query is typed; wait for it instead of racing it with a Run click.
       const stop = dialog.getByRole("button", { name: "Stop", exact: true });
       await expect(stop).toBeVisible();
-      await expect(dialog.getByRole("status")).toContainText(
-        "Loading preview…",
-      );
+      await expect(
+        dialog.getByTestId("widget-preview").getByRole("status"),
+      ).toContainText("Loading preview…");
       await stop.click();
 
       await expect(

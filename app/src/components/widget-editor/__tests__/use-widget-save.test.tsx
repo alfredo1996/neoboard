@@ -492,6 +492,21 @@ describe("useBuildWidgetForSave", () => {
     });
   });
 
+  describe("Build picks (#2664)", () => {
+    it("saves them under settings, no migration", () => {
+      const builder = { state: { shape: "measure" }, query: "q" };
+      setStoreState({ builder });
+      const { result } = renderHook(() => useBuildWidgetForSave(undefined));
+      expect(result.current().settings?.queryBuilder).toEqual(builder);
+    });
+
+    it("saves nothing when the query was not built", () => {
+      setStoreState({ builder: null });
+      const { result } = renderHook(() => useBuildWidgetForSave(undefined));
+      expect(result.current().settings?.queryBuilder).toBeUndefined();
+    });
+  });
+
   // ── Query history ────────────────────────────────────────────────
 
   describe("query history", () => {

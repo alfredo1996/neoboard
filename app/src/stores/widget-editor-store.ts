@@ -20,6 +20,7 @@ import {
 } from "@/lib/plugin/chart-helpers";
 import { migrateColorThresholds } from "@/lib/dashboard/migrate-color-thresholds";
 import { stableStringify } from "@/lib/stable-stringify";
+import { emptyState, type BuildState } from "@/lib/query-builder/build-state";
 
 // ParamUIType/DateSubType are string unions — define locally to avoid importing
 // the React component file (which pulls in @neoboard/components UI barrel).
@@ -64,6 +65,41 @@ export interface DescribeNote {
   previous: string | null;
   /** The replaced text was itself a Describe answer nobody ran. */
   previousUnrun: boolean;
+  /** Written by the Build window (#2664), not by Describe. */
+  built?: true;
+}
+
+/** The picks the Build window made and the text they produced (#2664). */
+export interface SavedBuild {
+  state: BuildState;
+  query: string;
+}
+
+const isObject = (v: unknown) => typeof v === "object" && v !== null;
+
+/** A stored value is data from outside: only a well-formed save is taken. */
+function parseSavedBuild(raw: unknown): SavedBuild | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { state, query } = raw as Partial<SavedBuild>;
+  if (typeof query !== "string" || typeof state !== "object" || !state) {
+    return null;
+  }
+  const merged = { ...emptyState(), ...state };
+  const { path } = merged;
+  const pathOk =
+    path === null ||
+    (typeof path === "object" &&
+      typeof path.start === "string" &&
+      Array.isArray(path.steps) &&
+      path.steps.every(isObject));
+  const ok =
+    typeof merged.shape === "string" &&
+    pathOk &&
+    Array.isArray(merged.fields) &&
+    merged.fields.every(isObject) &&
+    Array.isArray(merged.filters) &&
+    merged.filters.every(isObject);
+  return ok ? { state: merged, query } : null;
 }
 
 export interface QueryHistoryEntry {
@@ -137,6 +173,8 @@ export interface WidgetEditorState {
   /** The text Describe wrote that nobody has run yet. While the editor still
    *  holds exactly this text no automatic run may send it (AC1). */
   describeUnrun: string | null;
+  /** Build (#2664): the picks and the text they wrote; saved with the widget. */
+  builder: SavedBuild | null;
 
   // ── UI state ────────────────────────────────────────────────────
   dialogStep: "main" | "styling-rules" | "templates";
@@ -148,6 +186,8 @@ export interface WidgetEditorState {
   setQuery: (q: string) => void;
   /** Put a Describe answer in the editor, keeping the note and the text it replaced. */
   writeDescribed: (query: string, terms: DescribeNote["terms"]) => void;
+  /** Put a built query in the editor (#2664), keeping the text it replaced. */
+  writeBuilt: (query: string, state: BuildState) => void;
   /** Put the text Describe replaced back; it stays unrun if it was unrun. */
   restoreDescribed: () => void;
   markDescribeRun: () => void;
@@ -335,6 +375,7 @@ function getInitialState() {
     queryHistory: [] as QueryHistoryEntry[],
     describeNote: null as DescribeNote | null,
     describeUnrun: null as string | null,
+    builder: null as SavedBuild | null,
     dialogStep: "main" as const,
     connectorChanged: false,
   };
@@ -349,7 +390,9 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     if (!chartSupportsClickAction(t)) set({ clickActionEnabled: false });
     if (!chartSupportsStyling(t)) set({ stylingEnabled: false });
   },
-  setConnectionId: (id) => set({ connectionId: id, database: undefined }),
+  // Picks name one connection's Model, so another connection drops them.
+  setConnectionId: (id) =>
+    set({ connectionId: id, database: undefined, builder: null }),
   setDatabase: (v) => set({ database: v }),
   setAllowWrites: (v) => set({ allowWrites: v }),
   setQuery: (q) => set({ query: q }),
@@ -364,6 +407,18 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
         previousUnrun: s.describeUnrun === s.query,
       },
       describeUnrun: query,
+    })),
+  writeBuilt: (query, state) =>
+    set((s) => ({
+      query,
+      builder: { state, query },
+      describeNote: {
+        terms: [],
+        previous: s.query === "" ? null : s.query,
+        previousUnrun: s.describeUnrun === s.query,
+        built: true,
+      },
+      describeUnrun: null,
     })),
   restoreDescribed: () =>
     set((s) => {
@@ -475,6 +530,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     set({
       describeNote: null,
       describeUnrun: null,
+      builder: parseSavedBuild(s.queryBuilder),
       chartType: widget.chartType,
       connectionId: widget.connectionId,
       query: widget.query,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, Input } from "@neoboard/components";
 import {
@@ -21,6 +21,10 @@ export interface DescribeRowProps {
   readonly chartType: string;
   /** The editor takes the query; nothing runs. */
   readonly onWritten: (query: string, terms: GeneratedQuery["terms"]) => void;
+  /** Beside Write query: the editor's Build… button (#2664). */
+  readonly actions?: ReactNode;
+  /** Between the row and the help line. */
+  readonly notes?: ReactNode;
 }
 
 /**
@@ -31,6 +35,8 @@ export function DescribeRow({
   connectionId,
   chartType,
   onWritten,
+  actions,
+  notes,
 }: DescribeRowProps) {
   const { data: available } = useDescribeAvailable(chartType !== "form");
   const [sentence, setSentence] = useState("");
@@ -112,7 +118,9 @@ export function DescribeRow({
             Write query
           </Button>
         )}
+        {actions}
       </div>
+      {notes}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

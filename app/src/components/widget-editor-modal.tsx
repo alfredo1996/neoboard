@@ -10,6 +10,7 @@ import React, {
   useRef,
 } from "react";
 import { useQueryExecution } from "@/hooks/use-query-execution";
+import { collectSelectors } from "@/lib/query-builder/selectors";
 import { useSettledData } from "@/hooks/use-settled-data";
 import {
   allReferencedParamsReady,
@@ -330,6 +331,8 @@ export function WidgetEditorModal({
     () => (layout ? collectParameterNames(layout) : []),
     [layout],
   );
+
+  const dashboardSelectors = useMemo(() => collectSelectors(layout), [layout]);
 
   // Derive other widgets from layout for the "After Submit" refresh config.
   // Includes all widgets across all pages except the widget being edited.
@@ -880,6 +883,13 @@ export function WidgetEditorModal({
                     }}
                     modelShown={showModel}
                     editorLanguage={editorLanguage}
+                    build={{
+                      supported: !!connectors?.find(
+                        (c) => c.type === selectedConnection?.type,
+                      )?.supportsQueryBuilder,
+                      connectionName: selectedConnection?.name ?? "",
+                      selectors: dashboardSelectors,
+                    }}
                     running={previewQuery.isPending}
                     onStop={previewQuery.stop}
                     stoppable={stoppable}

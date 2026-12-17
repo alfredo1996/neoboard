@@ -32,6 +32,7 @@ import {
   type QueryBuilder,
   type SchemaTerm,
   type StepOptions,
+  type ValueType,
 } from "@neoboard/connector-sdk";
 
 const isArray = (type: string) => type.endsWith("[]");
@@ -228,6 +229,13 @@ function build(picks: BuilderPicks, terms: SchemaTerm[]): string {
   return measureQuery(from, picks, terms);
 }
 
+function valueTypeOf(type: string): ValueType | undefined {
+  if (readParam(type, "$x") === undefined) return undefined;
+  if (isNumber(type)) return "number";
+  if (/^(date|timestamp)/.test(type)) return "date";
+  return type === "boolean" ? "boolean" : "text";
+}
+
 function fieldOptions(
   terms: SchemaTerm[],
   entity: string,
@@ -241,6 +249,7 @@ function fieldOptions(
         field: t.key,
         group: true,
         filter: readParam(type, "$x") !== undefined,
+        valueType: valueTypeOf(type),
         measures:
           isNumber(type) && measurable
             ? (["sum", "avg", "min", "max"] as const).slice()

@@ -193,6 +193,35 @@ export const WithSelection: Story = {
   },
 };
 
+/** The Build window's path (#2664): entities ringed, every relationship on it bold. */
+export const PathHighlight: Story = {
+  args: {
+    nodes: socialNodes,
+    edges: socialEdges.map((e, i) => ({ ...e, id: `e${i}` })),
+    layout: "circular",
+    selectedNodeIds: ["alice", "bob", "diana"],
+    selectedRelationshipIds: ["e0", "e2"],
+  },
+};
+
+/** Nodes stay where they are put, with big relationship names (#2664). */
+export const FixedPositions: Story = {
+  args: {
+    nodes: socialNodes.slice(0, 3).map((n, i) => ({ ...n, x: i * 500, y: 0 })),
+    edges: socialEdges
+      .filter(
+        (e) =>
+          ["alice", "bob", "charlie"].includes(e.source) &&
+          ["alice", "bob", "charlie"].includes(e.target),
+      )
+      .map((e, i) => ({ ...e, id: `e${i}` })),
+    fixedPositions: true,
+    autoFit: true,
+    relationshipCaptionSize: 3.5,
+    showLegend: false,
+  },
+};
+
 export const ColoredEdges: Story = {
   args: {
     nodes: socialNodes,

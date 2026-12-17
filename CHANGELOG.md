@@ -21,7 +21,8 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 - **Describe, in the widget editor.** Describe the chart you want and a query is written into the editor. Describe never runs it: you read it, then run it yourself (#2418).
 - **A read-only MCP server at `/api/mcp`.** An assistant with an API key reads dashboards, connections and a connection's model, and runs read-only queries. Every tool is read-only (#1694). A tool manager can also publish a saved query as a tool the assistant can call (#2419).
 - **The connection's model in the widget editor.** The model sits beside the query, and a click inserts a name at the cursor. A single server read returns the model ready for a prompt, without hidden or unverified terms (#1693, #2574).
-- **A query-builder API with no screen yet.** `/api/query-builder` turns picks into query text on both connectors through one route. There is no builder screen in 1.10 (#1696).
+- **A query-builder API.** `/api/query-builder` turns picks into query text on both connectors through one route (#1696).
+- **A Build window in the widget editor.** Build opens the connection's Model as a graph: click an entity, then the relationships to follow (up to three), pick a measure, a group and filters, and the chart draws beside the picks. "Use this query" writes the text into the editor; it is never run by itself (#2664).
 - **Dashboard tags.** Dashboards carry tags and the list filters by one. Rename becomes Edit details (#1692).
 - **Live system settings.** An admin sets query caps, sign-up and the log level in Settings → System; the environment variable stays the pinnable default (#2416).
 - **Table click actions read another column.** A click action takes its value from another column of the row, and a table can hide saved columns. A click runs every rule on its column, and a NeoDash import keeps them all (#2624, #2649).

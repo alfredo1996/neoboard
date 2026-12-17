@@ -1,3 +1,4 @@
+import { emptyState } from "@/lib/query-builder/build-state";
 import { describe, it, expect, beforeEach } from "vitest";
 import { useWidgetEditorStore, editorSnapshot } from "../widget-editor-store";
 
@@ -917,5 +918,85 @@ describe("card options (#2394)", () => {
       getState().writeDescribed("", terms);
       expect(editorSnapshot(getState())).toBe(before);
     });
+  });
+  describe("Build (#2664)", () => {
+    const picks = { ...emptyState(), path: { start: "Movie", steps: [] } };
+
+    it("writes the query, keeps the typed one to restore, and saves the picks with it", () => {
+      getState().setQuery("mine");
+      getState().writeBuilt("MATCH (a) RETURN a", picks);
+      expect(getState().query).toBe("MATCH (a) RETURN a");
+      expect(getState().builder).toEqual({
+        state: picks,
+        query: "MATCH (a) RETURN a",
+      });
+      expect(getState().describeNote).toMatchObject({
+        previous: "mine",
+        built: true,
+      });
+      // A built query is the connector's text, not a model's: it may run.
+      expect(getState().describeUnrun).toBeNull();
+    });
+
+    it("restores the query from before with the same Restore as Describe", () => {
+      getState().setQuery("mine");
+      getState().writeBuilt("built", picks);
+      getState().restoreDescribed();
+      expect(getState().query).toBe("mine");
+    });
+
+    it("reopens with the picks the widget was saved with", () => {
+      getState().loadFromWidget({
+        id: "w1",
+        chartType: "bar",
+        connectionId: "c",
+        query: "built",
+        settings: { queryBuilder: { state: picks, query: "built" } },
+      });
+      expect(getState().builder).toEqual({ state: picks, query: "built" });
+    });
+
+    const load = (queryBuilder: unknown) =>
+      getState().loadFromWidget({
+        id: "w1",
+        chartType: "bar",
+        connectionId: "c",
+        query: "built",
+        settings: { queryBuilder },
+      });
+
+    it.each([
+      ["a path with no steps", { ...picks, path: { start: "A" } }],
+      [
+        "a start that is not a name",
+        { ...picks, path: { start: 4, steps: [] } },
+      ],
+      ["filters that are not a list", { ...picks, filters: "x" }],
+      ["a null filter", { ...picks, filters: [null] }],
+      ["a null step", { ...picks, path: { start: "A", steps: [null] } }],
+      ["a null field", { ...picks, fields: [null] }],
+    ])(
+      "drops an imported save with %s instead of crashing the window",
+      (_n, state) => {
+        load({ state, query: "built" });
+        expect(getState().builder).toBeNull();
+      },
+    );
+
+    it("fills a save made before a field existed from the empty state", () => {
+      const { sort: _sort, ...old } = picks;
+      load({ state: old, query: "built" });
+      expect(getState().builder?.state.sort).toBe(emptyState().sort);
+    });
+
+    it.each(["resetForAdd", "setConnectionId"])(
+      "%s drops picks that belong to another connection",
+      (action) => {
+        getState().writeBuilt("built", picks);
+        if (action === "resetForAdd") getState().resetForAdd();
+        else getState().setConnectionId("other");
+        expect(getState().builder).toBeNull();
+      },
+    );
   });
 });

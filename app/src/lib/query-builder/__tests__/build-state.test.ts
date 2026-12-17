@@ -1,0 +1,449 @@
+import { describe, expect, it } from "vitest";
+import {
+  edgeId,
+  emptyState,
+  extendsPath,
+  fittingSelectors,
+  holdsTypedQuery,
+  modelGraph,
+  pathHighlight,
+  reconcile,
+  selectorReason,
+  shapesFor,
+  stepForEdge,
+  toPicks,
+  type FollowOption,
+  type ModelTerm,
+  type OptionsAnswer,
+  type Selector,
+  type StepAnswer,
+} from "../build-state";
+
+const field = (f: string, extra = {}) => ({
+  field: f,
+  displayName: f,
+  group: true,
+  filter: true,
+  measures: [] as never[],
+  ...extra,
+});
+const step = (entity: string, fields = [field("name")], count = true) =>
+  ({ entity, displayName: entity, count, fields }) as StepAnswer;
+const steps = {
+  follow: true,
+  filter: true,
+  measures: ["count", "sum"],
+  path: true,
+  sort: true,
+  rows: true,
+} as OptionsAnswer["steps"];
+const answer = (path: StepAnswer[]): OptionsAnswer => ({
+  steps,
+  entities: [],
+  follow: [],
+  path,
+});
+const acted = {
+  relationship: "ACTED_IN",
+  direction: "in" as const,
+  entity: "Person",
+};
+const path = { start: "Movie", steps: [acted] };
+
+describe("the Model as a graph", () => {
+  const terms: ModelTerm[] = [
+    { kind: "entity", key: "Movie" },
+    { kind: "entity", key: "Person", displayName: "People" },
+    { kind: "entity", key: "Secret", hidden: true },
+    {
+      kind: "relationship",
+      key: "ACTED_IN",
+      joins: [{ from: "Person", to: "Movie" }],
+    },
+    {
+      kind: "relationship",
+      key: "acted(movie_id)->movie(id)",
+      joins: [{ from: "Movie", to: "Person", fromColumns: ["movie_id"] }],
+    },
+    {
+      kind: "relationship",
+      key: "TO_SECRET",
+      joins: [{ from: "Movie", to: "Secret" }],
+    },
+  ];
+
+  it("draws entities as nodes and joins as edges, hidden ones left out", () => {
+    const g = modelGraph(terms);
+    expect(g.nodes.map((n) => n.id)).toEqual(["Movie", "Person"]);
+    expect(g.nodes[1].label).toBe("People");
+    expect(g.edges.map((e) => e.relationship)).toEqual([
+      "ACTED_IN",
+      "acted(movie_id)->movie(id)",
+    ]);
+  });
+
+  it("names a foreign key by its column, from the join, not the connector", () => {
+    expect(modelGraph(terms).edges[1].label).toBe("movie_id");
+    expect(modelGraph(terms).edges[0].label).toBe("ACTED_IN");
+  });
+});
+
+describe("modelGraph placement", () => {
+  const ent = (key: string) => ({ kind: "entity", key }) as ModelTerm;
+  const rel = (key: string, from: string, to: string) =>
+    ({ kind: "relationship", key, joins: [{ from, to }] }) as ModelTerm;
+
+  it("puts the pair joined most side by side, on one row, the rest off it", () => {
+    const g = modelGraph([
+      ent("City"),
+      ent("Movie"),
+      ent("Person"),
+      rel("BORN_IN", "Person", "City"),
+      rel("ACTED_IN", "Person", "Movie"),
+      rel("DIRECTED", "Person", "Movie"),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at("Person").y).toBe(at("Movie").y);
+    expect(Math.abs(at("Person").x - at("Movie").x)).toBeGreaterThan(300);
+    expect(at("City").y).not.toBe(at("Person").y);
+  });
+
+  it("ignores a self-loop's long name when it spaces the entities", () => {
+    const g = modelGraph([
+      ent("Person"),
+      ent("Movie"),
+      rel("ACTED_IN", "Person", "Movie"),
+      rel("HAS_PARENT_CATEGORY", "Person", "Person"),
+    ]);
+    const [a, b] = g.nodes;
+    expect(Math.abs(a.x - b.x)).toBe(520);
+  });
+
+  it("gives every node a position, joined or not", () => {
+    const g = modelGraph([ent("A"), ent("B"), ent("C"), ent("D")]);
+    const spots = new Set(g.nodes.map((n) => `${n.x},${n.y}`));
+    expect(spots.size).toBe(4);
+  });
+
+  // The map draws a node bigger than its 80 when it is zoomed out (5 entities
+  // 300 apart touched on screen), so "overlap" is closer than 0.7 of the span.
+  const tooClose = (g: ReturnType<typeof modelGraph>, span: number) => {
+    let n = 0;
+    g.nodes.forEach((a, i) =>
+      g.nodes.slice(i + 1).forEach((b) => {
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 0.7 * span) n++;
+      }),
+    );
+    return n;
+  };
+
+  // A short name (span 520) and a foreign key's 11 characters (span 600); a
+  // ring above 7 entities is spaced by its gap (400), not by a span.
+  it.each(
+    [1, 2, 3, 4, 5, 6, 7, 8, 12, 20, 50].flatMap((count) => [
+      [count, undefined, count > 7 ? 400 : 520],
+      [count, "customer_id", count > 7 ? 400 : 600],
+    ]),
+  )("never lets %i entities overlap (name column %s)", (count, col, span) => {
+    const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+    const g = modelGraph([
+      ...keys.map(ent),
+      ...(keys.slice(1).map((k, i) => ({
+        kind: "relationship",
+        key: `R${i}`,
+        joins: [{ from: k, to: keys[0], fromColumns: col ? [col] : undefined }],
+      })) as ModelTerm[]),
+    ]);
+    expect(g.nodes).toHaveLength(count);
+    expect(tooClose(g, span as number)).toBe(0);
+  });
+
+  // The hand placement's pair stands 520 apart so a relationship name lies
+  // flat between its entities; a ring must give its neighbours that room too.
+  // Above 7 entities the wide ring made every name a dot, so the neighbours
+  // stand 400 apart: measured as the closest two drawn nodes stay clear of
+  // each other at 12 entities in a 780 x 250 pane.
+  it.each([
+    [5, 520],
+    [6, 520],
+    [7, 520],
+    [8, 400],
+    [12, 400],
+    [50, 400],
+  ])("keeps ring neighbours of %i entities %i apart", (count, gap) => {
+    const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+    const g = modelGraph(keys.map(ent));
+    g.nodes.forEach((a, i) => {
+      const b = g.nodes[(i + 1) % count];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(gap, 1);
+    });
+  });
+
+  it("stands joined entities next to each other on a big ring", () => {
+    // A chain E0 - E5 - E2 - E9 ... whose entities are listed in key order.
+    const chain = [0, 5, 2, 9, 4, 11, 1, 8, 3, 10, 6, 7].map((i) => `E${i}`);
+    const g = modelGraph([
+      ...Array.from({ length: 12 }, (_, i) => ent(`E${i}`)),
+      ...chain.slice(1).map((k, i) => rel(`R${i}`, chain[i], k)),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    chain.slice(1).forEach((k, i) => {
+      const [a, b] = [at(chain[i]), at(k)];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(400, 1);
+    });
+  });
+
+  it.each([3, 7])(
+    "gives a long relationship name its room between %i entities' neighbours",
+    (count) => {
+      const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+      const g = modelGraph([
+        ...keys.map(ent),
+        ...(keys.slice(1).map((k, i) => ({
+          kind: "relationship",
+          key: `R${i}`,
+          joins: [{ from: k, to: keys[0], fromColumns: ["customer_id"] }],
+        })) as ModelTerm[]),
+      ]);
+      // 11 characters, 40 units each, between two rims 160 inside the centres.
+      g.nodes.forEach((a, i) => {
+        const b = g.nodes[(i + 1) % count];
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(599.9);
+      });
+    },
+  );
+
+  it("does not take a self-loop for the pair", () => {
+    const g = modelGraph([
+      ent("A"),
+      ent("B"),
+      ent("C"),
+      rel("PARENT", "A", "A"),
+      rel("LOOP", "A", "A"),
+      rel("KNOWS", "B", "C"),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at("B").y).toBe(at("C").y);
+  });
+
+  it("counts both directions of a pair whose keys differ only in Unicode form", () => {
+    const [composed, decomposed] = ["Caf\u00e9", "Cafe\u0301"];
+    const g = modelGraph([
+      ent("A"),
+      ent(composed),
+      ent(decomposed),
+      rel("R", "A", composed),
+      rel("S", composed, decomposed),
+      rel("T", decomposed, composed),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at(composed).y).toBe(at(decomposed).y);
+  });
+
+  it("keeps the nodes in the order of the Model", () => {
+    const g = modelGraph([ent("A"), ent("B"), ent("C"), rel("R", "B", "C")]);
+    expect(g.nodes.map((n) => n.id)).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("pathHighlight", () => {
+  it("rings every entity and bolds every relationship of a path", () => {
+    const longer = {
+      start: "Movie",
+      steps: [
+        acted,
+        { relationship: "FOLLOWS", direction: "out" as const, entity: "P2" },
+      ],
+    };
+    expect(pathHighlight(longer)).toEqual({
+      nodeIds: ["Movie", "Person", "P2"],
+      edgeIds: [
+        edgeId("ACTED_IN", "Person", "Movie"),
+        edgeId("FOLLOWS", "Person", "P2"),
+      ],
+    });
+  });
+  it("highlights nothing without a path", () => {
+    expect(pathHighlight(null)).toEqual({ nodeIds: [], edgeIds: [] });
+  });
+});
+
+describe("stepForEdge", () => {
+  const offers: FollowOption[] = [
+    { ...acted, displayName: "", entityDisplayName: "" },
+  ];
+  it.each([
+    ["an edge the connector offers", "Person", "Movie", "Movie", true],
+    ["an edge that does not touch the end", "Person", "Movie", "Other", false],
+    ["an edge in the other direction", "Movie", "Person", "Movie", false],
+  ])("%s", (_n, source, target, last, found) => {
+    const edge = { relationship: "ACTED_IN", source, target };
+    expect(stepForEdge(edge, last, offers) !== undefined).toBe(found);
+  });
+  it("returns the bare step, without the offer's display names", () => {
+    const edge = {
+      relationship: "ACTED_IN",
+      source: "Person",
+      target: "Movie",
+    };
+    expect(stepForEdge(edge, "Movie", offers)).toEqual(acted);
+  });
+});
+
+describe("selectors that fit a field", () => {
+  const selectors: Selector[] = [
+    { name: "year", title: "Year", kind: "text" },
+    { name: "win", title: "Release window", kind: "date-range" },
+    { name: "day", title: "Day", kind: "date" },
+    { name: "many", title: "Genres", kind: "multi-select" },
+  ];
+  it.each([
+    ["number", ["year"]],
+    ["date", ["day"]],
+    [undefined, []],
+  ] as const)("%s offers %j", (type, names) => {
+    expect(fittingSelectors(type, selectors).fits.map((s) => s.name)).toEqual(
+      names,
+    );
+  });
+  it("says why, naming what is left out", () => {
+    expect(selectorReason("Movie · released", "number", selectors)).toBe(
+      "Movie · released holds numbers, so only selectors that send one number are offered: Year. “Release window” (a date range) is not; “Genres” (a multi-select) is not.",
+    );
+  });
+});
+
+describe("toPicks", () => {
+  const ready = {
+    ...emptyState(),
+    path,
+    measure: { fn: "count" as const, step: 0, field: "" },
+    group: { step: 1, field: "name" },
+  };
+  it("builds a measure by group, sorted, with the rows", () => {
+    expect(toPicks(ready)).toEqual({
+      shape: "measureByGroup",
+      path,
+      measure: { fn: "count", step: 0 },
+      group: { step: 1, field: "name" },
+      sort: { by: "measure", direction: "desc" },
+      rows: 10,
+    });
+  });
+  it("waits while the group is not chosen", () => {
+    expect(toPicks({ ...ready, group: null })).toBeNull();
+    expect(toPicks(emptyState())).toBeNull();
+  });
+  it("sends a filter only once it names a field and a selector", () => {
+    const f = { step: 0, field: "released", op: ">=" as const };
+    const picks = toPicks({
+      ...ready,
+      filters: [
+        { ...f, parameter: "year" },
+        { ...f, parameter: "" },
+      ],
+    });
+    expect(picks?.filters).toEqual([{ ...f, parameter: "year" }]);
+  });
+  it("returns the path itself with 50 rows", () => {
+    expect(toPicks({ ...emptyState(), path, shape: "path" })).toEqual({
+      shape: "path",
+      path,
+      rows: 50,
+    });
+  });
+});
+
+describe("reconcile", () => {
+  it("fills the defaults for a fresh path: count of the start, by the last name", () => {
+    const out = reconcile(
+      { ...emptyState(), path },
+      answer([step("Movie"), step("Person", [field("age"), field("name")])]),
+      "bar",
+    );
+    expect(out.measure).toEqual({ fn: "count", step: 0, field: "" });
+    expect(out.group).toEqual({ step: 1, field: "name" });
+  });
+  it("drops a pick the shorter path no longer has", () => {
+    const out = reconcile(
+      {
+        ...emptyState(),
+        path: { start: "Movie", steps: [] },
+        measure: { fn: "count", step: 0, field: "" },
+        group: { step: 1, field: "name" },
+        filters: [
+          { step: 1, field: "name", op: "=", parameter: "p" },
+          { step: 0, field: "", op: "=", parameter: "" },
+        ],
+      },
+      answer([step("Movie", [field("title")])]),
+      "bar",
+    );
+    expect(out.group).toEqual({ step: 0, field: "title" });
+    expect(out.filters).toEqual([
+      { step: 0, field: "", op: "=", parameter: "" },
+    ]);
+  });
+  it("takes the shape the chart needs", () => {
+    const out = reconcile(
+      { ...emptyState(), path },
+      answer([step("Movie"), step("Person")]),
+      "graph",
+    );
+    expect(out.shape).toBe("path");
+    expect(shapesFor("single-value", steps)).toEqual(["measure"]);
+    expect(shapesFor("graph", { ...steps, path: false })).toEqual([]);
+  });
+});
+
+describe("holdsTypedQuery", () => {
+  it.each([
+    ["", null, false],
+    ["MATCH (n)", null, true],
+    ["MATCH (n)", "MATCH (n)", false],
+    ["MATCH (m)", "MATCH (n)", true],
+  ])("%j built from %j: %s", (q, built, expected) => {
+    expect(holdsTypedQuery(q, built)).toBe(expected);
+  });
+});
+
+describe("extendsPath (filters survive only an extended path)", () => {
+  const a = { relationship: "R", direction: "out", entity: "B" } as const;
+  const b = { relationship: "S", direction: "out", entity: "C" } as const;
+  it.each([
+    ["no path before", null, { start: "A", steps: [] }, true],
+    [
+      "the same path",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [a] },
+      true,
+    ],
+    [
+      "one more step",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [a, b] },
+      true,
+    ],
+    [
+      "another start",
+      { start: "A", steps: [] },
+      { start: "B", steps: [] },
+      false,
+    ],
+    [
+      "another first step",
+      { start: "A", steps: [a] },
+      { start: "A", steps: [b] },
+      false,
+    ],
+    [
+      "a shorter path",
+      { start: "A", steps: [a, b] },
+      { start: "A", steps: [a] },
+      false,
+    ],
+    ["cleared", { start: "A", steps: [] }, null, false],
+  ])("%s", (_n, prev, next, expected) => {
+    expect(extendsPath(prev, next)).toBe(expected);
+  });
+});

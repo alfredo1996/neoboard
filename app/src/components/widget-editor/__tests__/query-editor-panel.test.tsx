@@ -711,6 +711,14 @@ describe("QueryEditorPanel Describe (#2418)", () => {
     expect(useWidgetEditorStore.getState().query).toBe("typed meanwhile");
   });
 
+  it("announces the note through a status region that was there before it", () => {
+    render(<QueryEditorPanel editorLanguage="cypher" />);
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    written();
+    expect(region).toContainElement(screen.getByTestId("describe-note"));
+  });
+
   it("shows the note in the accent style", () => {
     render(<QueryEditorPanel editorLanguage="cypher" />);
     written();

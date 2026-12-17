@@ -55,6 +55,7 @@ export function useBuildWidgetForSave(
   const buildClickAction = useWidgetEditorStore((s) => s.buildClickAction);
   const buildStylingConfig = useWidgetEditorStore((s) => s.buildStylingConfig);
   const addToQueryHistory = useWidgetEditorStore((s) => s.addToQueryHistory);
+  const builder = useWidgetEditorStore((s) => s.builder);
 
   return useCallback(() => {
     const isParamSelect = chartType === "parameter-select";
@@ -133,6 +134,8 @@ export function useBuildWidgetForSave(
             : undefined,
         enableCache: skipSettings ? undefined : enableCache,
         cacheTtlMinutes: skipSettings ? undefined : cacheTtlMinutes,
+        // The Build window's picks and the text they wrote (#2664).
+        queryBuilder: skipSettings ? undefined : (builder ?? undefined),
         queryHistory:
           isParamSelect || isContentOnly
             ? undefined
@@ -170,5 +173,6 @@ export function useBuildWidgetForSave(
     buildClickAction,
     buildStylingConfig,
     addToQueryHistory,
+    builder,
   ]);
 }
