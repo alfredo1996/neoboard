@@ -132,7 +132,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       dialog.getByTitle("Insert people", { exact: true }),
     ).toBeVisible();
   });
-  test("a widget on another database is told the Model is the default's, and gets no Describe (#2665)", async ({
+  test("a widget on another database is told the Model is the default's, and Describe is greyed with the reason (#2665)", async ({
     page,
     authPage,
   }) => {

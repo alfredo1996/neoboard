@@ -99,6 +99,35 @@ describe("DescribeRow", () => {
     expect(onWritten).not.toHaveBeenCalled();
   });
 
+  it("shows the override reason, not an earlier error, once a database is picked (#2665)", async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method !== "POST" ? available(true) : fail(504, "timeout"),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const ui = (database: string) => (
+      <QueryClientProvider client={client}>
+        <DescribeRow
+          connectionId="c1"
+          database={database}
+          chartType="bar"
+          onWritten={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(""));
+    fireEvent.change(field(), { target: { value: "movies" } });
+    await waitFor(() => expect(write()).toBeEnabled());
+    fireEvent.click(write());
+    await screen.findByRole("alert");
+    rerender(ui("other"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByText(/Describe works on the connection’s default database/),
+    ).toHaveAttribute("id", "describe-override-note");
+  });
+
   it("renders nothing for a form widget", () => {
     fetchMock.mockImplementation(async () => available(true));
     const { container } = setup({ chartType: "form" });

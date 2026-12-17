@@ -57,7 +57,12 @@ export function DescribeRow({
   // changes, or the editor closes, it is abandoned and its answer dropped
   // (#2418, #2665).
   useEffect(
-    () => () => controller.current?.abort(),
+    () => () => {
+      controller.current?.abort();
+      // An earlier failure is about the old target, and would hide the
+      // override reason (#2665).
+      setError(null);
+    },
     [connectionId, database, chartType],
   );
 
