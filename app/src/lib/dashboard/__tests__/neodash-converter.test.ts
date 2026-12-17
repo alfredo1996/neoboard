@@ -982,6 +982,12 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
     (w.settings as { chartOptions?: Record<string, unknown> }).chartOptions ??
     {};
 
+  // A referenced parameter adds a Filters page in front of the report's own.
+  const reportWidget = (nd: ReturnType<typeof makeNeoDash>) =>
+    convertNeoDashWithNotes(nd).export.layout.pages.find(
+      (p) => p.title !== "Filters",
+    )!.widgets[0];
+
   it("moves text report.query into settings.chartOptions.content and clears widget.query", () => {
     const nd = makeNeoDash([
       makeReport({
@@ -1025,8 +1031,7 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
     const nd = makeNeoDash([
       makeReport({ type: "text", title: "P", query: "Year: $neodash_year" }),
     ]);
-    const widget =
-      convertNeoDashWithNotes(nd).export.layout.pages[0].widgets[0];
+    const widget = reportWidget(nd);
     expect(chartOptionsOf(widget).content).toBe("Year: $param_year");
   });
 
@@ -1038,8 +1043,7 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
         query: "https://example.com/?y=$neodash_year",
       }),
     ]);
-    const widget =
-      convertNeoDashWithNotes(nd).export.layout.pages[0].widgets[0];
+    const widget = reportWidget(nd);
     expect(widget.chartType).toBe("iframe");
     expect(widget.query).toBe("");
     expect(chartOptionsOf(widget).url).toBe(
@@ -1065,12 +1069,29 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
         query: "MATCH (n) RETURN n.year, count(*)",
       }),
     ]);
-    const widget =
-      convertNeoDashWithNotes(nd).export.layout.pages[0].widgets[0];
+    const widget = reportWidget(nd);
     expect(widget.query).toBe("MATCH (n) RETURN n.year, count(*)");
-    expect(
-      (widget.settings as Record<string, unknown>).content,
-    ).toBeUndefined();
+    expect(chartOptionsOf(widget).content).toBeUndefined();
+    expect(chartOptionsOf(widget).url).toBeUndefined();
+  });
+
+  it("gives a parameter only an iframe URL uses a Filters-page selector", () => {
+    const nd = makeNeoDash(
+      [makeReport({ type: "iframe", query: "https://x/?y=$neodash_year" })],
+      { parameters: { neodash_year: "2020" } },
+    );
+    const pages = convertNeoDashWithNotes(nd).export.layout.pages;
+    const filters = pages.find((p) => p.title === "Filters");
+    expect(filters?.widgets.map((w) => w.settings?.title)).toContain("year");
+  });
+
+  it("renames and binds a number-range parameter used only in markdown", () => {
+    const nd = makeNeoDash(
+      [makeReport({ type: "text", query: "Max: $neodash_n" })],
+      { parameters: { neodash_n: 5, neodash_n_max: 1 } },
+    );
+    const widget = reportWidget(nd);
+    expect(chartOptionsOf(widget).content).toBe("Max: $param_n_range_max");
   });
 });
 
