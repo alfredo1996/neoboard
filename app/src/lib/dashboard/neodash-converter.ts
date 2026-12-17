@@ -469,10 +469,12 @@ export function convertNeoDashWithNotes(
       const refreshSettings = convertRefreshRate(reportSettings);
       const paramDefaults = convertParameterDefaults(reportSettings);
 
-      // Markdown widget content lives in `settings.content`, not `query`.
-      // NeoDash stored markdown body in `report.query`; route it correctly
-      // and leave the widget's query empty (markdown is content-only).
+      // Markdown and iframe widgets are content-only: NeoDash stored the
+      // body / URL in `report.query`; NeoBoard reads it from
+      // `settings.chartOptions` (card-container, editor), so move it there
+      // and leave the widget's query empty (#2681).
       const isMarkdown = chartType === "markdown";
+      const isContentOnly = isMarkdown || chartType === "iframe";
       if (isMarkdown && report.query) {
         notes.push('Imported markdown content for "' + report.title + '"');
       }
@@ -488,21 +490,25 @@ export function convertNeoDashWithNotes(
         ...(originalType === "bar" && reportSettings.groupMode !== "grouped"
           ? { stackMode: "stacked" }
           : {}),
+        ...(isMarkdown
+          ? { content: convertParamSyntax(report.query ?? "") }
+          : {}),
+        ...(chartType === "iframe"
+          ? { url: convertParamSyntax(report.query ?? "") }
+          : {}),
       };
 
       widgets.push({
         id: widgetId,
         chartType,
         connectionId: defaultConnectionId,
-        query: isMarkdown ? "" : convertParamSyntax(report.query ?? ""),
+        query: isContentOnly ? "" : convertParamSyntax(report.query ?? ""),
         params: report.parameters ?? {},
         settings: {
           ...reportSettings,
           // Preserve report title as widget title
           ...(report.title ? { title: report.title } : {}),
           ...(Object.keys(chartOptions).length ? { chartOptions } : {}),
-          // Markdown: content moved out of report.query
-          ...(isMarkdown ? { content: report.query ?? "" } : {}),
           // Mapped settings
           ...(clickAction ? { clickAction } : {}),
           ...(stylingConfig ? { stylingConfig } : {}),
@@ -559,6 +565,34 @@ export function convertNeoDashWithNotes(
 }
 
 /**
+ * Every string of a widget that can hold a `$param_` reference: its query, and
+ * the markdown body / iframe URL of a content-only widget (#2681).
+ */
+const CONTENT_KEYS = ["content", "url"] as const;
+
+function widgetParamStrings(w: DashboardWidget): string[] {
+  const opts = (w.settings?.chartOptions ?? {}) as Record<string, unknown>;
+  return [
+    w.query ?? "",
+    ...CONTENT_KEYS.map((k) => (typeof opts[k] === "string" ? opts[k] : "")),
+  ];
+}
+
+function rewriteWidgetParams(
+  w: DashboardWidget,
+  ref: RegExp,
+  replacement: string,
+): void {
+  if (w.query) w.query = w.query.replace(ref, replacement);
+  const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
+  if (!opts) return;
+  for (const k of CONTENT_KEYS) {
+    const v = opts[k];
+    if (typeof v === "string") opts[k] = v.replace(ref, replacement);
+  }
+}
+
+/**
  * A number-range filter seeds `name = [min, max]`, `name_min` and `name_max`.
  * A NeoDash report uses the parameter as a scalar, so bind it to `_max`: the
  * default fills the slider's upper handle and reaches the query as a number.
@@ -569,7 +603,7 @@ function bindToRangeMax(
 ): void {
   const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    if (w.query) w.query = w.query.replace(ref, `$$param_${paramName}_max`);
+    rewriteWidgetParams(w, ref, `$$param_${paramName}_max`);
   }
 }
 
@@ -596,7 +630,7 @@ function rangeFilterName(
   if (filterName === paramName) return paramName;
   const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    if (w.query) w.query = w.query.replace(ref, `$$param_${filterName}`);
+    rewriteWidgetParams(w, ref, `$$param_${filterName}`);
   }
   notes.push(
     "Parameter $param_" +
@@ -632,7 +666,7 @@ function buildFiltersPage(
 } | null {
   const params = ndParams ?? {};
   const referenced = extractParamReferences(
-    pages.flatMap((p) => p.widgets.map((w) => w.query ?? "")),
+    pages.flatMap((p) => p.widgets.flatMap(widgetParamStrings)),
   );
   const definedNames = new Set(Object.keys(params));
   // Every parameter name in play, neodash_ prefix stripped, for clash checks.
