@@ -3,6 +3,7 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { Button } from "@neoboard/components";
+import { OVERRIDE_ID } from "../describe-row";
 import { canBuildFor, type Selector } from "@/lib/query-builder/build-state";
 
 // The window carries the graph, the preview chart and the plugin registry: it
@@ -25,11 +26,6 @@ export interface BuildLauncherProps {
 export const showsBuild = (supported: boolean, chartType: string) =>
   supported && canBuildFor(chartType);
 
-/** The reason Build is off for a widget that sets its own Database (#2664). */
-export function overrideNote(database: string) {
-  return `Build works on the connection’s default database; this widget runs on “${database}”. Clear Database to build.`;
-}
-
 /** The editor's "Build…" button beside Write query, and the window it opens. */
 export function BuildButton({
   connectionId,
@@ -50,7 +46,7 @@ export function BuildButton({
         type="button"
         variant="secondary"
         disabled={!connectionId || overridden}
-        aria-describedby={overridden ? "build-override-note" : undefined}
+        aria-describedby={overridden ? OVERRIDE_ID : undefined}
         onClick={() => {
           setUsed(true);
           setOpen(true);
@@ -69,16 +65,5 @@ export function BuildButton({
         />
       )}
     </>
-  );
-}
-
-export function BuildOverrideNote({
-  database,
-}: Readonly<{ database: string }>) {
-  if (!database) return null;
-  return (
-    <p id="build-override-note" className="text-xs text-muted-foreground">
-      {overrideNote(database)}
-    </p>
   );
 }

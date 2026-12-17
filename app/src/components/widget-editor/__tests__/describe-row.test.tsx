@@ -68,6 +68,18 @@ describe("DescribeRow", () => {
     );
   });
 
+  it("shows one note for Describe and Build together, linked from the input (#2665)", () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup({ database: "other", withBuild: true });
+    const note = screen.getByText(
+      "Build and Describe work on the connection’s default database; this widget runs on “other”. Clear Database to use them.",
+    );
+    expect(note).toHaveAttribute("id", "describe-override-note");
+    expect(field()).toHaveAttribute("aria-describedby", note.id);
+    expect(write()).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.queryByText(/^Describe works on/)).toBeNull();
+  });
+
   it("drops an answer that arrives after the database changed (#2665)", async () => {
     let resolve!: (r: Response) => void;
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>

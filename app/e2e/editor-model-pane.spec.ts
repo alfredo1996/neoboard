@@ -189,7 +189,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       "describe-override-note",
     );
     await expect(dialog.locator("#describe-override-note")).toHaveText(
-      "Describe works on the connection’s default database; this widget runs on “neoboard”. Clear Database to describe.",
+      "Build and Describe work on the connection’s default database; this widget runs on “neoboard”. Clear Database to use them.",
     );
   });
 });

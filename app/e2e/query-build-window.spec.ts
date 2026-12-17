@@ -302,8 +302,9 @@ test("a widget on its own database has Build greyed, with the reason", async ({
   await expect(button(dialog, "Build…")).toBeDisabled();
   // The empty note region adds no gap under the editor (it once added 6 px).
   await expect(dialog.locator("output").first()).toHaveCSS("margin-top", "0px");
-  await expect(dialog.locator("#build-override-note")).toHaveText(
-    `Build works on the connection’s default database; this widget runs on “${name}”. Clear Database to build.`,
+  await expect(button(dialog, "Build…")).toHaveAttribute(
+    "aria-describedby",
+    "describe-override-note",
   );
   // Describe follows the same pattern: visible, disabled, reason linked (#2665).
   await expect(
@@ -313,7 +314,7 @@ test("a widget on its own database has Build greyed, with the reason", async ({
     }),
   ).toBeDisabled();
   await expect(dialog.locator("#describe-override-note")).toHaveText(
-    `Describe works on the connection’s default database; this widget runs on “${name}”. Clear Database to describe.`,
+    `Build and Describe work on the connection’s default database; this widget runs on “${name}”. Clear Database to use them.`,
   );
   if (SHOTS) {
     await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });

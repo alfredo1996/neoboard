@@ -16,11 +16,14 @@ const HELP =
 const NO_PROVIDER =
   "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
 
-const OVERRIDE_ID = "describe-override-note";
+/** The one note under the row that Describe and Build both point at. */
+export const OVERRIDE_ID = "describe-override-note";
 
-/** The reason Describe is off for a widget that sets its own Database (#2665). */
-export const describeOverrideNote = (database: string) =>
-  `Describe works on the connection’s default database; this widget runs on “${database}”. Clear Database to describe.`;
+/** The reason Describe (and Build, when it shows) is off on a widget's own Database (#2665). */
+export const overrideNote = (database: string, withBuild: boolean) =>
+  withBuild
+    ? `Build and Describe work on the connection’s default database; this widget runs on “${database}”. Clear Database to use them.`
+    : `Describe works on the connection’s default database; this widget runs on “${database}”. Clear Database to describe.`;
 
 export interface DescribeRowProps {
   readonly connectionId: string;
@@ -31,8 +34,8 @@ export interface DescribeRowProps {
   readonly onWritten: (query: string, terms: GeneratedQuery["terms"]) => void;
   /** Beside Write query: the editor's Build… button (#2664). */
   readonly actions?: ReactNode;
-  /** Between the row and the help line. */
-  readonly notes?: ReactNode;
+  /** True when `actions` holds Build: one note then speaks for both. */
+  readonly withBuild?: boolean;
 }
 
 /**
@@ -45,7 +48,7 @@ export function DescribeRow({
   chartType,
   onWritten,
   actions,
-  notes,
+  withBuild = false,
 }: DescribeRowProps) {
   const { data: available } = useDescribeAvailable(chartType !== "form");
   const [sentence, setSentence] = useState("");
@@ -76,7 +79,7 @@ export function DescribeRow({
   let help = HELP;
   if (noProvider) help = NO_PROVIDER;
   if (noConnection) help = "Choose a connection first.";
-  if (overridden) help = describeOverrideNote(database);
+  if (overridden) help = overrideNote(database, withBuild);
   const describedBy = overridden ? OVERRIDE_ID : undefined;
 
   function write() {
@@ -144,7 +147,6 @@ export function DescribeRow({
         )}
         {actions}
       </div>
-      {notes}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

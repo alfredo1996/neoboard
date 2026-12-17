@@ -2,11 +2,7 @@
 
 import { useMemo } from "react";
 import { DescribeRow } from "./describe-row";
-import {
-  BuildButton,
-  BuildOverrideNote,
-  showsBuild,
-} from "./build/build-launcher";
+import { BuildButton, showsBuild } from "./build/build-launcher";
 import type { Selector } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
@@ -393,6 +389,7 @@ export function QueryEditorPanel({
         database={database}
         chartType={chartType}
         onWritten={writeDescribed}
+        withBuild={!!build && showsBuild(build.supported, chartType)}
         actions={
           build && showsBuild(build.supported, chartType) ? (
             <BuildButton
@@ -402,11 +399,6 @@ export function QueryEditorPanel({
               database={database}
               selectors={build.selectors}
             />
-          ) : undefined
-        }
-        notes={
-          build && showsBuild(build.supported, chartType) ? (
-            <BuildOverrideNote database={database} />
           ) : undefined
         }
       />
