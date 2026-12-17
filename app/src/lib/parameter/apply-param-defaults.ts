@@ -71,6 +71,13 @@ export function extractParamDefaults(
     .filter((entry): entry is ParamDefault => entry !== null);
 }
 
+function selectorOptions(layout: DashboardLayoutV2): Record<string, unknown>[] {
+  return layout.pages
+    .flatMap((page) => page.widgets)
+    .filter((w) => w.chartType === "parameter-select")
+    .map((w) => (w.settings?.chartOptions ?? {}) as Record<string, unknown>);
+}
+
 /**
  * Every parameter whose selector has "Empty means no filter" on (#2628), each
  * with the word it reads empty (`emptyChipWord`), with its range companions (`_from`/`_to`, `_min`/`_max`): all of them bind `null`
@@ -79,10 +86,7 @@ export function extractParamDefaults(
 export function extractOptionalNames(
   layout: DashboardLayoutV2,
 ): Map<string, string> {
-  const selectors = layout.pages
-    .flatMap((page) => page.widgets)
-    .filter((w) => w.chartType === "parameter-select")
-    .map((w) => (w.settings?.chartOptions ?? {}) as Record<string, unknown>);
+  const selectors = selectorOptions(layout);
   // A name a selector of its own defines is not a companion, whatever it ends
   // in: a required `period_from` stays required beside an optional `period`.
   const defined = new Set(
@@ -110,6 +114,59 @@ export function extractOptionalNames(
     }
   }
   return names;
+}
+
+/** The empty values an optional selector can send instead of `null` (#2683). */
+const EMPTY_FOR_TYPE: Record<string, () => "" | never[]> = {
+  select: () => "",
+  text: () => "",
+  "multi-select": () => [],
+};
+
+/**
+ * The empty value a selector sends while unset (#2683): `""` for select and
+ * text, `[]` for multi-select, and only the one its current type takes, so a
+ * `""` left on a selector changed to multi-select, or anything an imported
+ * file puts there, reads as none (`null`).
+ */
+export function emptyValueOf(
+  opts: Record<string, unknown>,
+): "" | never[] | undefined {
+  const type =
+    typeof opts.parameterType === "string" ? opts.parameterType : "select";
+  const make = EMPTY_FOR_TYPE[type];
+  if (!make) return undefined;
+  const want = make();
+  const got = opts.emptyValue;
+  const same = Array.isArray(want)
+    ? Array.isArray(got) && got.length === 0
+    : got === want;
+  return same ? want : undefined;
+}
+
+/**
+ * Optional parameters that send an empty value in place of `null` (#2683),
+ * set by the NeoDash importer. Two selectors of one name must agree, else the
+ * name stays `null`; a selector with optional off is not in `extractOptionalNames`.
+ */
+export function extractOptionalEmpties(
+  layout: DashboardLayoutV2,
+): Map<string, "" | never[]> {
+  const optional = extractOptionalNames(layout);
+  const found = new Map<string, "" | never[] | undefined>();
+  for (const opts of selectorOptions(layout)) {
+    const name = opts.parameterName;
+    if (opts.optional !== true || typeof name !== "string") continue;
+    if (!optional.has(name)) continue;
+    const e = emptyValueOf(opts);
+    const prev = found.get(name);
+    const agree =
+      !found.has(name) || JSON.stringify(prev) === JSON.stringify(e);
+    found.set(name, agree ? e : undefined);
+  }
+  return new Map(
+    [...found].filter((x): x is [string, "" | never[]] => x[1] !== undefined),
+  );
 }
 
 /** One store entry to seed, in the order `setParameter` should be called. */

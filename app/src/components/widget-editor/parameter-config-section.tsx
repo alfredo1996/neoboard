@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { emptyValueOf } from "@/lib/parameter/apply-param-defaults";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import { useParameterStore } from "@/stores/parameter-store";
 import { normalizeParamName } from "@/lib/parameter/normalize-param-name";
@@ -194,6 +195,15 @@ function missingParentHint(
     : undefined;
 }
 
+/** What an empty optional parameter binds, and the test that reads it (#2683). */
+function emptyHintOf(param: string, empty: "" | never[] | undefined) {
+  if (empty === undefined)
+    return { bound: `${param} = null`, test: `${param} IS NULL` };
+  if (Array.isArray(empty))
+    return { bound: `${param} = []`, test: `size(${param}) = 0` };
+  return { bound: `${param} = ''`, test: `${param} = ''` };
+}
+
 export function ParameterConfigSection({
   seedQueryExecution,
   seedPreviewOptions,
@@ -219,6 +229,7 @@ export function ParameterConfigSection({
     paramUIType === "date" && dateSub !== "single" ? "_from" : rangeBound
   }`;
   const chartOptions = useWidgetEditorStore((s) => s.chartOptions);
+  const emptyHint = emptyHintOf(nullParam, emptyValueOf(chartOptions));
   const onChartOptionsChange = useWidgetEditorStore((s) => s.setChartOptions);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const database = useWidgetEditorStore((s) => s.database);
@@ -542,7 +553,12 @@ export function ParameterConfigSection({
             id="param-optional"
             checked={chartOptions.optional === true}
             onCheckedChange={(optional) =>
-              onChartOptionsChange((prev) => ({ ...prev, optional }))
+              onChartOptionsChange((prev) => ({
+                ...prev,
+                optional,
+                // Off, it waits again; a switch on later binds null (#2683).
+                emptyValue: undefined,
+              }))
             }
           />
           <Label htmlFor="param-optional" className="text-sm">
@@ -551,11 +567,9 @@ export function ParameterConfigSection({
         </div>
         <p className="text-xs text-muted-foreground">
           When empty, widgets run with{" "}
-          <code className="bg-muted px-1 rounded">{nullParam} = null</code>.
+          <code className="bg-muted px-1 rounded">{emptyHint.bound}</code>.
           Write the query as{" "}
-          <code className="bg-muted px-1 rounded">
-            {nullParam} IS NULL OR …
-          </code>
+          <code className="bg-muted px-1 rounded">{emptyHint.test} OR …</code>
         </p>
       </div>
 

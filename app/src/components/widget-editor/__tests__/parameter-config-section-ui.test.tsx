@@ -653,10 +653,31 @@ describe("ParameterConfigSection", () => {
       const update = mockSetChartOptions.mock.calls[0][0] as (
         prev: Record<string, unknown>,
       ) => Record<string, unknown>;
-      expect(update({ granularity: "day" })).toEqual({
+      expect(update({ granularity: "day" })).toStrictEqual({
         granularity: "day",
         optional: true,
+        emptyValue: undefined,
       });
+      // Switching it drops an imported empty value (#2683).
+      expect(
+        update({ optional: true, emptyValue: "" }).emptyValue,
+      ).toBeUndefined();
+    });
+
+    it.each([
+      ["select", { emptyValue: "" }, "= ''"],
+      [
+        "multi-select",
+        { parameterType: "multi-select", emptyValue: [] },
+        "= []",
+      ],
+      ["select", {}, "= null"],
+    ])("tells a %s with %j that empty reads %s", (_t, opts, text) => {
+      mockStoreState.chartOptions = { optional: true, ...opts };
+      renderIt();
+      expect(
+        screen.getAllByText(text, { exact: false }).length,
+      ).toBeGreaterThan(0);
     });
 
     it("shows a saved optional as on", () => {

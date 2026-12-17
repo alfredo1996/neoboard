@@ -59,13 +59,15 @@ export function bindSeedParams(
   optional: ReadonlyMap<string, string>,
   /** The selector's own parameter: only it can set it, so it never waits. */
   ownParameterName?: string,
+  /** Optional parameters that send `""` or `[]` instead of `null` (#2683). */
+  empties?: ReadonlyMap<string, "" | never[]>,
 ): { params: Record<string, unknown>; missing: string[] } {
   const names = new Set(
     [...(seedQuery ?? "").matchAll(/\$param_(\w+)/g)].map((m) => m[1]),
   );
   names.delete("search");
   if (parentParameterName) names.delete(parentParameterName);
-  const values = resolveParameterValues(parameters, optional);
+  const values = resolveParameterValues(parameters, optional, empties);
   const params: Record<string, unknown> = {};
   const missing: string[] = [];
   for (const name of names) {
@@ -85,6 +87,7 @@ export function useSeedParams(
 ) {
   const parameters = useParameterStore((s) => s.parameters);
   const optional = useParameterStore((s) => s.optionalNames);
+  const empties = useParameterStore((s) => s.optionalEmpties);
   return useMemo(
     () =>
       bindSeedParams(
@@ -93,8 +96,16 @@ export function useSeedParams(
         parameters,
         optional,
         ownParameterName,
+        empties,
       ),
-    [seedQuery, parentParameterName, parameters, optional, ownParameterName],
+    [
+      seedQuery,
+      parentParameterName,
+      parameters,
+      optional,
+      ownParameterName,
+      empties,
+    ],
   );
 }
 
@@ -120,6 +131,8 @@ export interface SeedQueryResult {
   fetching: boolean;
   /** The parameter, other than the cascade parent, the seed waits for. */
   waitingFor?: string;
+  /** The cascade parent is optional and empty: the list is not held back. */
+  parentOptionalEmpty?: boolean;
 }
 
 /**
@@ -149,7 +162,7 @@ function scalarParentValue(raw: unknown): string | undefined {
  */
 export function useCascadeParent(parentParameterName?: string): {
   parentValue: string | undefined;
-  parentParams: Record<string, string | null>;
+  parentParams: Record<string, string | string[] | null>;
   nonScalar: boolean;
   /** The parent is optional and empty: the child lists every option (#2628). */
   parentOptionalEmpty: boolean;
@@ -160,19 +173,24 @@ export function useCascadeParent(parentParameterName?: string): {
   const parentOptional = useParameterStore(
     (s) => !!parentParameterName && s.optionalNames.has(parentParameterName),
   );
+  const empties = useParameterStore((s) => s.optionalEmpties);
+  const parentEmpty = parentParameterName
+    ? empties.get(parentParameterName)
+    : undefined;
   const parentValue = parentParameterName
     ? scalarParentValue(parentRawValue)
     : undefined;
   // An optional parent left empty is a value, not a wait (#2628): the seed
-  // runs with it bound to null, and its query says what null means.
+  // runs with it bound to null, or to the empty value an imported selector
+  // sends (#2683), and its query says what that means.
   const parentOptionalEmpty = parentOptional && isParamUnset(parentRawValue);
   const parentParams = useMemo(() => {
     if (!parentParameterName) return {};
     if (parentValue) return { [`param_${parentParameterName}`]: parentValue };
     return parentOptionalEmpty
-      ? { [`param_${parentParameterName}`]: null }
+      ? { [`param_${parentParameterName}`]: parentEmpty ?? null }
       : {};
-  }, [parentParameterName, parentValue, parentOptionalEmpty]);
+  }, [parentParameterName, parentValue, parentOptionalEmpty, parentEmpty]);
   return {
     parentValue,
     parentParams,
@@ -312,6 +330,7 @@ export function useSeedQueryOptions(
     refetch,
     setSearchTerm,
     parentValue,
+    parentOptionalEmpty,
     serverFiltered,
     // The parent, when it is not ready, is named first by the selector itself.
     waitingFor: parentReadyOfParent ? bound.missing[0] : undefined,

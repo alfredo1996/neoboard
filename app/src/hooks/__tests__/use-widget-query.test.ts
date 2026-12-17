@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { extractOptionalNames } from "@/lib/parameter/apply-param-defaults";
+import {
+  extractOptionalNames,
+  extractOptionalEmpties,
+} from "@/lib/parameter/apply-param-defaults";
 import {
   extractReferencedParams,
   allReferencedParamsReady,
@@ -456,5 +459,47 @@ describe("optional ranges, from the layout to the bound params (#2628)", () => {
       param_rate_min: null,
       param_rate_max: null,
     });
+  });
+});
+
+describe("an optional selector that sends its empty value (#2683)", () => {
+  const sel = (parameterName: string, extra: Record<string, unknown>) => ({
+    id: parameterName,
+    chartType: "parameter-select",
+    settings: { chartOptions: { parameterName, optional: true, ...extra } },
+  });
+  const layout = {
+    pages: [
+      {
+        id: "p",
+        widgets: [
+          sel("txt", { parameterType: "text", emptyValue: "" }),
+          sel("many", { parameterType: "multi-select", emptyValue: [] }),
+          sel("plain", { parameterType: "select" }),
+        ],
+      },
+    ],
+  } as never;
+  const optional = extractOptionalNames(layout);
+  const empties = extractOptionalEmpties(layout);
+
+  it("binds '' and [] when empty and null for a NeoBoard-made one", () => {
+    expect(resolveParameterValues({}, optional, empties)).toMatchObject({
+      txt: "",
+      many: [],
+      plain: null,
+    });
+  });
+
+  it("binds a picked value, and is ready", () => {
+    const picked = { txt: { value: "x", type: "text" as const } };
+    expect(resolveParameterValues(picked, optional, empties).txt).toBe("x");
+    expect(
+      allReferencedParamsReady(
+        "$param_txt $param_many",
+        resolveParameterValues({}, optional, empties),
+        optional,
+      ),
+    ).toBe(true);
   });
 });

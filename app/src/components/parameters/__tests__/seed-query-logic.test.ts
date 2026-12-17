@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useParameterStore } from "@/stores/parameter-store";
 import type { ParameterType } from "@/stores/parameter-store";
+import { bindSeedParams } from "../use-seed-query-options";
 
 describe("Seed query enablement logic", () => {
   const needsSeedTypes: ParameterType[] = [
@@ -143,5 +144,24 @@ describe("useParameterValues selector coverage", () => {
       result[name] = (entry as { value: unknown }).value;
     }
     expect(result).toEqual({ a: 1, b: "hello", c: [1, 2] });
+  });
+});
+
+describe("bindSeedParams — an imported optional selector's empty (#2683)", () => {
+  it("binds the empty value it sends, and null without one", () => {
+    const optional = new Map([
+      ["a", "All"],
+      ["b", "All"],
+    ]);
+    const { params, missing } = bindSeedParams(
+      "$param_a $param_b",
+      undefined,
+      {},
+      optional,
+      undefined,
+      new Map<string, "" | never[]>([["a", ""]]),
+    );
+    expect(params).toEqual({ param_a: "", param_b: null });
+    expect(missing).toEqual([]);
   });
 });

@@ -326,6 +326,14 @@ describe("ParamSelect — prop forwarding", () => {
     ]);
   });
 
+  it("names no parent to wait for when the parent is optional and empty", () => {
+    const props = renderSelect({
+      seed: { parentOptionalEmpty: true },
+      parentParameterName: "country",
+    });
+    expect(props.parentParameterName).toBeUndefined();
+  });
+
   it("forwards parameterName, placeholder and className", () => {
     const props = renderSelect({ placeholder: "Pick one", className: "w-40" });
     expect(props.parameterName).toBe("choice");

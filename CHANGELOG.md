@@ -30,6 +30,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 
 ### Fixed
 
+- **An imported NeoDash selector with an empty default means "all".** Its default is `""` or `[]`, so the selector is optional and, while empty, sends that value, the one its queries test for; its widgets run on first open instead of waiting. Selectors made in NeoBoard still send `null` (#2683).
 - **An imported NeoDash text or iframe report shows its content** in the dashboard and in the widget editor, instead of a blank card (#2681).
 - **An imported NeoDash selector lists its options and sets its parameter.** Its query becomes the seed query (`$input` is the typed text), a query reading one other parameter makes it a cascade, and a seed query is sent every `$param_` value it reads, a multi-select as a list. The generated Filters page no longer repeats a parameter a selector of the dashboard already sets (#2682).
 - **Switching page starts the new page at the top** (#2623).

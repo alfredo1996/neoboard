@@ -285,6 +285,15 @@ describe("ParamMultiSelect — prop forwarding", () => {
     },
   );
 
+  it("names no parent to wait for when the parent is optional and empty", () => {
+    const props = renderWidget(
+      makeActions(undefined, false),
+      makeSeed({ parentOptionalEmpty: true }),
+      { parentParameterName: "country" },
+    );
+    expect(props.parentParameterName).toBeUndefined();
+  });
+
   it("passes seed options, loading and parentValue straight through", () => {
     const options = [{ value: "a", label: "A" }];
     const props = renderWidget(

@@ -6,6 +6,7 @@ import type {
 import type { NeoboardExport } from "@/lib/dashboard/dashboard-export";
 import { randomId } from "@/lib/random-id";
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
+import { emptyValueOf } from "@/lib/parameter/apply-param-defaults";
 
 const CHART_TYPE_MAP: Record<string, string> = {
   table: "table",
@@ -660,29 +661,41 @@ function widgetParamStrings(w: DashboardWidget): string[] {
   ].map((q) => (q === seed ? q.replaceAll(/\$param_search(?!\w)/g, "") : q));
 }
 
+/** The parameters a selector's seed query reads besides its own and the typed text. */
+function otherReads(opts: Record<string, unknown>): Set<string> {
+  const reads = extractParamReferences([
+    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
+  ]);
+  reads.delete(opts.parameterName as string);
+  reads.delete("search");
+  return reads;
+}
+
 /**
  * The one other parameter a selector's seed query reads, which makes it a
  * cascade on that parameter; none when it reads zero or several. A multi-select
- * is never the parent: a cascade binds one value.
+ * is never the parent: a cascade binds one value. Nor is a selector whose own
+ * sole parent is this one: two selectors that cascade on each other would
+ * clear each other on every pick.
  */
 function soleParent(
   opts: Record<string, unknown>,
   pages: { widgets: DashboardWidget[] }[],
 ): string | undefined {
-  const others = extractParamReferences([
-    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
-  ]);
-  others.delete(opts.parameterName as string);
-  others.delete("search");
+  const others = otherReads(opts);
   if (others.size !== 1) return undefined;
   const [name] = others;
-  const isMulti = pages
+  const own = opts.parameterName as string;
+  const blocked = pages
     .flatMap((p) => p.widgets)
     .some((w) => {
       const o = w.settings?.chartOptions as Record<string, unknown> | undefined;
-      return o?.parameterName === name && o.parameterType === "multi-select";
+      if (o?.parameterName !== name) return false;
+      if (o.parameterType === "multi-select") return true;
+      const theirs = otherReads(o);
+      return theirs.size === 1 && theirs.has(own);
     });
-  return isMulti ? undefined : name;
+  return blocked ? undefined : name;
 }
 
 function rewriteWidgetParams(
@@ -759,19 +772,36 @@ function rangeFilterName(
 }
 
 /**
+ * An empty NeoDash default (`""`, `[]`) means "all": the selector becomes
+ * optional and sends that empty value while unset, as its queries test for
+ * (#2683). A multi-select given `""` (or the reverse) is optional only: the
+ * value it could send is not the one of its type, so it sends `null`.
+ */
+function markEmptyMeansAll(
+  opts: Record<string, unknown>,
+  value: unknown,
+): void {
+  if (!(value === "" || (Array.isArray(value) && value.length === 0))) return;
+  opts.optional = true;
+  opts.emptyValue = value;
+  // Not a value of the selector's type: send null, never a value it cannot hold.
+  if (emptyValueOf(opts) === undefined) delete opts.emptyValue;
+}
+
+/**
  * The dashboard's own selector sets the parameter, so no second, empty one
- * sits beside it: it takes the NeoDash default. An empty one is "no value"
- * (what the selector holds anyway); what it means in NeoDash is #2683.
+ * sits beside it: it takes the NeoDash default. An empty one is optional
+ * ("empty means all", #2683).
  */
 function carryOwnDefaults(
   params: Record<string, unknown>,
   ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
 ): void {
   for (const [rawName, value] of Object.entries(params)) {
-    if (isParamUnset(value)) continue;
     for (const opts of ownSelectors.get(rawName.replace(/^neodash_/, "")) ??
       []) {
-      opts.defaultValue = value;
+      if (isParamUnset(value)) markEmptyMeansAll(opts, value);
+      else opts.defaultValue = value;
     }
   }
 }
@@ -820,8 +850,6 @@ function buildFiltersPage(
       : rawName;
 
     // The dashboard's own selector sets it: no second, empty one beside it.
-    // It takes the NeoDash default. An empty one is "no value" (what the
-    // selector holds anyway); what it means in NeoDash is #2683.
     if (ownSelectors.has(paramName)) continue;
 
     if (!referenced.has(paramName)) {
@@ -909,6 +937,7 @@ function addFilterWidget(
   // can wire the seed query in the editor.
   if (defaultValue !== undefined) {
     chartOptions.defaultValue = defaultValue;
+    markEmptyMeansAll(chartOptions, defaultValue);
   }
   if (parameterType === "number-range" && typeof defaultValue === "number") {
     // rangeMin/rangeMax must include defaultValue. CodeRabbit caught the

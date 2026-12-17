@@ -115,6 +115,10 @@ RETURN n
 
 If you have queries with hardcoded `$neodash_` parameters that the converter missed, find and replace `$neodash_` with `$param_` in the query editor.
 
+### Empty defaults mean "all"
+
+NeoDash dashboards often default a parameter to `""` (or `[]` for a multi-select) and write their queries so that empty means no filter, for example `WHERE $neodash_study = '' OR s.study = $neodash_study`. The import keeps that: a selector with an empty default becomes optional ("Empty means no filter"), so its widgets run on first open instead of waiting, and while the selector is empty it sends `""` (select and text) or `[]` (multi-select), which is what those queries test for. Selectors you make in NeoBoard still send `null`. A parameter with no NeoDash default stays required.
+
 ## Click actions (Report Actions)
 
 NeoDash's **Report Actions** become NeoBoard's **Click Action** widget setting. The importer recognises both shapes NeoDash emits in real-world exports:
