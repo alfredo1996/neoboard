@@ -573,17 +573,27 @@ describe("validateDashboardLayout", () => {
     ).toThrow();
   });
 
+  // Objects, not bare values: it.each spreads an array row into arguments.
+  it.each([{ emptyValue: "" }, { emptyValue: [] }])(
+    "accepts a selector's $emptyValue as its empty value (#2683)",
+    (chartOptions) => {
+      const out = validateDashboardLayout(tableLayout({ chartOptions }));
+      expect(out.pages[0].widgets[0].settings).toEqual({ chartOptions });
+    },
+  );
+
   it.each([
-    ["", true],
-    [[], true],
-    ["x", false],
-    [null, false],
-    [[1], false],
-    [{ a: 1 }, false],
-    [0, false],
-  ])("a selector's emptyValue %j is accepted: %s (#2683)", (emptyValue, ok) => {
-    const layout = tableLayout({ chartOptions: { emptyValue } });
-    if (ok) expect(() => validateDashboardLayout(layout)).not.toThrow();
-    else expect(() => validateDashboardLayout(layout)).toThrow();
-  });
+    { emptyValue: "x" },
+    { emptyValue: null },
+    { emptyValue: [1] },
+    { emptyValue: { a: 1 } },
+    { emptyValue: 0 },
+  ])(
+    "rejects $emptyValue as a selector's empty value (#2683)",
+    (chartOptions) => {
+      expect(() =>
+        validateDashboardLayout(tableLayout({ chartOptions })),
+      ).toThrow();
+    },
+  );
 });
