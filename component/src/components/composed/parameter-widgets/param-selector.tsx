@@ -9,7 +9,11 @@ import {
   useParamLabelScope,
   useParentLabelScope,
 } from "./param-label";
-import { humanizeParamName, pickPrompt } from "@/lib/humanize-param-name";
+import {
+  humanizeParamName,
+  parentHintName,
+  pickPrompt,
+} from "@/lib/humanize-param-name";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -95,6 +99,12 @@ export interface ParamSelectorProps extends ExternalLabelProps {
    * disabled until the parent has a value.
    */
   parentParameterName?: string;
+  /**
+   * Another required parameter the cascade is still waiting on. Names that
+   * one in the hints instead of the scope's parent label, which names the
+   * cascade parent that may already be set.
+   */
+  waitingFor?: string;
   /** Marks the trigger `aria-required`. */
   required?: boolean;
   className?: string;
@@ -205,6 +215,7 @@ function InlineSelector({
   serverFiltered = false,
   parentValue,
   parentParameterName,
+  waitingFor,
   className,
   labelledBy,
 }: Readonly<ParamSelectorProps>) {
@@ -217,9 +228,11 @@ function InlineSelector({
   }
 
   const labelId = labelledBy ?? `param-select-label-${parameterName}`;
-  const parentName =
-    parentScopeLabel ??
-    (parentParameterName ? humanizeParamName(parentParameterName) : "");
+  const parentName = parentHintName(
+    waitingFor,
+    parentScopeLabel,
+    parentParameterName,
+  );
   const isWaitingForParent = !!parentParameterName && !parentValue;
 
   return (
@@ -292,6 +305,7 @@ function DropdownSelector({
   serverFiltered = false,
   parentValue,
   parentParameterName,
+  waitingFor,
   required,
   className,
   labelledBy,
@@ -332,9 +346,11 @@ function DropdownSelector({
   const selectedLabel =
     options.find((o) => o.value === value)?.label ?? (value || undefined);
 
-  const parentName =
-    parentScopeLabel ??
-    (parentParameterName ? humanizeParamName(parentParameterName) : "");
+  const parentName = parentHintName(
+    waitingFor,
+    parentScopeLabel,
+    parentParameterName,
+  );
   const resolvedPlaceholder = resolvePlaceholder(
     placeholder,
     isWaitingForParent,

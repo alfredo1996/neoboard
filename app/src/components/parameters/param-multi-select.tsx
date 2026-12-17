@@ -71,6 +71,7 @@ export function ParamMultiSelect({
       serverFiltered={seed.serverFiltered}
       parentValue={seed.waitingFor ? undefined : seed.parentValue}
       parentParameterName={seed.waitingFor ?? parentParameterName}
+      waitingFor={seed.waitingFor}
       className={className}
     />
   );

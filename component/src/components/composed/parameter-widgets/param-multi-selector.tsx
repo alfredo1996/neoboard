@@ -8,7 +8,7 @@ import {
   useParentLabelScope,
   useTitledName,
 } from "./param-label";
-import { humanizeParamName } from "@/lib/humanize-param-name";
+import { parentHintName } from "@/lib/humanize-param-name";
 import { MultiSelectField } from "../multi-select-field";
 import {
   Command,
@@ -67,6 +67,12 @@ export interface ParamMultiSelectorProps extends ExternalLabelProps {
    * configuration of select, single or multi, not a widget type (#1360).
    */
   parentParameterName?: string;
+  /**
+   * Another required parameter the cascade is still waiting on. Names that
+   * one in the hints instead of the scope's parent label, which names the
+   * cascade parent that may already be set.
+   */
+  waitingFor?: string;
   /** Marks the trigger `aria-required`. */
   required?: boolean;
   className?: string;
@@ -90,6 +96,7 @@ function ParamMultiSelector({
   serverFiltered = false,
   parentValue,
   parentParameterName,
+  waitingFor,
   required,
   className,
   labelledBy,
@@ -115,9 +122,12 @@ function ParamMultiSelector({
   // Truthiness, not `!== undefined`: the editor's parent-name input writes ""
   // when cleared, and an empty name is no parent (#1360).
   const isWaitingForParent = !!parentParameterName && !parentValue;
-  const parentName =
-    useParentLabelScope() ??
-    (parentParameterName ? humanizeParamName(parentParameterName) : "");
+  const parentScopeLabel = useParentLabelScope();
+  const parentName = parentHintName(
+    waitingFor,
+    parentScopeLabel,
+    parentParameterName,
+  );
 
   // The parent was cleared while the popover was open — close it so the typed
   // search term dies with the CommandInput instead of surviving as a stale
