@@ -139,7 +139,11 @@ newer_than() { # $1 > $2 as versions: X.Y.Z[-pre], a pre-release below its relea
     }'
 }
 if [ -z "$asked_version" ] && [ -f "$DIR/docker/.env" ]; then
-  recorded=$(awk 'index($0, "NEOBOARD_IMAGE=") == 1 { v = substr($0, 16) } END { print v }' "$DIR/docker/.env")
+  # The line Compose uses: the last assignment, in every form the CLI's
+  # repinImage reads (indent, export, spaces, `:`), minus CR, quotes, an inline
+  # comment and an @digest.
+  recorded=$(awk 'match($0, /^[ \t]*(export[ \t]+)?NEOBOARD_IMAGE[ \t]*[=:]/) { v = substr($0, RLENGTH + 1) }
+    END { gsub(/\r|"|\047/, "", v); sub(/^[ \t]+/, "", v); sub(/[ \t]+#.*/, "", v); sub(/@.*/, "", v); sub(/[ \t]+$/, "", v); print v }' "$DIR/docker/.env")
   recorded="${recorded##*:}"
   if printf '%s' "$recorded" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' && newer_than "$recorded" "$VERSION"; then
     die "$DIR already runs NeoBoard $recorded, and this script is for $VERSION: migrations only go forward. Nothing was changed. To move back on purpose, run it with NEOBOARD_VERSION=$VERSION on the sh side of the pipe; to upgrade, use the install.sh of release $recorded or newer."

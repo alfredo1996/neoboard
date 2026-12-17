@@ -434,6 +434,24 @@ describe("web installer: an install that is already newer (#2676)", () => {
     },
   );
 
+  // Every form Compose (and the CLI's repinImage) reads as the recorded image.
+  it.each([
+    ["export, last line", `NEOBOARD_IMAGE=${IMG}1.10.0\nexport NEOBOARD_IMAGE=${IMG}1.11.0\n`],
+    ["CRLF", `NEOBOARD_IMAGE=${IMG}1.11.0\r\n`],
+    ["indent, spaces, colon", `  NEOBOARD_IMAGE : ${IMG}1.11.0\n`],
+    ["quotes", `NEOBOARD_IMAGE="${IMG}1.11.0"\n`],
+    ["inline comment", `NEOBOARD_IMAGE=${IMG}1.11.0 # pinned\n`],
+    ["digest", `NEOBOARD_IMAGE=${IMG}1.11.0@sha256:${"a".repeat(64)}\n`],
+  ])("stops on a newer image written with %s", async (_form, body) => {
+    mkdirSync(join(tmp, "neoboard/docker"), { recursive: true });
+    writeFileSync(join(tmp, "neoboard/docker/.env"), `ENCRYPTION_KEY=keep\n${body}`);
+    requests.length = 0;
+    const r = await run("1.10.0");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("1.11.0");
+    expect(requests).toEqual([]);
+  });
+
   it.each([
     ["1.10.0-rc.2", "1.10.0"],
     ["1.10.0-rc.2", "1.10.0-rc.10"],
