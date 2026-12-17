@@ -246,8 +246,10 @@ function handPlace(
   const weight = new Map<string, number>();
   for (const e of edges) {
     if (e.source === e.target) continue; // a loop is no pair
+    // By character: localeCompare calls two different keys equal ("Café" in
+    // its two Unicode forms), and one pair would then count as two.
     const k = JSON.stringify(
-      [e.source, e.target].sort((a, b) => a.localeCompare(b)),
+      [e.source, e.target].sort((a, b) => (a < b ? -1 : 1)),
     );
     weight.set(k, (weight.get(k) ?? 0) + 1);
   }

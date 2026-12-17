@@ -226,6 +226,20 @@ describe("modelGraph placement", () => {
     expect(at("B").y).toBe(at("C").y);
   });
 
+  it("counts both directions of a pair whose keys differ only in Unicode form", () => {
+    const [composed, decomposed] = ["Caf\u00e9", "Cafe\u0301"];
+    const g = modelGraph([
+      ent("A"),
+      ent(composed),
+      ent(decomposed),
+      rel("R", "A", composed),
+      rel("S", composed, decomposed),
+      rel("T", decomposed, composed),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at(composed).y).toBe(at(decomposed).y);
+  });
+
   it("keeps the nodes in the order of the Model", () => {
     const g = modelGraph([ent("A"), ent("B"), ent("C"), rel("R", "B", "C")]);
     expect(g.nodes.map((n) => n.id)).toEqual(["A", "B", "C"]);
