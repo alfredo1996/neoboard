@@ -155,7 +155,38 @@ function countEncryptCalls(text: string): number {
           locals.add(el.name.text);
   }
   let count = 0;
+  // Re-exports from the crypto module: `export *`, or naming encrypt/encryptJson.
+  for (const st of sf.statements)
+    if (
+      ts.isExportDeclaration(st) &&
+      st.moduleSpecifier &&
+      ts.isStringLiteral(st.moduleSpecifier) &&
+      st.moduleSpecifier.text.endsWith("/crypto") &&
+      (!st.exportClause ||
+        (ts.isNamedExports(st.exportClause) &&
+          st.exportClause.elements.some((el) =>
+            CRYPTO_FNS.has((el.propertyName ?? el.name).text),
+          )))
+    )
+      count++;
+  // ponytail: in a file that import()s the crypto module, any `.encrypt` access or
+  // `{ encrypt }` binding counts; a value passed on under another name is not followed.
+  let dynamicImport = false;
+  let dynamicHits = 0;
   const visit = (n: ts.Node): void => {
+    if (
+      ts.isCallExpression(n) &&
+      n.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      ts.isStringLiteral(n.arguments[0]) &&
+      n.arguments[0].text.endsWith("/crypto")
+    )
+      dynamicImport = true;
+    if (
+      (ts.isPropertyAccessExpression(n) && CRYPTO_FNS.has(n.name.text)) ||
+      (ts.isBindingElement(n) &&
+        CRYPTO_FNS.has(((n.propertyName ?? n.name) as ts.Identifier).text))
+    )
+      dynamicHits++;
     if (ts.isCallExpression(n)) {
       const e = n.expression;
       if (ts.isIdentifier(e) && locals.has(e.text)) count++;
@@ -170,7 +201,7 @@ function countEncryptCalls(text: string): number {
     ts.forEachChild(n, visit);
   };
   visit(sf);
-  return count;
+  return count + (dynamicImport ? dynamicHits : 0);
 }
 
 const SCHEMA = readFileSync(join(APP_SRC, "lib", "db", "schema.ts"), "utf8");
@@ -232,6 +263,32 @@ describe("key rotation covers every encrypted column (#2606)", () => {
       1,
     ],
     ["an unrelated encrypt", "function encrypt() {}\nencrypt(x);", 0],
+    [
+      "a re-export",
+      'export { encrypt as seal } from "@/lib/crypto/crypto";',
+      1,
+    ],
+    ["a star re-export", 'export * from "@/lib/crypto/crypto";', 1],
+    [
+      "a dynamic import, property access",
+      '(await import("@/lib/crypto/crypto")).encrypt(x);',
+      1,
+    ],
+    [
+      "a dynamic import, destructured alias",
+      'const { encrypt: seal } = await import("@/lib/crypto/crypto");\nseal(x);',
+      1,
+    ],
+    [
+      "a dynamic import bound through Promise.all",
+      'const [c] = await Promise.all([import("@/lib/crypto/crypto")]);\nc.encryptJson(x);',
+      1,
+    ],
+    [
+      "a decrypt-only dynamic import",
+      'const c = await import("@/lib/crypto/crypto");\nc.decryptJson(x);',
+      0,
+    ],
   ])("counts a call through %s", (_label, src, n) => {
     expect(countEncryptCalls(src)).toBe(n);
   });
