@@ -45,6 +45,7 @@ import {
   buildSeedEnv,
 } from "../../lib/docker-env.js";
 import { getMode, isStandalone } from "../../lib/config.js";
+import { info } from "../../lib/output.js";
 
 const mockExistsSync = vi.mocked(existsSync);
 const mockWriteFileSync = vi.mocked(writeFileSync);
@@ -277,6 +278,18 @@ describe("ensureDockerEnvFile: image pin for the standalone install (#1314)", ()
     ensureDockerEnvFile();
     expect(written()).toBe(
       SECRETS + "NEOBOARD_IMAGE=ghcr.io/alfredo1996/neoboard:1.9.5\n",
+    );
+  });
+
+  it("names the image it replaces, so a custom NEOBOARD_IMAGE is not lost silently (#2676)", () => {
+    mockExistsSync.mockReturnValue(true);
+    mockReadFileSync.mockReturnValue(
+      SECRETS + "NEOBOARD_IMAGE=my.registry/nb:custom\n",
+    );
+    process.env.NEOBOARD_VERSION = "1.9.5";
+    ensureDockerEnvFile();
+    expect(vi.mocked(info)).toHaveBeenCalledWith(
+      "NeoBoard image: my.registry/nb:custom -> ghcr.io/alfredo1996/neoboard:1.9.5",
     );
   });
 
