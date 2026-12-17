@@ -104,19 +104,26 @@ export async function importOntology({ ontologyPath, connectionMap, sql }) {
 }
 
 /**
- * Removes what `importOntology` wrote: the file's concepts by name (their sides
- * cascade) and its terms by key, on the connections the file names that `adminId`
- * owns. Anything else on those connections stays.
+ * Removes what `importOntology` wrote, on the connections the file names that
+ * `adminId` owns: its concepts' sides and its terms by key. A concept left with
+ * no side is dropped at commit by the orphan trigger (migration 0010), so the
+ * demo's concepts go, and a user's own concept of the same name keeps its sides
+ * on their connections. Anything else on those connections stays.
  */
 export async function resetOntology({ ontologyPath, adminId, sql }) {
   const file = readModel(ontologyPath);
   await sql.begin(async (tx) => {
-    for (const c of file.concepts) {
-      await tx`DELETE FROM "ontology_concept" WHERE tenant_id = ${TENANT} AND name = ${c.name}`;
-    }
     for (const c of file.connections) {
-      const rows = await tx`SELECT id FROM "connection" WHERE name = ${c.name} AND "userId" = ${adminId}`;
+      const rows =
+        await tx`SELECT id FROM "connection" WHERE name = ${c.name} AND "userId" = ${adminId}`;
       for (const { id } of rows) {
+        for (const { name } of file.concepts) {
+          await tx`
+            DELETE FROM "ontology_concept_side"
+            WHERE tenant_id = ${TENANT} AND connection_id = ${id}
+              AND concept_id IN (SELECT id FROM "ontology_concept" WHERE tenant_id = ${TENANT} AND name = ${name})
+          `;
+        }
         for (const t of c.terms) {
           await tx`
             DELETE FROM "ontology_term"

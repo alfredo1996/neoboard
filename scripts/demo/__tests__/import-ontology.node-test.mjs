@@ -42,31 +42,55 @@ function fakeSql(connections = []) {
       db.concepts.set(name, { id: old?.id ?? id, parameter });
       return [{ id: db.concepts.get(name).id }];
     }
+    if (
+      /^DELETE FROM "ontology_concept_side" .*concept_id IN \(SELECT/.test(text)
+    ) {
+      // Reset: values are tenant, connection, tenant, concept name.
+      const conceptId =
+        v[0] === "default" && v[2] === "default"
+          ? db.concepts.get(v[3])?.id
+          : undefined;
+      for (const [k, s] of db.sides) {
+        if (s.conceptId === conceptId && s.connectionId === v[1])
+          db.sides.delete(k);
+      }
+      return [];
+    }
     if (/^DELETE FROM "ontology_concept_side"/.test(text)) {
       for (const [k, s] of db.sides) {
-        if (v[0] === "default" && s.conceptId === v[1] && (!/connection_id/.test(text) || s.connectionId === v[2])) db.sides.delete(k);
+        if (
+          v[0] === "default" &&
+          s.conceptId === v[1] &&
+          (!/connection_id/.test(text) || s.connectionId === v[2])
+        )
+          db.sides.delete(k);
       }
       return [];
     }
     if (/^INSERT INTO "ontology_concept_side"/.test(text)) {
       const [, , conceptId, connectionId, entityKey, keyPropertyKey] = v;
-      db.sides.set(JSON.stringify(v.slice(2)), { conceptId, connectionId, entityKey, keyPropertyKey });
+      db.sides.set(JSON.stringify(v.slice(2)), {
+        conceptId,
+        connectionId,
+        entityKey,
+        keyPropertyKey,
+      });
       return [];
     }
     if (/^DELETE FROM "ontology_term"/.test(text)) {
       if (v[0] === "default") db.terms.delete(JSON.stringify(v.slice(1)));
       return [];
     }
-    if (/^DELETE FROM "ontology_concept" /.test(text)) {
-      if (v[0] !== "default") return [];
-      const gone = db.concepts.get(v[1]);
-      db.concepts.delete(v[1]);
-      for (const [k, s] of db.sides) if (s.conceptId === gone?.id) db.sides.delete(k);
-      return [];
-    }
     throw new Error(`unexpected statement: ${text}`);
   };
-  sql.begin = (fn) => fn(sql);
+  // At commit, as the deferred orphan trigger does: a concept with no side goes.
+  sql.begin = async (fn) => {
+    const result = await fn(sql);
+    const sided = new Set([...db.sides.values()].map((s) => s.conceptId));
+    for (const [name, c] of db.concepts)
+      if (!sided.has(c.id)) db.concepts.delete(name);
+    return result;
+  };
   return { sql, db, statements: () => statements };
 }
 
@@ -74,7 +98,11 @@ describe("importOntology (#2600)", () => {
   it("throws on an unmapped connection key before writing anything", async () => {
     const { sql, statements } = fakeSql();
     await assert.rejects(
-      importOntology({ ontologyPath, connectionMap: { conn_neo4j: "neo-id" }, sql }),
+      importOntology({
+        ontologyPath,
+        connectionMap: { conn_neo4j: "neo-id" },
+        sql,
+      }),
       /Unknown portable connection key "conn_postgres_movies"/,
     );
     assert.equal(statements(), 0);
@@ -85,7 +113,10 @@ describe("importOntology (#2600)", () => {
     await importOntology({ ontologyPath, connectionMap: map, sql });
     const perConnection = (id) =>
       [...db.terms.values()].filter((t) => t.connectionId === id).length;
-    assert.deepEqual([perConnection("neo-id"), perConnection("pg-id")], [23, 17]);
+    assert.deepEqual(
+      [perConnection("neo-id"), perConnection("pg-id")],
+      [23, 17],
+    );
     assert.deepEqual([...db.concepts.keys()].sort(), ["Movie", "Person"]);
     for (const { id } of db.concepts.values()) {
       const on = [...db.sides.values()]
@@ -103,7 +134,11 @@ describe("importOntology (#2600)", () => {
       .map(([k]) => JSON.parse(k));
     assert.deepEqual(
       hidden.map(([c, , key, parent]) => `${c} ${parent}.${key}`).sort(),
-      ["pg-id entity:movies.id", "pg-id entity:people.id", "pg-id entity:roles.id"],
+      [
+        "pg-id entity:movies.id",
+        "pg-id entity:people.id",
+        "pg-id entity:roles.id",
+      ],
     );
   });
 
@@ -115,13 +150,21 @@ describe("importOntology (#2600)", () => {
       JSON.stringify({
         format: "neoboard-ontology",
         version: 1,
-        connections: [{ id: "conn_neo4j", terms: [{ kind: "entity", key: "A", displayName: "A" }] }],
+        connections: [
+          {
+            id: "conn_neo4j",
+            terms: [{ kind: "entity", key: "A", displayName: "A" }],
+          },
+        ],
         concepts: [],
       }),
     );
     await importOntology({ ontologyPath: bare, connectionMap: map, sql });
     // parentKey defaults to "" so the unique key holds (a NULL would let a rerun duplicate)
-    assert.deepEqual([...db.terms.keys()], [JSON.stringify(["neo-id", "entity", "A", ""])]);
+    assert.deepEqual(
+      [...db.terms.keys()],
+      [JSON.stringify(["neo-id", "entity", "A", ""])],
+    );
   });
 
   it("leaves a same-named concept's sides on other connections alone", async () => {
@@ -155,19 +198,41 @@ describe("resetOntology (#2600)", () => {
     await importOntology({ ontologyPath, connectionMap: map, sql });
     // Rows the seed did not write: a term on another connection, and on a
     // Movies connection a term the file does not name, and another concept.
-    db.terms.set(JSON.stringify(["other", "entity", "Person", ""]), { connectionId: "other" });
-    db.terms.set(JSON.stringify(["neo-id", "entity", "Mine", ""]), { connectionId: "neo-id" });
-    db.terms.set(JSON.stringify(["their-neo", "entity", "Person", ""]), { connectionId: "their-neo" });
+    db.terms.set(JSON.stringify(["other", "entity", "Person", ""]), {
+      connectionId: "other",
+    });
+    db.terms.set(JSON.stringify(["neo-id", "entity", "Mine", ""]), {
+      connectionId: "neo-id",
+    });
+    db.terms.set(JSON.stringify(["their-neo", "entity", "Person", ""]), {
+      connectionId: "their-neo",
+    });
     db.concepts.set("Mine", { id: "mine", parameter: "mine" });
     db.sides.set("mine-side", { conceptId: "mine", connectionId: "other" });
 
     await resetOntology({ ontologyPath, adminId: "admin", sql });
 
-    assert.deepEqual(
-      [...db.terms.values()].map((t) => t.connectionId).sort(),
-      ["neo-id", "other", "their-neo"],
-    );
+    assert.deepEqual([...db.terms.values()].map((t) => t.connectionId).sort(), [
+      "neo-id",
+      "other",
+      "their-neo",
+    ]);
     assert.deepEqual([...db.concepts.keys()], ["Mine"]);
     assert.deepEqual([...db.sides.keys()], ["mine-side"]);
+  });
+
+  it("keeps a user's own concept of the same name, with its sides on their connections", async () => {
+    const { sql, db } = fakeSql(connections);
+    await importOntology({ ontologyPath, connectionMap: map, sql });
+    // Person is a common name: the user had it first, with a side of their own.
+    db.sides.set("theirs", {
+      conceptId: db.concepts.get("Person").id,
+      connectionId: "other",
+    });
+
+    await resetOntology({ ontologyPath, adminId: "admin", sql });
+
+    assert.deepEqual([...db.concepts.keys()], ["Person"]);
+    assert.deepEqual([...db.sides.keys()], ["theirs"]);
   });
 });
