@@ -1842,4 +1842,55 @@ describe("convertNeoDashWithNotes — select reports (#2682)", () => {
     );
     expect(filters?.widgets.map((w) => w.settings?.title)).toEqual(["root"]);
   });
+  it("gives every selector that sets one parameter its parent and default", () => {
+    const nd = {
+      ...makeNeoDash([], { parameters: { neodash_k: "A" } }),
+      pages: [
+        {
+          title: "P1",
+          reports: [select("k", "RETURN $neodash_root AS value")],
+        },
+        {
+          title: "P4",
+          reports: [select("k", "RETURN $neodash_root AS value")],
+        },
+      ],
+    };
+    const copies = convertNeoDashWithNotes(nd)
+      .export.layout.pages.flatMap((p) => p.widgets)
+      .map(chartOptionsOf)
+      .filter((o) => o.parameterName === "k");
+    expect(copies).toHaveLength(2);
+    for (const o of copies) {
+      expect(o).toMatchObject({
+        parentParameterName: "root",
+        defaultValue: "A",
+      });
+    }
+  });
+
+  it("rewrites a selector's seed when its parameter is a range bound to _max", () => {
+    const nd = makeNeoDash(
+      [
+        select("child", "RETURN $neodash_n AS value"),
+        makeReport({ query: "RETURN $neodash_n" }),
+      ],
+      { parameters: { neodash_n: 5 } },
+    );
+    expect(chartOptionsOf(own(nd, "child")).seedQuery).toBe(
+      "RETURN $param_n_max AS value",
+    );
+  });
+
+  it("notes a NeoDash parameter named search, which the typed text shadows", () => {
+    const nd = makeNeoDash(
+      [select("child", "RETURN $neodash_search AS value")],
+      {
+        parameters: { neodash_search: "x" },
+      },
+    );
+    expect(
+      convertNeoDashWithNotes(nd).notes.some((n) => n.includes("typed text")),
+    ).toBe(true);
+  });
 });

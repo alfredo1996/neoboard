@@ -84,6 +84,7 @@ export function ParameterWidgetRenderer({
     searchable,
     database,
     savedWidgetId,
+    parameterName,
   );
   useCascadingClear(parameterName, parentParameterName, seed.parentValue);
 

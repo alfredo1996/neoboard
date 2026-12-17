@@ -234,6 +234,7 @@ export function ParameterConfigSection({
   const bound = useSeedParams(
     isLabMode ? undefined : seedQueryText,
     parentParameterName,
+    (chartOptions.parameterName as string) || undefined,
   );
   const parentHint = missingParentHint(
     parentParameterName,

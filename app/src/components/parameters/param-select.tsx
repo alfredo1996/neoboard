@@ -57,8 +57,8 @@ export function ParamSelect({
       searchable={searchable}
       onSearch={searchable ? seed.setSearchTerm : undefined}
       serverFiltered={seed.serverFiltered}
-      parentValue={seed.parentValue}
-      parentParameterName={parentParameterName}
+      parentValue={seed.waitingFor ? undefined : seed.parentValue}
+      parentParameterName={seed.waitingFor ?? parentParameterName}
       className={className}
     />
   );

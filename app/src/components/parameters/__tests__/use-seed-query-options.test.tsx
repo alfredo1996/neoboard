@@ -742,4 +742,30 @@ describe("useSeedQueryOptions — every $param_ the seed reads is bound (#2682)"
     expect(enabled).toBe(true);
     expect(extraParams).toEqual({ param_a: "x", param_b: null });
   });
+
+  it("names the parameter it waits for, none once it is ready", () => {
+    const { result } = run("RETURN $param_a");
+    expect(result.current.waitingFor).toBe("a");
+    act(() => set("a", "x"));
+    expect(result.current.waitingFor).toBeUndefined();
+  });
+
+  it("never waits for its own parameter, which only the selector can set", () => {
+    const { result } = renderHook(() =>
+      useSeedQueryOptions(
+        "select",
+        "conn-1",
+        "RETURN $param_self",
+        undefined,
+        false,
+        undefined,
+        undefined,
+        "self",
+      ),
+    );
+    const [, , enabled, extraParams] = lastCallArgs();
+    expect(enabled).toBe(true);
+    expect(extraParams).toEqual({ param_self: null });
+    expect(result.current.waitingFor).toBeUndefined();
+  });
 });

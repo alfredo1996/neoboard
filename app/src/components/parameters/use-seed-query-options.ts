@@ -57,6 +57,8 @@ export function bindSeedParams(
   parentParameterName: string | undefined,
   parameters: Record<string, { value: unknown; type: ParameterType }>,
   optional: ReadonlyMap<string, string>,
+  /** The selector's own parameter: only it can set it, so it never waits. */
+  ownParameterName?: string,
 ): { params: Record<string, unknown>; missing: string[] } {
   const names = new Set(
     [...(seedQuery ?? "").matchAll(/\$param_(\w+)/g)].map((m) => m[1]),
@@ -68,7 +70,8 @@ export function bindSeedParams(
   const missing: string[] = [];
   for (const name of names) {
     const value = values[name];
-    if (isParamUnset(value) && !optional.has(name)) missing.push(name);
+    if (name !== ownParameterName && isParamUnset(value) && !optional.has(name))
+      missing.push(name);
     else params[`param_${name}`] = value ?? null;
   }
   return { params, missing };
@@ -78,12 +81,20 @@ export function bindSeedParams(
 export function useSeedParams(
   seedQuery: string | undefined,
   parentParameterName: string | undefined,
+  ownParameterName?: string,
 ) {
   const parameters = useParameterStore((s) => s.parameters);
   const optional = useParameterStore((s) => s.optionalNames);
   return useMemo(
-    () => bindSeedParams(seedQuery, parentParameterName, parameters, optional),
-    [seedQuery, parentParameterName, parameters, optional],
+    () =>
+      bindSeedParams(
+        seedQuery,
+        parentParameterName,
+        parameters,
+        optional,
+        ownParameterName,
+      ),
+    [seedQuery, parentParameterName, parameters, optional, ownParameterName],
   );
 }
 
@@ -107,6 +118,8 @@ export interface SeedQueryResult {
   serverFiltered: boolean;
   /** A seed query is running, a search refetch included (#2675). */
   fetching: boolean;
+  /** The parameter, other than the cascade parent, the seed waits for. */
+  waitingFor?: string;
 }
 
 /**
@@ -186,6 +199,8 @@ export function useSeedQueryOptions(
   database?: string,
   /** The widget's id: a saved seed is sent by reference (#2477). */
   widgetId?: string,
+  /** The selector's own parameter (see `bindSeedParams`). */
+  ownParameterName?: string,
 ): SeedQueryResult {
   const { parentValue, parentParams, parentOptionalEmpty } =
     useCascadeParent(parentParameterName);
@@ -235,10 +250,10 @@ export function useSeedQueryOptions(
   const needsSeed =
     parameterType === "select" || parameterType === "multi-select";
 
-  const bound = useSeedParams(seedQuery, parentParameterName);
-  const parentReady =
-    (!hasParent || !!parentValue || parentOptionalEmpty) &&
-    bound.missing.length === 0;
+  const bound = useSeedParams(seedQuery, parentParameterName, ownParameterName);
+  const parentReadyOfParent =
+    !hasParent || !!parentValue || parentOptionalEmpty;
+  const parentReady = parentReadyOfParent && bound.missing.length === 0;
 
   const seedExtraParams = useMemo(
     () =>
@@ -292,5 +307,7 @@ export function useSeedQueryOptions(
     setSearchTerm,
     parentValue,
     serverFiltered,
+    // The parent, when it is not ready, is named first by the selector itself.
+    waitingFor: parentReadyOfParent ? bound.missing[0] : undefined,
   };
 }

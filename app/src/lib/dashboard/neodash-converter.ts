@@ -457,7 +457,7 @@ export function convertNeoDashWithNotes(
   const nd = json as NeoDashJson;
   const notes: string[] = [];
   // The dashboard's own selectors, by parameter name (#2682).
-  const ownSelectors = new Map<string, Record<string, unknown>>();
+  const ownSelectors = new Map<string, Record<string, unknown>[]>();
 
   const toFiniteNumber = (value: unknown, fallback: number): number =>
     typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -570,13 +570,11 @@ export function convertNeoDashWithNotes(
       });
 
       if (selector) {
-        ownSelectors.set(
-          selector.parameterName as string,
-          widgets[widgets.length - 1].settings!.chartOptions as Record<
-            string,
-            unknown
-          >,
-        );
+        const name = selector.parameterName as string;
+        ownSelectors.set(name, [
+          ...(ownSelectors.get(name) ?? []),
+          chartOptions,
+        ]);
       }
 
       gridLayout.push({
@@ -611,9 +609,19 @@ export function convertNeoDashWithNotes(
     pages.unshift(filtersPage);
   }
   // After the Filters page, so a renamed range parameter is named as it is read.
-  for (const opts of ownSelectors.values()) {
-    const parent = soleParent(opts, pages);
-    if (parent) opts.parentParameterName = parent;
+  for (const copies of ownSelectors.values()) {
+    for (const opts of copies) {
+      const parent = soleParent(opts, pages);
+      if (parent) opts.parentParameterName = parent;
+    }
+  }
+  if (
+    "neodash_search" in (nd.settings?.parameters ?? {}) ||
+    ownSelectors.has("search")
+  ) {
+    notes.push(
+      "Parameter $param_search is the typed text of a selector in NeoBoard; a NeoDash parameter named neodash_search is shadowed by it",
+    );
   }
 
   const layout: DashboardLayoutV2 = {
@@ -742,6 +750,24 @@ function rangeFilterName(
 }
 
 /**
+ * The dashboard's own selector sets the parameter, so no second, empty one
+ * sits beside it: it takes the NeoDash default. An empty one is "no value"
+ * (what the selector holds anyway); what it means in NeoDash is #2683.
+ */
+function carryOwnDefaults(
+  params: Record<string, unknown>,
+  ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
+): void {
+  for (const [rawName, value] of Object.entries(params)) {
+    if (isParamUnset(value)) continue;
+    for (const opts of ownSelectors.get(rawName.replace(/^neodash_/, "")) ??
+      []) {
+      opts.defaultValue = value;
+    }
+  }
+}
+
+/**
  * Build the auto-generated "Filters" page from NeoDash's dashboard-wide
  * parameters. Returns null when no widgets would be created (no params
  * referenced in any query, or no params at all).
@@ -755,7 +781,7 @@ function buildFiltersPage(
   ndParams: Record<string, unknown> | undefined,
   pages: { widgets: DashboardWidget[] }[],
   notes: string[],
-  ownSelectors: ReadonlyMap<string, Record<string, unknown>>,
+  ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
 ): {
   id: string;
   title: string;
@@ -775,6 +801,8 @@ function buildFiltersPage(
   const widgets: DashboardWidget[] = [];
   const gridLayout: GridLayoutItem[] = [];
 
+  carryOwnDefaults(params, ownSelectors);
+
   // 1. Iterate defined params: create if referenced, drop if not.
   for (const rawName of Object.keys(params)) {
     const value = params[rawName];
@@ -785,11 +813,7 @@ function buildFiltersPage(
     // The dashboard's own selector sets it: no second, empty one beside it.
     // It takes the NeoDash default. An empty one is "no value" (what the
     // selector holds anyway); what it means in NeoDash is #2683.
-    const mine = ownSelectors.get(paramName);
-    if (mine) {
-      if (!isParamUnset(value)) mine.defaultValue = value;
-      continue;
-    }
+    if (ownSelectors.has(paramName)) continue;
 
     if (!referenced.has(paramName)) {
       notes.push(
