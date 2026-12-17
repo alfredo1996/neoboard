@@ -246,7 +246,9 @@ function handPlace(
   const weight = new Map<string, number>();
   for (const e of edges) {
     if (e.source === e.target) continue; // a loop is no pair
-    const k = JSON.stringify([e.source, e.target].sort());
+    const k = JSON.stringify(
+      [e.source, e.target].sort((a, b) => a.localeCompare(b)),
+    );
     weight.set(k, (weight.get(k) ?? 0) + 1);
   }
   const heaviest = [...weight.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -445,7 +447,8 @@ export function selectorReason(
   const out = rest
     .filter((s) => KIND_WORD[s.kind])
     .map((s) => `“${s.title}” (${KIND_WORD[s.kind]}) is not`);
-  return `${head}${names}.${out.length ? ` ${out.join("; ")}.` : ""}`;
+  const tail = out.length ? ` ${out.join("; ")}.` : "";
+  return `${head}${names}.${tail}`;
 }
 
 // ── Reconciling the state with what the connector offers ────────────
@@ -457,6 +460,22 @@ const prefer = (fields: FieldAnswer[], pred: (f: FieldAnswer) => boolean) => {
   const ok = fields.filter(pred);
   return ok.find((f) => f.field === "name") ?? ok[0];
 };
+
+const measureOk = (steps: StepAnswer[], m: BuildState["measure"]) =>
+  m &&
+  (m.fn === "count"
+    ? steps[m.step]?.count
+    : fieldAt(steps, m)?.measures.includes(m.fn as never));
+
+/** The listed fields that still exist, else the first two a list can show. */
+function keptFields(steps: StepAnswer[], fields: FieldRef[]): FieldRef[] {
+  const kept = fields.filter((r) => fieldAt(steps, r)?.group);
+  if (kept.length) return kept;
+  return (steps[0]?.fields ?? [])
+    .filter((f) => f.group)
+    .slice(0, 2)
+    .map((f) => ({ step: 0, field: f.field }));
+}
 
 /**
  * The state made valid against fresh options: a pick that names a step or a
@@ -479,33 +498,16 @@ export function reconcile(
   if (!state.path) return next;
   if (shape === "path") return next;
 
-  const m = state.measure;
-  const measureOk =
-    m &&
-    (m.fn === "count"
-      ? steps[m.step]?.count
-      : fieldAt(steps, m)?.measures.includes(m.fn as never));
-  if (!measureOk) {
+  if (!measureOk(steps, state.measure)) {
     const first = steps.findIndex((s) => s.count);
     next.measure = first >= 0 ? { fn: "count", step: first, field: "" } : null;
   }
 
-  if (shape === "measureByGroup") {
-    if (!fieldAt(steps, state.group)?.group) {
-      const f = prefer(steps[last]?.fields ?? [], (x) => x.group);
-      next.group = f ? { step: last, field: f.field } : null;
-    }
+  if (shape === "measureByGroup" && !fieldAt(steps, state.group)?.group) {
+    const f = prefer(steps[last]?.fields ?? [], (x) => x.group);
+    next.group = f ? { step: last, field: f.field } : null;
   }
-  if (shape === "fields") {
-    const kept = state.fields.filter((r) => fieldAt(steps, r)?.group);
-    if (kept.length) next.fields = kept;
-    else {
-      next.fields = (steps[0]?.fields ?? [])
-        .filter((f) => f.group)
-        .slice(0, 2)
-        .map((f) => ({ step: 0, field: f.field }));
-    }
-  }
+  if (shape === "fields") next.fields = keptFields(steps, state.fields);
   next.filters = state.filters.filter(
     (f) => !f.field || fieldAt(steps, f)?.filter,
   );

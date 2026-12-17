@@ -100,7 +100,14 @@ function measureChoices(options: OptionsAnswer): ChoiceOption[] {
   });
 }
 
-function ShowLine({ state, options, chartType, onChange }: BuildLinesProps) {
+function ShowLine({
+  state,
+  options,
+  chartType,
+  onChange,
+}: Readonly<
+  Pick<BuildLinesProps, "state" | "options" | "chartType" | "onChange">
+>) {
   const { path } = options;
   const shapes = shapesFor(chartType, options.steps);
   const m = state.measure;
@@ -312,7 +319,14 @@ function FilterRow({
   );
 }
 
-function WhereLine({ state, options, selectors, onChange }: BuildLinesProps) {
+function WhereLine({
+  state,
+  options,
+  selectors,
+  onChange,
+}: Readonly<
+  Pick<BuildLinesProps, "state" | "options" | "selectors" | "onChange">
+>) {
   if (!options.steps.filter) return null;
   const first = options.path.flatMap((s, step) =>
     s.fields.filter((f) => f.filter).map((f) => ({ step, field: f.field })),
@@ -372,7 +386,11 @@ function WhereLine({ state, options, selectors, onChange }: BuildLinesProps) {
   return <Line name="Where">{body}</Line>;
 }
 
-function SortLine({ state, options, onChange }: BuildLinesProps) {
+function SortLine({
+  state,
+  options,
+  onChange,
+}: Readonly<Pick<BuildLinesProps, "state" | "options" | "onChange">>) {
   const { steps } = options;
   const sorts = state.shape === "measureByGroup" && steps.sort;
   const rows = state.shape !== "measure" && steps.rows;
@@ -442,14 +460,30 @@ function Line({
 }
 
 /** Show, Where and Sort: the three short lines above the chart (#2664). */
-export function BuildLines(props: BuildLinesProps) {
+export function BuildLines({
+  state,
+  options,
+  chartType,
+  selectors,
+  onChange,
+}: BuildLinesProps) {
   return (
     <div className="space-y-3">
       <Line name="Show">
-        <ShowLine {...props} />
+        <ShowLine
+          state={state}
+          options={options}
+          chartType={chartType}
+          onChange={onChange}
+        />
       </Line>
-      <WhereLine {...props} />
-      <SortLine {...props} />
+      <WhereLine
+        state={state}
+        options={options}
+        selectors={selectors}
+        onChange={onChange}
+      />
+      <SortLine state={state} options={options} onChange={onChange} />
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import type { SchemaTerm } from "@neoboard/connector-sdk";
 import { neo4jQueryBuilder } from "../../src/neo4j/query-builder";
 import { postgresQueryBuilder } from "../../src/postgresql/query-builder";
