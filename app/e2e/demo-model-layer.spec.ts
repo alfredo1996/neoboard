@@ -115,15 +115,23 @@ test.describe("Demo Model Layer (#2600)", () => {
 
       // The dashboard: the same answer from both engines.
       await page.goto("/" + dashboardId);
-      await expect(page.getByText("12", { exact: true })).toHaveCount(2, {
-        timeout: 60_000,
-      });
+      // By card: the graph's legend counts 12 movies too, once it has drawn.
+      const card = (title: string) =>
+        page.getByTestId("widget-card").filter({ hasText: title });
+      for (const title of ["Movies · Neo4j", "Movies · PostgreSQL"]) {
+        await expect(card(title).getByText("12", { exact: true })).toBeVisible({
+          timeout: 60_000,
+        });
+      }
       await page.getByRole("tab", { name: "Movie", exact: true }).click();
-      // Each table's footer names its row count.
-      await expect(page.locator("p", { hasText: "· 8 rows ·" })).toHaveCount(
-        2,
-        { timeout: 60_000 },
-      );
+      // Each card's subtitle names its row count.
+      for (const engine of ["Neo4j", "PostgreSQL"]) {
+        await expect(
+          card(`Cast and crew of The Matrix · ${engine}`).locator("p", {
+            hasText: "· 8 rows ·",
+          }),
+        ).toBeVisible({ timeout: 60_000 });
+      }
     } finally {
       if (dashboardId)
         await page.request.delete(`/api/dashboards/${dashboardId}`);
