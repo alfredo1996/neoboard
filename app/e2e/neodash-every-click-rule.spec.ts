@@ -139,3 +139,112 @@ test.describe("NeoDash table with several click rules (#2649)", () => {
     }
   });
 });
+
+/**
+ * #2681: an imported NeoDash text report shows its markdown, and its content
+ * is in the widget editor; an imported iframe report renders its URL.
+ */
+test.describe("NeoDash text and iframe reports (#2681)", () => {
+  test.describe.configure({ timeout: 90_000 });
+
+  test("the imported text is visible and editable, and the iframe renders", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const base = {
+      x: 0,
+      y: 0,
+      width: 6,
+      height: 4,
+      parameters: {},
+      settings: {},
+    };
+    const neodash = {
+      title: `Text import ${uid()}`,
+      version: "2.4",
+      pages: [
+        {
+          title: "Page 1",
+          reports: [
+            {
+              ...base,
+              id: "t1",
+              title: "Guide",
+              type: "text",
+              query: "**Hello import**",
+            },
+            {
+              ...base,
+              id: "f1",
+              title: "Site",
+              type: "iframe",
+              x: 6,
+              query: "https://example.com/?x=1",
+            },
+          ],
+        },
+      ],
+    };
+    const file = path.join(os.tmpdir(), `neodash-text-${uid()}.json`);
+    fs.writeFileSync(file, JSON.stringify(neodash));
+
+    let importedId: string | undefined;
+    try {
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      const dialog = page.getByRole("dialog", {
+        name: "Import Dashboard",
+        exact: true,
+      });
+      await dialog.locator("#import-file").setInputFiles(file);
+      await dialog.locator("button[role='combobox']").first().click();
+      await page
+        .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
+        .click();
+      const imported = page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/dashboards/import") &&
+          res.request().method() === "POST",
+      );
+      await dialog
+        .getByRole("button", { name: "Import", exact: true })
+        .last()
+        .click();
+      importedId = (await (await imported).json()).data?.id;
+      await page
+        .getByRole("button", { name: "View dashboard", exact: true })
+        .click({ timeout: 15_000 });
+      await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
+
+      await expect(page.getByText("Hello import", { exact: true })).toBeVisible(
+        {
+          timeout: 15_000,
+        },
+      );
+      await expect(
+        page.locator('iframe[src="https://example.com/?x=1"]'),
+      ).toHaveCount(1);
+
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      const card = page.getByTestId("widget-card").filter({ hasText: "Guide" });
+      await card.hover();
+      await card
+        .getByRole("button", { name: "Widget actions", exact: true })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Edit Widget", exact: true })
+        .click();
+      const editor = page.getByRole("dialog", {
+        name: "Edit Widget",
+        exact: true,
+      });
+      await expect(editor).toBeVisible({ timeout: 10_000 });
+      await expect(editor.locator("#content")).toHaveValue("**Hello import**");
+    } finally {
+      fs.rmSync(file, { force: true });
+      if (importedId) {
+        await page.request.delete(`/api/dashboards/${importedId}`);
+      }
+    }
+  });
+});

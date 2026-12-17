@@ -978,7 +978,11 @@ describe("convertNeoDash", () => {
 // ---------------------------------------------------------------------------
 
 describe("convertNeoDashWithNotes — markdown widgets", () => {
-  it("moves text report.query into settings.content and clears widget.query", () => {
+  const chartOptionsOf = (w: { settings?: unknown }) =>
+    (w.settings as { chartOptions?: Record<string, unknown> }).chartOptions ??
+    {};
+
+  it("moves text report.query into settings.chartOptions.content and clears widget.query", () => {
     const nd = makeNeoDash([
       makeReport({
         type: "text",
@@ -992,9 +996,12 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
 
     expect(widget.chartType).toBe("markdown");
     expect(widget.query).toBe("");
-    expect((widget.settings as Record<string, unknown>).content).toBe(
+    expect(chartOptionsOf(widget).content).toBe(
       "## Hello\n\nMarkdown content here.",
     );
+    expect(
+      (widget.settings as Record<string, unknown>).content,
+    ).toBeUndefined();
     expect(notes).toContain('Imported markdown content for "Welcome"');
   });
 
@@ -1011,8 +1018,32 @@ describe("convertNeoDashWithNotes — markdown widgets", () => {
     const widget = exp.layout.pages[0].widgets[0];
     expect(widget.chartType).toBe("markdown");
     expect(widget.query).toBe("");
-    expect((widget.settings as Record<string, unknown>).content).toBe(
-      "**bold**",
+    expect(chartOptionsOf(widget).content).toBe("**bold**");
+  });
+
+  it("rewrites $neodash_ to $param_ inside markdown content", () => {
+    const nd = makeNeoDash([
+      makeReport({ type: "text", title: "P", query: "Year: $neodash_year" }),
+    ]);
+    const widget =
+      convertNeoDashWithNotes(nd).export.layout.pages[0].widgets[0];
+    expect(chartOptionsOf(widget).content).toBe("Year: $param_year");
+  });
+
+  it("moves an iframe report.query into settings.chartOptions.url and clears widget.query", () => {
+    const nd = makeNeoDash([
+      makeReport({
+        type: "iframe",
+        title: "Site",
+        query: "https://example.com/?y=$neodash_year",
+      }),
+    ]);
+    const widget =
+      convertNeoDashWithNotes(nd).export.layout.pages[0].widgets[0];
+    expect(widget.chartType).toBe("iframe");
+    expect(widget.query).toBe("");
+    expect(chartOptionsOf(widget).url).toBe(
+      "https://example.com/?y=$param_year",
     );
   });
 

@@ -469,10 +469,12 @@ export function convertNeoDashWithNotes(
       const refreshSettings = convertRefreshRate(reportSettings);
       const paramDefaults = convertParameterDefaults(reportSettings);
 
-      // Markdown widget content lives in `settings.content`, not `query`.
-      // NeoDash stored markdown body in `report.query`; route it correctly
-      // and leave the widget's query empty (markdown is content-only).
+      // Markdown and iframe widgets are content-only: NeoDash stored the
+      // body / URL in `report.query`; NeoBoard reads it from
+      // `settings.chartOptions` (card-container, editor), so move it there
+      // and leave the widget's query empty (#2681).
       const isMarkdown = chartType === "markdown";
+      const isContentOnly = isMarkdown || chartType === "iframe";
       if (isMarkdown && report.query) {
         notes.push('Imported markdown content for "' + report.title + '"');
       }
@@ -488,21 +490,25 @@ export function convertNeoDashWithNotes(
         ...(originalType === "bar" && reportSettings.groupMode !== "grouped"
           ? { stackMode: "stacked" }
           : {}),
+        ...(isMarkdown
+          ? { content: convertParamSyntax(report.query ?? "") }
+          : {}),
+        ...(chartType === "iframe"
+          ? { url: convertParamSyntax(report.query ?? "") }
+          : {}),
       };
 
       widgets.push({
         id: widgetId,
         chartType,
         connectionId: defaultConnectionId,
-        query: isMarkdown ? "" : convertParamSyntax(report.query ?? ""),
+        query: isContentOnly ? "" : convertParamSyntax(report.query ?? ""),
         params: report.parameters ?? {},
         settings: {
           ...reportSettings,
           // Preserve report title as widget title
           ...(report.title ? { title: report.title } : {}),
           ...(Object.keys(chartOptions).length ? { chartOptions } : {}),
-          // Markdown: content moved out of report.query
-          ...(isMarkdown ? { content: report.query ?? "" } : {}),
           // Mapped settings
           ...(clickAction ? { clickAction } : {}),
           ...(stylingConfig ? { stylingConfig } : {}),
