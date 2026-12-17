@@ -68,10 +68,16 @@ const TERMS = [
 
 const onInsert = vi.fn();
 const onRun = vi.fn();
-const setup = (language = "cypher", runDisabled = false, canRun = true) =>
+const setup = (
+  language = "cypher",
+  runDisabled = false,
+  canRun = true,
+  database = "",
+) =>
   render(
     <ModelPane
       connectionId="c1"
+      database={database}
       language={language}
       onInsert={onInsert}
       onRun={canRun ? onRun : undefined}
@@ -324,5 +330,26 @@ describe("PaneTabs", () => {
     within(group).getByRole("radio", { name: "Preview" }).focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(within(group).getByRole("radio", { name: "Model" })).toHaveFocus();
+  });
+});
+
+describe("ModelPane on a widget database override (#2665)", () => {
+  beforeEach(() => {
+    result = {
+      data: { terms: TERMS },
+      isPending: false,
+      isError: false,
+      refetch,
+    };
+  });
+  it("says the Model describes the default database", () => {
+    setup("cypher", false, true, "other");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "The Model describes the connection’s default database; this widget runs on “other”.",
+    );
+  });
+  it("shows no notice on the default database", () => {
+    setup();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });

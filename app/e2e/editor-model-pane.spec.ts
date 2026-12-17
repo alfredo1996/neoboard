@@ -132,4 +132,64 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       dialog.getByTitle("Insert people", { exact: true }),
     ).toBeVisible();
   });
+  test("a widget on another database is told the Model is the default's, and Describe is greyed with the reason (#2665)", async ({
+    page,
+    authPage,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Model Pane DB ${uid()}`,
+    );
+    dashboardCleanup = cleanup;
+    await page.goto(`/${id}/edit`);
+    await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
+
+    await page
+      .getByRole("button", { name: "Add Widget", exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Add Widget",
+      exact: true,
+    });
+    await dialog
+      .getByRole("combobox", { name: "Connection", exact: true })
+      .click();
+    await page
+      .getByRole("option", { name: /Movies DB \(PostgreSQL\)/ })
+      .click();
+    await dialog.getByRole("button", { name: "Model", exact: true }).click();
+    // On the connection's default database: no notice, Describe is there.
+    await expect(
+      dialog.getByRole("button", { name: "Open people", exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("note")).toHaveCount(0);
+
+    await dialog
+      .getByRole("combobox", { name: "Database (optional)", exact: true })
+      .click();
+    await page.getByRole("option", { name: "neoboard", exact: true }).click();
+
+    await expect(
+      dialog.getByText(
+        "The Model describes the connection’s default database; this widget runs on “neoboard”.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    // Describe stays, greyed, with its reason linked (as Build does).
+    const describe = dialog.getByRole("textbox", {
+      name: "Describe the chart you want",
+      exact: true,
+    });
+    await expect(describe).toBeDisabled();
+    await expect(describe).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+    await expect(dialog.locator("#describe-override-note")).toContainText(
+      "this widget runs on “neoboard”. Clear Database to",
+    );
+  });
 });

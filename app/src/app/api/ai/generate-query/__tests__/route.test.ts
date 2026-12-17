@@ -87,6 +87,21 @@ describe("GET /api/ai/generate-query", () => {
 });
 
 describe("POST /api/ai/generate-query", () => {
+  it("refuses a request that names a database, before any model is read or called (#2665)", async () => {
+    const res = await POST(req(body({ database: "other" })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toEqual({
+      reason: "database_override",
+    });
+    expect(m.grounding).not.toHaveBeenCalled();
+    expect(m.complete).not.toHaveBeenCalled();
+  });
+
+  it("treats an empty database as the connection default (#2665)", async () => {
+    const res = await POST(req(body({ database: "" })));
+    expect(res.status).toBe(200);
+  });
+
   it("returns the query and the model terms found, and audits without the text", async () => {
     const res = await POST(req(body()));
     expect(res.status).toBe(200);

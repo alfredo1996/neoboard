@@ -223,6 +223,8 @@ function TermSection({
 
 export interface ModelPaneProps {
   connectionId: string;
+  /** The widget's own database; "" is the connection's default (#2665). */
+  database: string;
   /** The editor's query language: decides how a key is quoted. */
   language: string;
   /** Called with the key as the editor should hold it (quoted when needed). */
@@ -240,6 +242,7 @@ export interface ModelPaneProps {
  */
 export function ModelPane({
   connectionId,
+  database,
   language,
   onInsert,
   onRun,
@@ -432,7 +435,15 @@ export function ModelPane({
             </>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto p-1">{body()}</div>
+        <div className="min-h-0 overflow-y-auto p-1">
+          {database && (
+            <p role="note" className="p-3 text-xs text-muted-foreground">
+              The Model describes the connection’s default database; this widget
+              runs on “{database}”.
+            </p>
+          )}
+          {body()}
+        </div>
         <div className="flex flex-wrap justify-between gap-1.5 border-t border-rule px-3 py-2 text-xs text-muted-foreground">
           <span>Hidden terms are left out.</span>
           <a

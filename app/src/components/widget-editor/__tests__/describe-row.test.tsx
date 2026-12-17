@@ -28,6 +28,7 @@ function setup(props: Partial<React.ComponentProps<typeof DescribeRow>> = {}) {
     >
       <DescribeRow
         connectionId="c1"
+        database=""
         chartType="bar"
         onWritten={onWritten}
         {...props}
@@ -46,6 +47,119 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("DescribeRow", () => {
+  it("is visible but disabled on a widget database override, with the reason linked (#2665)", () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup({ database: "other" });
+    expect(field()).toBeDisabled();
+    expect(write()).toBeDisabled();
+    const reason =
+      "Describe works on the connection’s default database; this widget runs on “other”. Clear Database to describe.";
+    expect(screen.getByText(reason)).toHaveAttribute(
+      "id",
+      "describe-override-note",
+    );
+    expect(field()).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+    expect(write()).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+  });
+
+  it("shows one note for Describe and Build together, linked from the input (#2665)", () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup({ database: "other", withBuild: true });
+    const note = screen.getByText(
+      "Build and Describe work on the connection’s default database; this widget runs on “other”. Clear Database to use them.",
+    );
+    expect(note).toHaveAttribute("id", "describe-override-note");
+    expect(field()).toHaveAttribute("aria-describedby", note.id);
+    expect(write()).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.queryByText(/^Describe works on/)).toBeNull();
+  });
+
+  it("drops an answer that arrives after the database changed (#2665)", async () => {
+    let resolve!: (r: Response) => void;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method !== "POST"
+        ? available(true)
+        : new Promise<Response>((r) => (resolve = r)),
+    );
+    const onWritten = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const ui = (database: string) => (
+      <QueryClientProvider client={client}>
+        <DescribeRow
+          connectionId="c1"
+          database={database}
+          chartType="bar"
+          onWritten={onWritten}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(""));
+    fireEvent.change(field(), { target: { value: "movies" } });
+    await waitFor(() => expect(write()).toBeEnabled());
+    fireEvent.click(write());
+    rerender(ui("other"));
+    resolve(json(200, { data: { query: "MATCH (n) RETURN n", terms: [] } }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onWritten).not.toHaveBeenCalled();
+  });
+
+  it("shows the override reason, not an earlier error, once a database is picked (#2665)", async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method !== "POST" ? available(true) : fail(504, "timeout"),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const ui = (database: string) => (
+      <QueryClientProvider client={client}>
+        <DescribeRow
+          connectionId="c1"
+          database={database}
+          chartType="bar"
+          onWritten={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(""));
+    fireEvent.change(field(), { target: { value: "movies" } });
+    await waitFor(() => expect(write()).toBeEnabled());
+    fireEvent.click(write());
+    await screen.findByRole("alert");
+    rerender(ui("other"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByText(/Describe works on the connection’s default database/),
+    ).toHaveAttribute("id", "describe-override-note");
+  });
+
+  it.each([
+    [
+      true,
+      "Build works on the connection’s default database; this widget runs on “other”. Clear Database to build. No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+    ],
+    [
+      false,
+      "No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+    ],
+  ])(
+    "with no provider and an override (Build %s), promises nothing Clear Database cannot give (#2665)",
+    async (withBuild, note) => {
+      fetchMock.mockImplementation(async () => available(false));
+      setup({ database: "other", withBuild });
+      const el = await screen.findByText(note);
+      expect(el).toHaveAttribute("id", "describe-override-note");
+      expect(field()).toHaveAttribute("aria-describedby", el.id);
+    },
+  );
+
   it("renders nothing for a form widget", () => {
     fetchMock.mockImplementation(async () => available(true));
     const { container } = setup({ chartType: "form" });
@@ -76,6 +190,7 @@ describe("DescribeRow", () => {
     const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
     expect(JSON.parse(post[1].body)).toEqual({
       connectionId: "c1",
+      database: "",
       chartType: "bar",
       sentence: "movies per year",
     });
@@ -181,6 +296,7 @@ describe("DescribeRow", () => {
         <QueryClientProvider client={new QueryClient()}>
           <DescribeRow
             connectionId="c1"
+            database=""
             chartType="bar"
             onWritten={onWritten}
             {...change}

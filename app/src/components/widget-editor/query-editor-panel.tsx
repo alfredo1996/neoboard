@@ -2,11 +2,7 @@
 
 import { useMemo } from "react";
 import { DescribeRow } from "./describe-row";
-import {
-  BuildButton,
-  BuildOverrideNote,
-  showsBuild,
-} from "./build/build-launcher";
+import { BuildButton, showsBuild } from "./build/build-launcher";
 import type { Selector } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
@@ -172,6 +168,12 @@ export interface QueryEditorPanelProps {
     connectionName: string;
     selectors: Selector[];
   };
+  /**
+   * #2665 — the database the widget really runs on. The modal passes "" for a
+   * connection with per-card databases off, which ignores the stored one.
+   * Absent, the stored value.
+   */
+  database?: string;
 }
 
 export function QueryEditorPanel({
@@ -186,16 +188,18 @@ export function QueryEditorPanel({
   modelShown = false,
   editorRef,
   build,
+  database: databaseProp,
 }: QueryEditorPanelProps) {
   const chartType = useWidgetEditorStore((s) => s.chartType);
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
+  const storedDatabase = useWidgetEditorStore((s) => s.database);
+  const database = databaseProp ?? storedDatabase;
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
   // The last Describe's note lives in the store, so it outlasts this panel's
   // unmounting when the user visits Style or Behavior (#2418).
   const note = useWidgetEditorStore((s) => s.describeNote);
-  const database = useWidgetEditorStore((s) => s.database);
   const writeDescribed = useWidgetEditorStore((s) => s.writeDescribed);
   const restoreDescribed = useWidgetEditorStore((s) => s.restoreDescribed);
   // Prefetch schema for autocompletion. The hook caches for 10 min
@@ -390,8 +394,10 @@ export function QueryEditorPanel({
     <div className="space-y-1.5">
       <DescribeRow
         connectionId={connectionId}
+        database={database}
         chartType={chartType}
         onWritten={writeDescribed}
+        withBuild={!!build && showsBuild(build.supported, chartType)}
         actions={
           build && showsBuild(build.supported, chartType) ? (
             <BuildButton
@@ -401,11 +407,6 @@ export function QueryEditorPanel({
               database={database}
               selectors={build.selectors}
             />
-          ) : undefined
-        }
-        notes={
-          build && showsBuild(build.supported, chartType) ? (
-            <BuildOverrideNote database={database} />
           ) : undefined
         }
       />

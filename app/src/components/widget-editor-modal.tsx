@@ -412,6 +412,9 @@ export function WidgetEditorModal({
     [connections, connectionId],
   );
 
+  // A connection with per-card databases off ignores a stored one (#2665).
+  const effectiveDatabase = selectedConnection?.allowPerCardDb ? database : "";
+
   // Template picker — only used in add mode
   const selectedConnectorType = selectedConnection?.type ?? undefined;
   const { data: templates, isLoading: templatesLoading } = useWidgetTemplates(
@@ -883,6 +886,7 @@ export function WidgetEditorModal({
                     }}
                     modelShown={showModel}
                     editorLanguage={editorLanguage}
+                    database={effectiveDatabase}
                     build={{
                       supported: !!connectors?.find(
                         (c) => c.type === selectedConnection?.type,
@@ -1137,6 +1141,7 @@ export function WidgetEditorModal({
                 <ModelPane
                   key={connectionId}
                   connectionId={connectionId}
+                  database={effectiveDatabase}
                   language={editorLanguage}
                   onInsert={(text) => editorRef.current?.insert(text)}
                   onRun={isForm ? undefined : runPreview}

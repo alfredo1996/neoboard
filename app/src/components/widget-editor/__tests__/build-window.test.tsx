@@ -10,11 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BuildWindow } from "../build/build-window";
-import {
-  BuildButton,
-  BuildOverrideNote,
-  showsBuild,
-} from "../build/build-launcher";
+import { BuildButton, showsBuild } from "../build/build-launcher";
 import { emptyState } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
@@ -380,15 +376,14 @@ describe("the Build button", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <BuildButton {...props} database="neoboard" />
-        <BuildOverrideNote database="neoboard" />
       </QueryClientProvider>,
     );
     expect(screen.getByRole("button", { name: "Build…" })).toBeDisabled();
-    expect(
-      screen.getByText(
-        "Build works on the connection’s default database; this widget runs on “neoboard”. Clear Database to build.",
-      ),
-    ).toBeInTheDocument();
+    // The note itself is Describe's row's (one note for both, #2665).
+    expect(screen.getByRole("button", { name: "Build…" })).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
   });
 
   it("is enabled when the store holds no database at all (undefined, as a new connection leaves it)", () => {

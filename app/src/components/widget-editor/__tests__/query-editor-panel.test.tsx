@@ -35,9 +35,11 @@ let firstOnWritten:
 vi.mock("../describe-row", () => ({
   DescribeRow: ({
     chartType,
+    database,
     onWritten,
   }: {
     chartType: string;
+    database: string;
     onWritten: (q: string, t: { kind: string; key: string }[]) => void;
   }) => {
     firstOnWritten ??= onWritten;
@@ -45,6 +47,7 @@ vi.mock("../describe-row", () => ({
       <button
         data-testid="describe-stub"
         data-chart-type={chartType}
+        data-database={database}
         onClick={() =>
           onWritten("MATCH (m:Movie) RETURN m.released", [
             { kind: "entity", key: "Movie" },
@@ -676,6 +679,21 @@ describe("QueryEditorPanel Describe (#2418)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Movie, released")).toBeInTheDocument();
     expect(restore()).not.toBeInTheDocument();
+  });
+
+  it("hands Describe the database the modal says applies, not the stored one (#2665)", () => {
+    useWidgetEditorStore.setState({ database: "other" });
+    const { rerender } = render(<QueryEditorPanel editorLanguage="cypher" />);
+    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
+      "data-database",
+      "other",
+    );
+    // A connection with per-card databases off ignores the stored one.
+    rerender(<QueryEditorPanel editorLanguage="cypher" database="" />);
+    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
+      "data-database",
+      "",
+    );
   });
 
   it("restores the previous query exactly, one step, then drops the link", () => {
