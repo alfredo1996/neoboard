@@ -1842,6 +1842,16 @@ describe("convertNeoDashWithNotes — select reports (#2682)", () => {
     expect(chartOptionsOf(own(nd, "sub")).parentParameterName).toBeUndefined();
   });
 
+  it("keeps a parent a partner reads back when the partner has another parent of its own", () => {
+    const nd = makeNeoDash([
+      select("c", "RETURN 1 AS value"),
+      select("a", "RETURN $neodash_b AS value"),
+      select("b", "RETURN $neodash_a, $neodash_c AS value"),
+    ]);
+    expect(chartOptionsOf(own(nd, "a")).parentParameterName).toBe("b");
+    expect(chartOptionsOf(own(nd, "b")).parentParameterName).toBeUndefined();
+  });
+
   it("adds no second selector on Filters for a parameter a dashboard selector sets, and carries its default", () => {
     const nd = makeNeoDash(
       [

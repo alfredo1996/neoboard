@@ -661,21 +661,28 @@ function widgetParamStrings(w: DashboardWidget): string[] {
   ].map((q) => (q === seed ? q.replaceAll(/\$param_search(?!\w)/g, "") : q));
 }
 
+/** The parameters a selector's seed query reads besides its own and the typed text. */
+function otherReads(opts: Record<string, unknown>): Set<string> {
+  const reads = extractParamReferences([
+    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
+  ]);
+  reads.delete(opts.parameterName as string);
+  reads.delete("search");
+  return reads;
+}
+
 /**
  * The one other parameter a selector's seed query reads, which makes it a
  * cascade on that parameter; none when it reads zero or several. A multi-select
  * is never the parent: a cascade binds one value. Nor is a selector whose own
- * seed reads this one back.
+ * sole parent is this one: two selectors that cascade on each other would
+ * clear each other on every pick.
  */
 function soleParent(
   opts: Record<string, unknown>,
   pages: { widgets: DashboardWidget[] }[],
 ): string | undefined {
-  const others = extractParamReferences([
-    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
-  ]);
-  others.delete(opts.parameterName as string);
-  others.delete("search");
+  const others = otherReads(opts);
   if (others.size !== 1) return undefined;
   const [name] = others;
   const own = opts.parameterName as string;
@@ -685,8 +692,8 @@ function soleParent(
       const o = w.settings?.chartOptions as Record<string, unknown> | undefined;
       if (o?.parameterName !== name) return false;
       if (o.parameterType === "multi-select") return true;
-      // Two selectors reading each other would clear each other on every pick.
-      return extractParamReferences([String(o.seedQuery ?? "")]).has(own);
+      const theirs = otherReads(o);
+      return theirs.size === 1 && theirs.has(own);
     });
   return blocked ? undefined : name;
 }
