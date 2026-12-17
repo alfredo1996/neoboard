@@ -1,0 +1,374 @@
+{
+  "format": "neoboard-ontology",
+  "version": 1,
+  "connections": [
+    {
+      "id": "conn_neo4j",
+      "name": "Neo4j Movies",
+      "terms": [
+        {
+          "kind": "entity",
+          "key": "City",
+          "parentKey": "",
+          "displayName": "City",
+          "description": "A filming location or a birthplace, with coordinates for the map.",
+          "hidden": false
+        },
+        {
+          "kind": "entity",
+          "key": "Movie",
+          "parentKey": "",
+          "displayName": "Movie",
+          "description": "A film in the catalogue. One node per title, linked to the people who made it and the cities it was filmed in.",
+          "hidden": false
+        },
+        {
+          "kind": "entity",
+          "key": "Person",
+          "parentKey": "",
+          "displayName": "Person",
+          "description": "An actor, director, producer, writer or reviewer. One node per person.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "born",
+          "parentKey": "entity:Person",
+          "displayName": "Birth year",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "latitude",
+          "parentKey": "entity:City",
+          "displayName": "Latitude",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "longitude",
+          "parentKey": "entity:City",
+          "displayName": "Longitude",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "name",
+          "parentKey": "entity:City",
+          "displayName": "Name",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "name",
+          "parentKey": "entity:Person",
+          "displayName": "Name",
+          "description": "Full name. Unique, and the key PostgreSQL's people table shares.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "population",
+          "parentKey": "entity:City",
+          "displayName": "Population",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "rating",
+          "parentKey": "relationship:REVIEWED",
+          "displayName": "Rating",
+          "description": "Score out of 100.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "released",
+          "parentKey": "entity:Movie",
+          "displayName": "Release year",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "roles",
+          "parentKey": "relationship:ACTED_IN",
+          "displayName": "Parts played",
+          "description": "The character names, one per part.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "summary",
+          "parentKey": "relationship:REVIEWED",
+          "displayName": "Summary",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "tagline",
+          "parentKey": "entity:Movie",
+          "displayName": "Tagline",
+          "description": "The marketing line printed on the poster.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "title",
+          "parentKey": "entity:Movie",
+          "displayName": "Title",
+          "description": "The film's title. Unique, and the key PostgreSQL's movies table shares.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "ACTED_IN",
+          "parentKey": "",
+          "displayName": "Acted in",
+          "description": "A person played one or more parts in a movie.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "BORN_IN",
+          "parentKey": "",
+          "displayName": "Born in",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "DIRECTED",
+          "parentKey": "",
+          "displayName": "Directed",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "FILMED_IN",
+          "parentKey": "",
+          "displayName": "Filmed in",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "FOLLOWS",
+          "parentKey": "",
+          "displayName": "Follows",
+          "description": "One reviewer follows another.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "PRODUCED",
+          "parentKey": "",
+          "displayName": "Produced",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "REVIEWED",
+          "parentKey": "",
+          "displayName": "Reviewed",
+          "description": "A reviewer's verdict on a movie.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "WROTE",
+          "parentKey": "",
+          "displayName": "Wrote",
+          "description": "",
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "id": "conn_postgres_movies",
+      "name": "PostgreSQL Movies",
+      "terms": [
+        {
+          "kind": "entity",
+          "key": "movies",
+          "parentKey": "",
+          "displayName": "Movies",
+          "description": "The relational copy of the Neo4j movies: one row per title.",
+          "hidden": false
+        },
+        {
+          "kind": "entity",
+          "key": "people",
+          "parentKey": "",
+          "displayName": "People",
+          "description": "One row per person: actors, directors, producers, writers and reviewers.",
+          "hidden": false
+        },
+        {
+          "kind": "entity",
+          "key": "roles",
+          "parentKey": "",
+          "displayName": "Credits",
+          "description": "Who did what on which movie: one row per person, movie and kind of credit.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "born",
+          "parentKey": "entity:people",
+          "displayName": "Birth year",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "id",
+          "parentKey": "entity:movies",
+          "displayName": "Row id",
+          "description": "Internal key the credits point at.",
+          "hidden": true
+        },
+        {
+          "kind": "property",
+          "key": "id",
+          "parentKey": "entity:people",
+          "displayName": "Row id",
+          "description": "Internal key the credits point at.",
+          "hidden": true
+        },
+        {
+          "kind": "property",
+          "key": "id",
+          "parentKey": "entity:roles",
+          "displayName": "Row id",
+          "description": "",
+          "hidden": true
+        },
+        {
+          "kind": "property",
+          "key": "movie_id",
+          "parentKey": "entity:roles",
+          "displayName": "Movie",
+          "description": "The movie credited, a row in movies.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "name",
+          "parentKey": "entity:people",
+          "displayName": "Name",
+          "description": "Full name. Unique, and the key Neo4j's Person nodes share.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "person_id",
+          "parentKey": "entity:roles",
+          "displayName": "Person",
+          "description": "The credited person, a row in people.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "relationship",
+          "parentKey": "entity:roles",
+          "displayName": "Credit type",
+          "description": "ACTED_IN, DIRECTED, PRODUCED or WROTE: the same names as the Neo4j relationships.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "released",
+          "parentKey": "entity:movies",
+          "displayName": "Release year",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "roles",
+          "parentKey": "entity:roles",
+          "displayName": "Parts played",
+          "description": "The character names, for an ACTED_IN credit.",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "tagline",
+          "parentKey": "entity:movies",
+          "displayName": "Tagline",
+          "description": "",
+          "hidden": false
+        },
+        {
+          "kind": "property",
+          "key": "title",
+          "parentKey": "entity:movies",
+          "displayName": "Title",
+          "description": "The film's title. Unique, and the key Neo4j's Movie nodes share.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "roles(movie_id)->movies(id)",
+          "parentKey": "",
+          "displayName": "Credited movie",
+          "description": "Each credit points at one movie.",
+          "hidden": false
+        },
+        {
+          "kind": "relationship",
+          "key": "roles(person_id)->people(id)",
+          "parentKey": "",
+          "displayName": "Credited person",
+          "description": "Each credit points at one person.",
+          "hidden": false
+        }
+      ]
+    }
+  ],
+  "concepts": [
+    {
+      "name": "Person",
+      "parameter": "person",
+      "description": "A person across both databases, matched by full name: Person.name on Neo4j and people.name on PostgreSQL.",
+      "sides": [
+        {
+          "connectionId": "conn_neo4j",
+          "entityKey": "Person",
+          "keyPropertyKey": "name"
+        },
+        {
+          "connectionId": "conn_postgres_movies",
+          "entityKey": "people",
+          "keyPropertyKey": "name"
+        }
+      ]
+    },
+    {
+      "name": "Movie",
+      "parameter": "movie",
+      "description": "A film across both databases, matched by title: Movie.title on Neo4j and movies.title on PostgreSQL.",
+      "sides": [
+        {
+          "connectionId": "conn_neo4j",
+          "entityKey": "Movie",
+          "keyPropertyKey": "title"
+        },
+        {
+          "connectionId": "conn_postgres_movies",
+          "entityKey": "movies",
+          "keyPropertyKey": "title"
+        }
+      ]
+    }
+  ]
+}
