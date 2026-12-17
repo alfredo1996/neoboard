@@ -18,13 +18,19 @@ test.describe("NeoDash empty-default selectors (#2683)", () => {
   }) => {
     await authPage.login(ALICE.email, ALICE.password);
     const base = { y: 0, width: 4, height: 6, parameters: {} };
-    const select = (id: string, name: string, x: number, multi: boolean) => ({
+    const select = (
+      id: string,
+      name: string,
+      x: number,
+      multi: boolean,
+      query = "UNWIND ['a','b','c'] AS value RETURN value",
+    ) => ({
       ...base,
       id,
       x,
       title: name,
       type: "select",
-      query: "UNWIND ['a','b','c'] AS value RETURN value",
+      query,
       settings: {
         type: "Custom Query",
         parameterName: `neodash_${name}`,
@@ -49,22 +55,32 @@ test.describe("NeoDash empty-default selectors (#2683)", () => {
           reports: [
             select("s1", "grp", 0, false),
             select("s2", "tags", 4, true),
+            // Cascades on grp, which is empty on first open: it lists all.
+            select(
+              "s3",
+              "child",
+              8,
+              false,
+              "UNWIND ['a','b','c'] AS v WITH v WHERE $neodash_grp = '' OR v = $neodash_grp RETURN v AS value",
+            ),
             table(
               "t1",
               "Text test",
               "UNWIND ['a','b','c'] AS x WITH x WHERE $neodash_grp = '' OR x = $neodash_grp RETURN x AS item",
-              8,
+              0,
             ),
             table(
               "t2",
               "List test",
               "UNWIND ['a','b','c'] AS x WITH x WHERE size($neodash_tags) = 0 OR x IN $neodash_tags RETURN x AS thing",
-              0,
+              4,
             ),
           ],
         },
       ],
-      settings: { parameters: { neodash_grp: "", neodash_tags: [] } },
+      settings: {
+        parameters: { neodash_grp: "", neodash_tags: [], neodash_child: "" },
+      },
     };
     const file = path.join(os.tmpdir(), `neodash-empty-${uid()}.json`);
     fs.writeFileSync(file, JSON.stringify(neodash));
@@ -104,6 +120,13 @@ test.describe("NeoDash empty-default selectors (#2683)", () => {
       // Nothing picked: every row, so neither widget waits.
       await expect(rowsOf("Text test")).toHaveCount(4, { timeout: 20_000 });
       await expect(rowsOf("List test")).toHaveCount(4, { timeout: 20_000 });
+
+      // The cascaded selector's parent is empty: its options are all three.
+      await page.getByRole("combobox").nth(2).click();
+      await expect(
+        page.getByRole("option", { name: "c", exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
 
       const pick = async (index: number) => {
         await page.getByRole("combobox").nth(index).click();

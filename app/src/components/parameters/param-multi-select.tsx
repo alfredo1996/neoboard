@@ -72,7 +72,10 @@ export function ParamMultiSelect({
       onSearch={searchable ? seed.setSearchTerm : undefined}
       serverFiltered={seed.serverFiltered}
       parentValue={seed.waitingFor ? undefined : seed.parentValue}
-      parentParameterName={seed.waitingFor ?? parentParameterName}
+      parentParameterName={
+        seed.waitingFor ??
+        (seed.parentOptionalEmpty ? undefined : parentParameterName)
+      }
       waitingFor={waitingLabel}
       className={className}
     />

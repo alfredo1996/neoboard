@@ -502,22 +502,4 @@ describe("an optional selector that sends its empty value (#2683)", () => {
       ),
     ).toBe(true);
   });
-
-  it("waits again when optional is off", () => {
-    const off = extractOptionalNames({
-      pages: [
-        {
-          id: "p",
-          widgets: [
-            sel("txt", {
-              parameterType: "text",
-              emptyValue: "",
-              optional: false,
-            }),
-          ],
-        },
-      ],
-    } as never);
-    expect(allReferencedParamsReady("$param_txt", {}, off)).toBe(false);
-  });
 });

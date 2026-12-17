@@ -243,7 +243,23 @@ describe("useSeedQueryOptions — an optional, empty parent (#2628)", () => {
     seedQuerySpy.mockClear();
     useParameterStore.getState().clearAll();
   });
-  afterEach(() => useParameterStore.getState().setOptionalNames(new Map()));
+  afterEach(() => {
+    useParameterStore.getState().setOptionalNames(new Map());
+    useParameterStore.getState().setOptionalEmpties(new Map());
+  });
+
+  it("binds the empty value an imported optional parent sends, not null (#2683)", () => {
+    useParameterStore
+      .getState()
+      .setOptionalNames(new Map([["country", "All"]]));
+    useParameterStore
+      .getState()
+      .setOptionalEmpties(new Map<string, "" | never[]>([["country", ""]]));
+    renderHook(() =>
+      useSeedQueryOptions("select", "conn-1", "SELECT 1", "country", false),
+    );
+    expect(lastCallArgs()[3]).toEqual({ param_country: "" });
+  });
 
   it("runs the seed with the parent bound to null; a required parent still waits", () => {
     const run = () =>
