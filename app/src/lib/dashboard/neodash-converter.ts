@@ -58,7 +58,7 @@ const DOWNGRADED_TYPES: Record<string, string> = {
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  return query.replace(/\$neodash_/g, "$param_");
+  return query.replaceAll(/\$neodash_/g, "$param_");
 }
 
 // ---------------------------------------------------------------------------
@@ -391,7 +391,7 @@ function convertSelector(
     (parameterType === "select" || parameterType === "multi-select") &&
     query?.trim()
   ) {
-    chartOptions.seedQuery = convertParamSyntax(query).replace(
+    chartOptions.seedQuery = convertParamSyntax(query).replaceAll(
       /\$input(?!\w)/g,
       "$$param_search",
     );
@@ -657,7 +657,7 @@ function widgetParamStrings(w: DashboardWidget): string[] {
     w.query ?? "",
     ...CONTENT_KEYS.map((k) => (typeof opts[k] === "string" ? opts[k] : "")),
     // `$param_search` in a seed is the text typed into the selector.
-  ].map((q) => (q === seed ? q.replace(/\$param_search(?!\w)/g, "") : q));
+  ].map((q) => (q === seed ? q.replaceAll(/\$param_search(?!\w)/g, "") : q));
 }
 
 /**
@@ -669,7 +669,9 @@ function soleParent(
   opts: Record<string, unknown>,
   pages: { widgets: DashboardWidget[] }[],
 ): string | undefined {
-  const others = extractParamReferences([String(opts.seedQuery ?? "")]);
+  const others = extractParamReferences([
+    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
+  ]);
   others.delete(opts.parameterName as string);
   others.delete("search");
   if (others.size !== 1) return undefined;
@@ -688,19 +690,19 @@ function rewriteWidgetParams(
   ref: RegExp,
   replacement: string,
 ): void {
-  if (w.query) w.query = w.query.replace(ref, replacement);
+  if (w.query) w.query = w.query.replaceAll(ref, replacement);
   const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
   if (!opts) return;
+  // `$param_search` in a seed is the typed text, whatever a parameter is named.
+  const keepSearch = (m: string) =>
+    m === "$param_search" ? m : replacement.replaceAll("$$", "$");
   for (const k of CONTENT_KEYS) {
     const v = opts[k];
-    // `$param_search` in a seed is the typed text, whatever a parameter is named.
-    if (typeof v === "string")
-      opts[k] =
-        k === "seedQuery"
-          ? v.replace(ref, (m) =>
-              m === "$param_search" ? m : replacement.replaceAll("$$", "$"),
-            )
-          : v.replace(ref, replacement);
+    if (typeof v !== "string") continue;
+    opts[k] =
+      k === "seedQuery"
+        ? v.replaceAll(ref, keepSearch)
+        : v.replaceAll(ref, replacement);
   }
 }
 

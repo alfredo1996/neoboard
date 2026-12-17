@@ -35,7 +35,7 @@ export function useFilterItems<T extends object>(
         value: f.value,
         isDefault: f.isDefault,
         noTag: f.noFilter,
-        editor: filterSelectorEditor(f.selector, onJump),
+        editor: filterSelectorEditor(f.selector, onJump, parameterSourceMap),
         onSelect: f.sourceWidgetId
           ? () => onJump(f.pageId, f.sourceWidgetId!)
           : undefined,

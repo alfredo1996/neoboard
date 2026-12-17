@@ -676,7 +676,7 @@ describe("ParamLabelScope inline (#2626)", () => {
         key="s"
         parameterName="country"
         parentParameterName="continent"
-        waitingFor="year"
+        waitingFor="KPI"
         options={opts}
         value=""
         onChange={vi.fn()}
@@ -688,7 +688,7 @@ describe("ParamLabelScope inline (#2626)", () => {
         key="m"
         parameterName="country"
         parentParameterName="continent"
-        waitingFor="year"
+        waitingFor="KPI"
         options={opts}
         values={[]}
         onChange={vi.fn()}
@@ -702,7 +702,7 @@ describe("ParamLabelScope inline (#2626)", () => {
           {ui}
         </ParamLabelScope>,
       );
-      expect(screen.getByText("Select Year first…")).toBeInTheDocument();
+      expect(screen.getByText("Select KPI first…")).toBeInTheDocument();
       expect(screen.queryByText(/Continent/)).toBeNull();
     },
   );

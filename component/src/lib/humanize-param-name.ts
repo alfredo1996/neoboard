@@ -49,13 +49,13 @@ export function humanizeParamName(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The parent name a cascade hint shows: what it waits on, else the page's label, else the humanized name. */
+/** The parent name a cascade hint shows: what it waits on (already a label, the caller resolves it), else the page's label, else the humanized name. */
 export function parentHintName(
   waitingFor: string | undefined,
   scopeLabel: string | undefined,
   parentParameterName: string | undefined,
 ): string {
-  if (waitingFor) return humanizeParamName(waitingFor);
+  if (waitingFor) return waitingFor;
   if (scopeLabel) return scopeLabel;
   return parentParameterName ? humanizeParamName(parentParameterName) : "";
 }
