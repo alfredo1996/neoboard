@@ -58,7 +58,7 @@ const DOWNGRADED_TYPES: Record<string, string> = {
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  return query.replaceAll(/\$neodash_/g, "$param_");
+  return query.replaceAll("$neodash_", "$param_");
 }
 
 // ---------------------------------------------------------------------------

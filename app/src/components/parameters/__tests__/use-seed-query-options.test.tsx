@@ -680,7 +680,7 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         undefined,
         false,
         undefined,
-        "sel",
+        { savedId: "sel" },
       ),
     );
     expect(lastCallArgs()[6]).toEqual({
@@ -699,7 +699,7 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         undefined,
         false,
         undefined,
-        "sel",
+        { savedId: "sel" },
       ),
     );
     expect(lastCallArgs()[6]).toBeUndefined();
@@ -759,8 +759,7 @@ describe("useSeedQueryOptions — every $param_ the seed reads is bound (#2682)"
         undefined,
         false,
         undefined,
-        undefined,
-        "self",
+        { parameterName: "self" },
       ),
     );
     const [, , enabled, extraParams] = lastCallArgs();

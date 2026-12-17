@@ -197,10 +197,12 @@ export function useSeedQueryOptions(
   searchable = true,
   /** The selector widget's saved per-card database (#1824). */
   database?: string,
-  /** The widget's id: a saved seed is sent by reference (#2477). */
-  widgetId?: string,
-  /** The selector's own parameter (see `bindSeedParams`). */
-  ownParameterName?: string,
+  widget: {
+    /** The widget's id: a saved seed is sent by reference (#2477). */
+    savedId?: string;
+    /** The selector's own parameter (see `bindSeedParams`). */
+    parameterName?: string;
+  } = {},
 ): SeedQueryResult {
   const { parentValue, parentParams, parentOptionalEmpty } =
     useCascadeParent(parentParameterName);
@@ -250,7 +252,11 @@ export function useSeedQueryOptions(
   const needsSeed =
     parameterType === "select" || parameterType === "multi-select";
 
-  const bound = useSeedParams(seedQuery, parentParameterName, ownParameterName);
+  const bound = useSeedParams(
+    seedQuery,
+    parentParameterName,
+    widget.parameterName,
+  );
   const parentReadyOfParent =
     !hasParent || !!parentValue || parentOptionalEmpty;
   const parentReady = parentReadyOfParent && bound.missing.length === 0;
@@ -267,7 +273,7 @@ export function useSeedQueryOptions(
   );
 
   const savedRef = useSavedQueryRef(
-    widgetId,
+    widget.savedId,
     { connectionId, database, query: seedQuery },
     {},
   );
