@@ -783,9 +783,6 @@ describe("WidgetEditorModal — a parameter selector's database (#1824)", () => 
   });
 });
 
-// #1951: the Widget Library has no dashboard, and the parameter store still
-// holds the last one's values, so neither the Test Seed Query check nor the
-// preview may bind a cascade parent there.
 describe("WidgetEditorModal — a stored database on a connection with per-card databases off (#2665)", () => {
   afterEach(() => {
     seed.provider = undefined;
@@ -836,6 +833,9 @@ describe("WidgetEditorModal — a stored database on a connection with per-card 
   });
 });
 
+// #1951: the Widget Library has no dashboard, and the parameter store still
+// holds the last one's values, so neither the Test Seed Query check nor the
+// preview may bind a cascade parent there.
 describe("WidgetEditorModal — no dashboard in the Widget Library (#1951)", () => {
   it.each([
     ["lab-create", "true"],
