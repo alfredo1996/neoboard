@@ -542,7 +542,12 @@ export function ParameterConfigSection({
             id="param-optional"
             checked={chartOptions.optional === true}
             onCheckedChange={(optional) =>
-              onChartOptionsChange((prev) => ({ ...prev, optional }))
+              onChartOptionsChange((prev) => ({
+                ...prev,
+                optional,
+                // Off, it waits again; a switch on later binds null (#2683).
+                emptyValue: undefined,
+              }))
             }
           />
           <Label htmlFor="param-optional" className="text-sm">

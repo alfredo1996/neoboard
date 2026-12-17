@@ -212,6 +212,8 @@ export function resolveParameterValues(
   parameters: Record<string, Pick<ParameterEntry, "value" | "type">>,
   optional: ReadonlyMap<string, string> = useParameterStore.getState()
     .optionalNames,
+  empties: ReadonlyMap<string, "" | never[]> = useParameterStore.getState()
+    .optionalEmpties,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(parameters)) {
@@ -227,7 +229,10 @@ export function resolveParameterValues(
     }
   }
   for (const name of optional.keys()) {
-    if (isParamUnset(result[name])) result[name] = null;
+    if (!isParamUnset(result[name])) continue;
+    // An imported NeoDash selector sends the empty its queries test (#2683).
+    const empty = empties.get(name);
+    result[name] = Array.isArray(empty) ? [] : (empty ?? null);
   }
   return result;
 }
@@ -311,9 +316,10 @@ function keepSameQuery(
 export function useResolvedParameterValues(): Record<string, unknown> {
   const parameters = useParameterStore((s) => s.parameters);
   const optional = useParameterStore((s) => s.optionalNames);
+  const empties = useParameterStore((s) => s.optionalEmpties);
   return useMemo(
-    () => resolveParameterValues(parameters, optional),
-    [parameters, optional],
+    () => resolveParameterValues(parameters, optional, empties),
+    [parameters, optional, empties],
   );
 }
 

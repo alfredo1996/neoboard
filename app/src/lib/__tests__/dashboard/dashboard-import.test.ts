@@ -572,4 +572,18 @@ describe("validateDashboardLayout", () => {
       validateDashboardLayout(tableLayout({ hiddenColumns: ["id"] })),
     ).toThrow();
   });
+
+  it.each([
+    ["", true],
+    [[], true],
+    ["x", false],
+    [null, false],
+    [[1], false],
+    [{ a: 1 }, false],
+    [0, false],
+  ])("a selector's emptyValue %j is accepted: %s (#2683)", (emptyValue, ok) => {
+    const layout = tableLayout({ chartOptions: { emptyValue } });
+    if (ok) expect(() => validateDashboardLayout(layout)).not.toThrow();
+    else expect(() => validateDashboardLayout(layout)).toThrow();
+  });
 });

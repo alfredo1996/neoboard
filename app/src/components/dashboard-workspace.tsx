@@ -41,6 +41,7 @@ import {
   extractParamDefaults,
   expandParamDefaults,
   extractOptionalNames,
+  extractOptionalEmpties,
 } from "@/lib/parameter/apply-param-defaults";
 import { migrateLayout } from "@/lib/dashboard/migrate-layout";
 import {
@@ -368,6 +369,14 @@ export function DashboardWorkspace({
       next.size === store.optionalNames.size &&
       [...next].every(([name, word]) => store.optionalNames.get(name) === word);
     if (!same) store.setOptionalNames(next);
+    const empties = extractOptionalEmpties(activeLayout);
+    const sameEmpties =
+      empties.size === store.optionalEmpties.size &&
+      [...empties].every(
+        ([name, v]) =>
+          JSON.stringify(store.optionalEmpties.get(name)) === JSON.stringify(v),
+      );
+    if (!sameEmpties) store.setOptionalEmpties(empties);
   }, [activeLayout]);
   const safeIndex = Math.max(
     0,

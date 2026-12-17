@@ -59,13 +59,15 @@ export function bindSeedParams(
   optional: ReadonlyMap<string, string>,
   /** The selector's own parameter: only it can set it, so it never waits. */
   ownParameterName?: string,
+  /** Optional parameters that send `""` or `[]` instead of `null` (#2683). */
+  empties?: ReadonlyMap<string, "" | never[]>,
 ): { params: Record<string, unknown>; missing: string[] } {
   const names = new Set(
     [...(seedQuery ?? "").matchAll(/\$param_(\w+)/g)].map((m) => m[1]),
   );
   names.delete("search");
   if (parentParameterName) names.delete(parentParameterName);
-  const values = resolveParameterValues(parameters, optional);
+  const values = resolveParameterValues(parameters, optional, empties);
   const params: Record<string, unknown> = {};
   const missing: string[] = [];
   for (const name of names) {
@@ -85,6 +87,7 @@ export function useSeedParams(
 ) {
   const parameters = useParameterStore((s) => s.parameters);
   const optional = useParameterStore((s) => s.optionalNames);
+  const empties = useParameterStore((s) => s.optionalEmpties);
   return useMemo(
     () =>
       bindSeedParams(
@@ -93,8 +96,16 @@ export function useSeedParams(
         parameters,
         optional,
         ownParameterName,
+        empties,
       ),
-    [seedQuery, parentParameterName, parameters, optional, ownParameterName],
+    [
+      seedQuery,
+      parentParameterName,
+      parameters,
+      optional,
+      ownParameterName,
+      empties,
+    ],
   );
 }
 

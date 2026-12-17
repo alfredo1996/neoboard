@@ -1907,3 +1907,66 @@ describe("convertNeoDashWithNotes — select reports (#2682)", () => {
     ).toBe(true);
   });
 });
+
+describe("convertNeoDashWithNotes — an empty default means all (#2683)", () => {
+  const selectors = (
+    nd: ReturnType<typeof makeNeoDash>,
+  ): Record<string, unknown>[] =>
+    convertNeoDashWithNotes(nd)
+      .export.layout.pages.flatMap((p) => p.widgets)
+      .filter((w) => w.chartType === "parameter-select")
+      .map((w) => (w.settings?.chartOptions ?? {}) as Record<string, unknown>);
+  const reads = makeReport({
+    query: "RETURN $neodash_a, $neodash_b, $neodash_c, $neodash_d",
+  });
+
+  it.each([
+    ["a Filters-page text", "", "text", ""],
+    ["a Filters-page multi-select", [], "multi-select", []],
+  ])("%s with an empty default is optional and sends it", (_n, v, type, e) => {
+    const nd = makeNeoDash([reads], { parameters: { neodash_a: v } });
+    expect(selectors(nd)[0]).toMatchObject({
+      parameterType: type,
+      optional: true,
+      emptyValue: e,
+    });
+  });
+
+  it.each([
+    ["select", {}, "", "", true],
+    ["multi", { multiSelector: true }, [], [], true],
+    ["a set default", {}, "A", undefined, false],
+    ["multi with a text default", { multiSelector: true }, "", undefined, true],
+  ])(
+    "the dashboard's own %s selector, default %j",
+    (_n, extra, value, empty, optional) => {
+      const nd = makeNeoDash(
+        [
+          makeReport({
+            type: "select",
+            title: "a",
+            query: "RETURN 1 AS value",
+            settings: {
+              type: "Custom Query",
+              parameterName: "neodash_a",
+              ...extra,
+            },
+          }),
+          makeReport({ query: "RETURN $neodash_a" }),
+        ],
+        { parameters: { neodash_a: value } },
+      );
+      const own = selectors(nd).find((o) => o.seedQuery);
+      expect(own?.optional).toBe(optional ? true : undefined);
+      expect(own?.emptyValue).toEqual(empty);
+    },
+  );
+
+  it("leaves a parameter with no NeoDash default, or a set one, required", () => {
+    const nd = makeNeoDash([reads], { parameters: { neodash_a: "x" } });
+    for (const o of selectors(nd)) {
+      expect(o.optional).toBeUndefined();
+      expect(o.emptyValue).toBeUndefined();
+    }
+  });
+});

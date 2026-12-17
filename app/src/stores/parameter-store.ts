@@ -94,6 +94,12 @@ interface ParameterState {
    */
   optionalNames: ReadonlyMap<string, string>;
   setOptionalNames: (names: ReadonlyMap<string, string>) => void;
+  /**
+   * Of those, the ones that send an empty value, `""` or `[]`, instead of
+   * `null` (#2683): what an imported NeoDash selector's queries test for.
+   */
+  optionalEmpties: ReadonlyMap<string, "" | never[]>;
+  setOptionalEmpties: (empties: ReadonlyMap<string, "" | never[]>) => void;
   /** Seeds every default whose parameter is not already set. */
   seedDefaults: () => void;
   /** Save current parameters to localStorage for the given dashboard. */
@@ -283,6 +289,8 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
 
   optionalNames: new Map<string, string>(),
   setOptionalNames: (names) => set({ optionalNames: names }),
+  optionalEmpties: new Map<string, "" | never[]>(),
+  setOptionalEmpties: (empties) => set({ optionalEmpties: empties }),
 
   defaultSeeds: [],
   setDefaultSeeds: (seeds) =>
@@ -339,7 +347,7 @@ export const useParameterStore = create<ParameterState>((set, get) => ({
   restoreFromDashboard: (dashboardId) => {
     // The optional names are the previous dashboard's until the workspace
     // installs this one's (#2628): never let them gate this dashboard's queries.
-    set({ optionalNames: new Map() });
+    set({ optionalNames: new Map(), optionalEmpties: new Map() });
     try {
       const stored = localStorage.getItem(`${STORAGE_PREFIX}${dashboardId}`);
       if (!stored) {

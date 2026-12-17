@@ -6,6 +6,7 @@ import {
   extractParamDefaults,
   expandParamDefaults,
   extractOptionalNames,
+  extractOptionalEmpties,
 } from "@/lib/parameter/apply-param-defaults";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 
@@ -479,5 +480,42 @@ describe("extractOptionalNames (#2628)", () => {
     expect(names.has("period")).toBe(true);
     expect(names.has("period_to")).toBe(true);
     expect(names.has("period_from")).toBe(false);
+  });
+});
+
+describe("extractOptionalEmpties (#2683)", () => {
+  const widget = (chartOptions: Record<string, unknown>) => ({
+    id: "w",
+    chartType: "parameter-select",
+    settings: { chartOptions: { optional: true, ...chartOptions } },
+  });
+  const empties = (...widgets: unknown[]) =>
+    Object.fromEntries(
+      extractOptionalEmpties({ pages: [{ id: "p", widgets }] } as never),
+    );
+
+  it.each([
+    ["text", "", { a: "" }],
+    ["select", "", { a: "" }],
+    ["multi-select", [], { a: [] }],
+    // Another type's empty, or anything else, is not stored: null, as before.
+    ["multi-select", "", {}],
+    ["select", [], {}],
+    ["select", "x", {}],
+    ["select", [1], {}],
+    ["date", "", {}],
+  ])("a %s selector with emptyValue %j sends %j", (type, emptyValue, out) => {
+    expect(
+      empties(widget({ parameterName: "a", parameterType: type, emptyValue })),
+    ).toEqual(out);
+  });
+
+  it("is off when optional is off, and when two selectors of one name disagree", () => {
+    const a = { parameterName: "a", parameterType: "text", emptyValue: "" };
+    expect(empties(widget({ ...a, optional: false }))).toEqual({});
+    expect(empties(widget(a), widget({ ...a, emptyValue: undefined }))).toEqual(
+      {},
+    );
+    expect(empties(widget(a), widget(a))).toEqual({ a: "" });
   });
 });

@@ -76,6 +76,20 @@ const widgetSettingsSchema = z
   })
   .passthrough()
   .superRefine((val, ctx) => {
+    // A selector's empty value is "" or [] and nothing else (#2683).
+    const emptyValue = (val.chartOptions as Record<string, unknown> | undefined)
+      ?.emptyValue;
+    const emptyOk =
+      emptyValue === undefined ||
+      emptyValue === "" ||
+      (Array.isArray(emptyValue) && emptyValue.length === 0);
+    if (!emptyOk) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '"emptyValue" must be "" or []',
+        path: ["chartOptions", "emptyValue"],
+      });
+    }
     for (const key of Object.keys(val)) {
       if (CHART_OPTION_KEYS.has(key)) {
         ctx.addIssue({
