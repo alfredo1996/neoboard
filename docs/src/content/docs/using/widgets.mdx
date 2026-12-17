@@ -43,6 +43,21 @@ When an admin has saved a model provider under **Settings → Model provider**, 
 - Each description is limited to 500 characters, and a user can describe 10 charts per minute.
 - There is no Describe row on a Form widget: it only writes read queries.
 
+### Build a query
+
+**Build…**, beside **Write query**, writes the query from picks instead of a sentence. It needs no model provider, and nothing leaves NeoBoard. The connector writes the text, in its own query language.
+
+1. **Pick a path.** The connection's [model](/using/model) is drawn as a map. Click an entity to start, then up to three relationships to follow. The **Start** and **Then follow** lists under the map do the same from the keyboard.
+2. **Pick what the chart shows.** **Show** is a list of fields, one measure, or a measure by a group. **Where** takes up to three filters, and **Sort** sets the order and the number of rows. A graph widget shows the path itself.
+3. **Check the chart.** It draws beside your picks as you make them, on up to 25 rows. **Show the query** reveals the text.
+4. Press **Use this query**. The text goes into the editor, and nothing runs there until you press **Run**. **Cancel** changes nothing.
+
+- A filter compares a field with one of the dashboard's selectors, not with a value you type. Only selectors that send a value the field can hold are offered; the line below says which are not, and why. While a selector is empty the chart waits for it, or runs unfiltered if the selector has [Empty means no filter](/using/parameters#empty-means-no-filter) on.
+- If the editor holds a query you typed, the button reads **Replace my query**. **Restore the query from before**, in the note under the editor, puts it back.
+- Your picks are saved with the widget: open **Build…** again to change one.
+- Hidden terms are not on the map. On a SQL connection a relationship is a foreign key, named after its column.
+- **Build…** is there for bar, line, pie, table, single value and graph widgets, on a connector that can write queries from picks. It works on the connection's default database: on a widget with its own **Database** it is greyed, with the reason.
+
 ## Card Options
 
 The **Style** section of every widget starts with a **Card** group:
