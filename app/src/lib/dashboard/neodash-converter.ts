@@ -664,7 +664,8 @@ function widgetParamStrings(w: DashboardWidget): string[] {
 /**
  * The one other parameter a selector's seed query reads, which makes it a
  * cascade on that parameter; none when it reads zero or several. A multi-select
- * is never the parent: a cascade binds one value.
+ * is never the parent: a cascade binds one value. Nor is a selector whose own
+ * seed reads this one back.
  */
 function soleParent(
   opts: Record<string, unknown>,
@@ -677,13 +678,17 @@ function soleParent(
   others.delete("search");
   if (others.size !== 1) return undefined;
   const [name] = others;
-  const isMulti = pages
+  const own = opts.parameterName as string;
+  const blocked = pages
     .flatMap((p) => p.widgets)
     .some((w) => {
       const o = w.settings?.chartOptions as Record<string, unknown> | undefined;
-      return o?.parameterName === name && o.parameterType === "multi-select";
+      if (o?.parameterName !== name) return false;
+      if (o.parameterType === "multi-select") return true;
+      // Two selectors reading each other would clear each other on every pick.
+      return extractParamReferences([String(o.seedQuery ?? "")]).has(own);
     });
-  return isMulti ? undefined : name;
+  return blocked ? undefined : name;
 }
 
 function rewriteWidgetParams(

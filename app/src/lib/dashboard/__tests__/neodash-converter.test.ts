@@ -1833,6 +1833,15 @@ describe("convertNeoDashWithNotes — select reports (#2682)", () => {
     ).toBeUndefined();
   });
 
+  it("sets no parent on two selectors that read each other, so a pick does not clear both", () => {
+    const nd = makeNeoDash([
+      select("num", "RETURN $neodash_sub AS value"),
+      select("sub", "RETURN $neodash_num AS value"),
+    ]);
+    expect(chartOptionsOf(own(nd, "num")).parentParameterName).toBeUndefined();
+    expect(chartOptionsOf(own(nd, "sub")).parentParameterName).toBeUndefined();
+  });
+
   it("adds no second selector on Filters for a parameter a dashboard selector sets, and carries its default", () => {
     const nd = makeNeoDash(
       [
