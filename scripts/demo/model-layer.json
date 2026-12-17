@@ -99,7 +99,7 @@
             "id": "ml-person-kpi-neo4j",
             "chartType": "single-value",
             "connectionId": "conn_neo4j",
-            "query": "MATCH (:Person {name: $param_person})-->(m:Movie) RETURN count(DISTINCT m) AS value",
+            "query": "MATCH (:Person {name: $param_person})-[:ACTED_IN|DIRECTED|PRODUCED|WROTE]->(m:Movie) RETURN count(DISTINCT m) AS value",
             "settings": {
               "title": "Movies · Neo4j",
               "chartOptions": {
@@ -219,7 +219,7 @@
             "id": "ml-movie-graph",
             "chartType": "graph",
             "connectionId": "conn_neo4j",
-            "query": "MATCH (m:Movie {title: $param_movie})<-[r]-(p:Person) RETURN m, r, p",
+            "query": "MATCH (m:Movie {title: $param_movie})<-[r:ACTED_IN|DIRECTED|PRODUCED|WROTE]-(p:Person) RETURN m, r, p",
             "settings": {
               "title": "Cast and crew of $param_movie · Neo4j",
               "chartOptions": {

@@ -25,6 +25,15 @@ function readModel(ontologyPath) {
   if (file.format !== "neoboard-ontology" || file.version !== 1) {
     throw new Error(`${ontologyPath}: not a neoboard-ontology v1 file`);
   }
+  // The app's parser fills these in; a NULL parent_key would slip past the unique key.
+  for (const c of file.connections) {
+    for (const t of c.terms) {
+      t.parentKey ??= "";
+      t.description ??= "";
+      t.hidden ??= false;
+    }
+  }
+  for (const c of file.concepts) c.description ??= "";
   return file;
 }
 
@@ -79,7 +88,11 @@ export async function importOntology({ ontologyPath, connectionMap, sql }) {
       `;
       // Deleting and re-inserting the sides in one transaction keeps the
       // concept: the orphan trigger that drops a sideless one is deferred to commit.
-      await tx`DELETE FROM "ontology_concept_side" WHERE tenant_id = ${TENANT} AND concept_id = ${id}`;
+      // Only the Movies connections' sides: a user's own concept of the same name
+      // keeps its sides on their connections.
+      for (const connectionId of new Set(c.sides.map((s) => s.connectionId))) {
+        await tx`DELETE FROM "ontology_concept_side" WHERE tenant_id = ${TENANT} AND concept_id = ${id} AND connection_id = ${connectionId}`;
+      }
       for (const s of c.sides) {
         await tx`
           INSERT INTO "ontology_concept_side" (id, tenant_id, concept_id, connection_id, entity_key, key_property_key)

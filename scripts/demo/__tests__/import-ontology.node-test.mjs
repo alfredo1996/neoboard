@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SHOWCASES } from "../showcases.mjs";
 import { importOntology, resetOntology } from "../import-ontology.mjs";
 
@@ -20,7 +23,9 @@ function fakeSql(connections = []) {
     statements++;
     const text = strings.join("?").replace(/\s+/g, " ").trim();
     if (/^SELECT id FROM "connection"/.test(text)) {
-      return connections.filter((c) => c.name === v[0]).map((c) => ({ id: c.id }));
+      return connections
+        .filter((c) => c.name === v[0] && c.userId === v[1])
+        .map((c) => ({ id: c.id }));
     }
     if (/^INSERT INTO "ontology_term"/.test(text)) {
       const [, , connectionId, kind, key, parentKey, displayName, , hidden] = v;
@@ -38,7 +43,9 @@ function fakeSql(connections = []) {
       return [{ id: db.concepts.get(name).id }];
     }
     if (/^DELETE FROM "ontology_concept_side"/.test(text)) {
-      for (const [k, s] of db.sides) if (s.conceptId === v[1]) db.sides.delete(k);
+      for (const [k, s] of db.sides) {
+        if (v[0] === "default" && s.conceptId === v[1] && (!/connection_id/.test(text) || s.connectionId === v[2])) db.sides.delete(k);
+      }
       return [];
     }
     if (/^INSERT INTO "ontology_concept_side"/.test(text)) {
@@ -47,10 +54,11 @@ function fakeSql(connections = []) {
       return [];
     }
     if (/^DELETE FROM "ontology_term"/.test(text)) {
-      db.terms.delete(JSON.stringify(v.slice(1)));
+      if (v[0] === "default") db.terms.delete(JSON.stringify(v.slice(1)));
       return [];
     }
     if (/^DELETE FROM "ontology_concept" /.test(text)) {
+      if (v[0] !== "default") return [];
       const gone = db.concepts.get(v[1]);
       db.concepts.delete(v[1]);
       for (const [k, s] of db.sides) if (s.conceptId === gone?.id) db.sides.delete(k);
@@ -99,6 +107,31 @@ describe("importOntology (#2600)", () => {
     );
   });
 
+  it("accepts a file that leaves out the optional fields", async () => {
+    const { sql, db } = fakeSql();
+    const bare = join(mkdtempSync(join(tmpdir(), "onto-")), "bare.json");
+    writeFileSync(
+      bare,
+      JSON.stringify({
+        format: "neoboard-ontology",
+        version: 1,
+        connections: [{ id: "conn_neo4j", terms: [{ kind: "entity", key: "A", displayName: "A" }] }],
+        concepts: [],
+      }),
+    );
+    await importOntology({ ontologyPath: bare, connectionMap: map, sql });
+    // parentKey defaults to "" so the unique key holds (a NULL would let a rerun duplicate)
+    assert.deepEqual([...db.terms.keys()], [JSON.stringify(["neo-id", "entity", "A", ""])]);
+  });
+
+  it("leaves a same-named concept's sides on other connections alone", async () => {
+    const { sql, db } = fakeSql();
+    db.concepts.set("Person", { id: "mine", parameter: "p" });
+    db.sides.set("theirs", { conceptId: "mine", connectionId: "user-conn" });
+    await importOntology({ ontologyPath, connectionMap: map, sql });
+    assert.ok(db.sides.has("theirs"));
+  });
+
   it("leaves one row per term, concept and side when run twice", async () => {
     const { sql, db } = fakeSql();
     await importOntology({ ontologyPath, connectionMap: map, sql });
@@ -111,8 +144,10 @@ describe("importOntology (#2600)", () => {
 
 describe("resetOntology (#2600)", () => {
   const connections = [
-    { id: "neo-id", name: "Neo4j Movies" },
-    { id: "pg-id", name: "PostgreSQL Movies" },
+    { id: "neo-id", name: "Neo4j Movies", userId: "admin" },
+    { id: "pg-id", name: "PostgreSQL Movies", userId: "admin" },
+    // Same name, another user's: a reset by the admin must leave it alone.
+    { id: "their-neo", name: "Neo4j Movies", userId: "someone-else" },
   ];
 
   it("removes the file's concepts and terms and nothing on another connection", async () => {
@@ -122,6 +157,7 @@ describe("resetOntology (#2600)", () => {
     // Movies connection a term the file does not name, and another concept.
     db.terms.set(JSON.stringify(["other", "entity", "Person", ""]), { connectionId: "other" });
     db.terms.set(JSON.stringify(["neo-id", "entity", "Mine", ""]), { connectionId: "neo-id" });
+    db.terms.set(JSON.stringify(["their-neo", "entity", "Person", ""]), { connectionId: "their-neo" });
     db.concepts.set("Mine", { id: "mine", parameter: "mine" });
     db.sides.set("mine-side", { conceptId: "mine", connectionId: "other" });
 
@@ -129,7 +165,7 @@ describe("resetOntology (#2600)", () => {
 
     assert.deepEqual(
       [...db.terms.values()].map((t) => t.connectionId).sort(),
-      ["neo-id", "other"],
+      ["neo-id", "other", "their-neo"],
     );
     assert.deepEqual([...db.concepts.keys()], ["Mine"]);
     assert.deepEqual([...db.sides.keys()], ["mine-side"]);
