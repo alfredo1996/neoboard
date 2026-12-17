@@ -108,6 +108,17 @@ describe("modelGraph placement", () => {
     expect(at("City").y).not.toBe(at("Person").y);
   });
 
+  it("ignores a self-loop's long name when it spaces the entities", () => {
+    const g = modelGraph([
+      ent("Person"),
+      ent("Movie"),
+      rel("ACTED_IN", "Person", "Movie"),
+      rel("HAS_PARENT_CATEGORY", "Person", "Person"),
+    ]);
+    const [a, b] = g.nodes;
+    expect(Math.abs(a.x - b.x)).toBe(520);
+  });
+
   it("gives every node a position, joined or not", () => {
     const g = modelGraph([ent("A"), ent("B"), ent("C"), ent("D")]);
     const spots = new Set(g.nodes.map((n) => `${n.x},${n.y}`));
@@ -126,11 +137,12 @@ describe("modelGraph placement", () => {
     return n;
   };
 
-  // A short name (span 520) and a foreign key's 11 characters (span 600).
+  // A short name (span 520) and a foreign key's 11 characters (span 600); a
+  // ring above 7 entities is spaced by its gap (400), not by a span.
   it.each(
     [1, 2, 3, 4, 5, 6, 7, 8, 12, 20, 50].flatMap((count) => [
-      [count, undefined, 520],
-      [count, "customer_id", 600],
+      [count, undefined, count > 7 ? 400 : 520],
+      [count, "customer_id", count > 7 ? 400 : 600],
     ]),
   )("never lets %i entities overlap (name column %s)", (count, col, span) => {
     const keys = Array.from({ length: count }, (_, i) => `E${i}`);
@@ -148,17 +160,38 @@ describe("modelGraph placement", () => {
 
   // The hand placement's pair stands 520 apart so a relationship name lies
   // flat between its entities; a ring must give its neighbours that room too.
-  it.each([5, 6, 7, 12, 50])(
-    "keeps ring neighbours of %i entities 520 apart, room for a name",
-    (count) => {
-      const keys = Array.from({ length: count }, (_, i) => `E${i}`);
-      const g = modelGraph(keys.map(ent));
-      g.nodes.forEach((a, i) => {
-        const b = g.nodes[(i + 1) % count];
-        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(519.9);
-      });
-    },
-  );
+  // Above 7 entities the wide ring made every name a dot, so the neighbours
+  // stand 400 apart: measured as the closest two drawn nodes stay clear of
+  // each other at 12 entities in a 780 x 250 pane.
+  it.each([
+    [5, 520],
+    [6, 520],
+    [7, 520],
+    [8, 400],
+    [12, 400],
+    [50, 400],
+  ])("keeps ring neighbours of %i entities %i apart", (count, gap) => {
+    const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+    const g = modelGraph(keys.map(ent));
+    g.nodes.forEach((a, i) => {
+      const b = g.nodes[(i + 1) % count];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(gap, 1);
+    });
+  });
+
+  it("stands joined entities next to each other on a big ring", () => {
+    // A chain E0 - E5 - E2 - E9 ... whose entities are listed in key order.
+    const chain = [0, 5, 2, 9, 4, 11, 1, 8, 3, 10, 6, 7].map((i) => `E${i}`);
+    const g = modelGraph([
+      ...Array.from({ length: 12 }, (_, i) => ent(`E${i}`)),
+      ...chain.slice(1).map((k, i) => rel(`R${i}`, chain[i], k)),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    chain.slice(1).forEach((k, i) => {
+      const [a, b] = [at(chain[i]), at(k)];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(400, 1);
+    });
+  });
 
   it.each([3, 7])(
     "gives a long relationship name its room between %i entities' neighbours",

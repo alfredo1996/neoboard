@@ -593,7 +593,8 @@ function GraphChartInner({
     }
     // NVL fits the nodes alone; a self-loop and the outer rings draw past
     // them, so step back a little rather than clip them.
-    nvl.fit(ids, { animated: false });
+    // NVL's own floor (0.075) cuts a ring of fifty in a short pane.
+    nvl.fit(ids, { animated: false, minZoom: 0.001 });
     // NVL applies the fit in its own next frame, and setZoom drops a fit not
     // yet applied: wait two frames, then read the fitted zoom.
     requestAnimationFrame(() =>

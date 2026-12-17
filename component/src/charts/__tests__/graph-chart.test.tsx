@@ -1715,7 +1715,11 @@ describe("GraphChart look (#2229)", () => {
         });
       fireEvent.click(screen.getByLabelText("Fit graph"));
       frame.mockRestore();
-      expect(fit).toHaveBeenCalledWith(expect.any(Array), { animated: false });
+      // NVL's default zoom floor (0.075) cuts a ring of fifty in a short pane.
+      expect(fit).toHaveBeenCalledWith(expect.any(Array), {
+        animated: false,
+        minZoom: 0.001,
+      });
       expect(setZoom).toHaveBeenCalledWith(0.8);
     });
 

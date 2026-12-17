@@ -203,7 +203,8 @@ export function modelGraph(terms: ModelTerm[]) {
  * flat between them; the others fan out above and below the row. When that
  * would put two entities closer than 0.7 of a span, they stand on a ring
  * whose neighbours are a pair's SPAN apart, so every name still lies flat (the
- * map's zoom does the rest).
+ * map's zoom does the rest); above WIDE_RING_MAX entities the ring is
+ * tighter and walks the joins, so the entities' names stay readable.
  * ponytail: a heuristic; a Model of hundreds wants a real layout.
  */
 const SPAN = 520;
@@ -215,11 +216,26 @@ const NODE = 80; // a node is 80 from its centre ("large" 1.6 × 50)
 const spanFor = (edges: ModelEdge[]) =>
   Math.max(
     SPAN,
-    2 * NODE + PER_CHAR * Math.max(0, ...edges.map((e) => e.label.length)),
+    2 * NODE +
+      // A loop's name is drawn beside its entity, not between two.
+      PER_CHAR *
+        Math.max(
+          0,
+          ...edges
+            .filter((e) => e.source !== e.target)
+            .map((e) => e.label.length),
+        ),
   );
 // The map draws a node bigger than its NODE once it is zoomed out, so two
 // entities nearer than this share of a span touch on screen.
 const CLEAR_OF_SPAN = 0.7;
+// Up to this many entities the ring keeps a span between neighbours, so every
+// name lies flat. Above it the map is too wide to read an entity's name, and
+// the names matter more than the relationships', which the lists under the map
+// give: neighbours stand TIGHT_GAP apart, the least that keeps two drawn nodes
+// clear in a 780 x 250 pane (340 touched at 12 entities; measured, #2664).
+const WIDE_RING_MAX = 7;
+const TIGHT_GAP = 400;
 type Spot = { x: number; y: number };
 
 function handPlace(
@@ -261,6 +277,26 @@ function ring(nodes: Array<{ id: string }>, span: number) {
   );
 }
 
+/** The nodes in walking order, so joined entities stand next to each other. */
+function walked<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
+  const next = new Map(nodes.map((n) => [n.id, [] as string[]]));
+  for (const e of edges) {
+    next.get(e.source)?.push(e.target);
+    next.get(e.target)?.push(e.source);
+  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out: N[] = [];
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(byId.get(id)!);
+    next.get(id)!.forEach(visit);
+  };
+  nodes.forEach((n) => visit(n.id));
+  return out;
+}
+
 function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
   const span = spanFor(edges);
   let spots = handPlace(nodes, edges, span);
@@ -270,7 +306,12 @@ function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
       .slice(i + 1)
       .some((b) => Math.hypot(a.x - b.x, a.y - b.y) < CLEAR_OF_SPAN * span),
   );
-  if (crowded) spots = ring(nodes, span);
+  if (crowded) {
+    spots =
+      nodes.length > WIDE_RING_MAX
+        ? ring(walked(nodes, edges), TIGHT_GAP)
+        : ring(nodes, span);
+  }
   return nodes.map((n) => ({ ...n, ...spots.get(n.id)! }));
 }
 
