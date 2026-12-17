@@ -201,16 +201,32 @@ export function modelGraph(terms: ModelTerm[]) {
  * Where each entity sits (#2664). The pair with most relationships between
  * them goes side by side on one row, far enough apart for every name to lie
  * flat between them; the others fan out above and below the row. When that
- * would put two entities closer than a node and a gap, they stand on a ring
- * wide enough to keep that distance instead (the map's zoom does the rest).
+ * would put two entities closer than 0.7 of a span, they stand on a ring
+ * whose neighbours are a pair's SPAN apart, so every name still lies flat (the
+ * map's zoom does the rest).
  * ponytail: a heuristic; a Model of hundreds wants a real layout.
  */
 const SPAN = 520;
-// A node is 80 from its centre ("large" 1.6 × the fixed value 50).
-const CLEAR = 2 * 80 + 120;
+// What a name needs between two rims: about 40 units a character, measured on
+// the map (a gap of 360 shows 8 of "customer_id" before it is cut), so a
+// longer name than ACTED_IN (8) widens the span.
+const PER_CHAR = 40;
+const NODE = 80; // a node is 80 from its centre ("large" 1.6 × 50)
+const spanFor = (edges: ModelEdge[]) =>
+  Math.max(
+    SPAN,
+    2 * NODE + PER_CHAR * Math.max(0, ...edges.map((e) => e.label.length)),
+  );
+// The map draws a node bigger than its NODE once it is zoomed out, so two
+// entities nearer than this share of a span touch on screen.
+const CLEAR_OF_SPAN = 0.7;
 type Spot = { x: number; y: number };
 
-function handPlace(nodes: Array<{ id: string }>, edges: ModelEdge[]) {
+function handPlace(
+  nodes: Array<{ id: string }>,
+  edges: ModelEdge[],
+  span: number,
+) {
   const weight = new Map<string, number>();
   for (const e of edges) {
     if (e.source === e.target) continue; // a loop is no pair
@@ -225,18 +241,18 @@ function handPlace(nodes: Array<{ id: string }>, edges: ModelEdge[]) {
   const row = first.length ? first : nodes.slice(0, 2);
   const others = first.length ? rest : nodes.slice(2);
   const spots = new Map<string, Spot>();
-  row.forEach((n, i) => spots.set(n.id, { x: i * SPAN, y: 0 }));
+  row.forEach((n, i) => spots.set(n.id, { x: i * span, y: 0 }));
   others.forEach((n, i) =>
     spots.set(n.id, {
-      x: (SPAN * (i + 1)) / (others.length + 1),
-      y: (i % 2 === 0 ? -1 : 1) * SPAN * 0.5,
+      x: (span * (i + 1)) / (others.length + 1),
+      y: (i % 2 === 0 ? -1 : 1) * span * (span > SPAN ? 0.87 : 0.5),
     }),
   );
   return spots;
 }
 
-function ring(nodes: Array<{ id: string }>) {
-  const r = CLEAR / (2 * Math.sin(Math.PI / nodes.length));
+function ring(nodes: Array<{ id: string }>, span: number) {
+  const r = span / (2 * Math.sin(Math.PI / nodes.length));
   return new Map<string, Spot>(
     nodes.map((n, i) => {
       const a = (2 * Math.PI * i) / nodes.length;
@@ -246,12 +262,15 @@ function ring(nodes: Array<{ id: string }>) {
 }
 
 function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
-  let spots = handPlace(nodes, edges);
+  const span = spanFor(edges);
+  let spots = handPlace(nodes, edges, span);
   const all = [...spots.values()];
   const crowded = all.some((a, i) =>
-    all.slice(i + 1).some((b) => Math.hypot(a.x - b.x, a.y - b.y) < CLEAR),
+    all
+      .slice(i + 1)
+      .some((b) => Math.hypot(a.x - b.x, a.y - b.y) < CLEAR_OF_SPAN * span),
   );
-  if (crowded) spots = ring(nodes);
+  if (crowded) spots = ring(nodes, span);
   return nodes.map((n) => ({ ...n, ...spots.get(n.id)! }));
 }
 

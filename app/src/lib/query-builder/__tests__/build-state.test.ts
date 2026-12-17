@@ -114,27 +114,69 @@ describe("modelGraph placement", () => {
     expect(spots.size).toBe(4);
   });
 
-  // A node is 80 across from its centre ("large" 1.6 × 50).
-  const overlaps = (g: ReturnType<typeof modelGraph>) => {
+  // The map draws a node bigger than its 80 when it is zoomed out (5 entities
+  // 300 apart touched on screen), so "overlap" is closer than 0.7 of the span.
+  const tooClose = (g: ReturnType<typeof modelGraph>, span: number) => {
     let n = 0;
     g.nodes.forEach((a, i) =>
       g.nodes.slice(i + 1).forEach((b) => {
-        if (Math.hypot(a.x - b.x, a.y - b.y) < 160) n++;
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 0.7 * span) n++;
       }),
     );
     return n;
   };
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 12, 20, 50])(
-    "never lets %i entities overlap",
+  // A short name (span 520) and a foreign key's 11 characters (span 600).
+  it.each(
+    [1, 2, 3, 4, 5, 6, 7, 8, 12, 20, 50].flatMap((count) => [
+      [count, undefined, 520],
+      [count, "customer_id", 600],
+    ]),
+  )("never lets %i entities overlap (name column %s)", (count, col, span) => {
+    const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+    const g = modelGraph([
+      ...keys.map(ent),
+      ...(keys.slice(1).map((k, i) => ({
+        kind: "relationship",
+        key: `R${i}`,
+        joins: [{ from: k, to: keys[0], fromColumns: col ? [col] : undefined }],
+      })) as ModelTerm[]),
+    ]);
+    expect(g.nodes).toHaveLength(count);
+    expect(tooClose(g, span as number)).toBe(0);
+  });
+
+  // The hand placement's pair stands 520 apart so a relationship name lies
+  // flat between its entities; a ring must give its neighbours that room too.
+  it.each([5, 6, 7, 12, 50])(
+    "keeps ring neighbours of %i entities 520 apart, room for a name",
+    (count) => {
+      const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+      const g = modelGraph(keys.map(ent));
+      g.nodes.forEach((a, i) => {
+        const b = g.nodes[(i + 1) % count];
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(519.9);
+      });
+    },
+  );
+
+  it.each([3, 7])(
+    "gives a long relationship name its room between %i entities' neighbours",
     (count) => {
       const keys = Array.from({ length: count }, (_, i) => `E${i}`);
       const g = modelGraph([
         ...keys.map(ent),
-        ...keys.slice(1).map((k, i) => rel(`R${i}`, keys[0], k)),
+        ...(keys.slice(1).map((k, i) => ({
+          kind: "relationship",
+          key: `R${i}`,
+          joins: [{ from: k, to: keys[0], fromColumns: ["customer_id"] }],
+        })) as ModelTerm[]),
       ]);
-      expect(g.nodes).toHaveLength(count);
-      expect(overlaps(g)).toBe(0);
+      // 11 characters, 40 units each, between two rims 160 inside the centres.
+      g.nodes.forEach((a, i) => {
+        const b = g.nodes[(i + 1) % count];
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(599.9);
+      });
     },
   );
 

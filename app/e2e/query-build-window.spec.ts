@@ -42,7 +42,12 @@ test.afterEach(async () => {
 
 async function open(page: Page, withSelector = false) {
   const made = await createTestDashboard(page.request, `Build ${uid()}`);
-  cleanup = made.cleanup;
+  // Asserted, and made as whoever is signed in: the fixture's own delete
+  // ignores a refusal and the dashboard then outlives the run (#2664).
+  cleanup = async () => {
+    const res = await page.request.delete(`/api/dashboards/${made.id}`);
+    expect(res.ok()).toBeTruthy();
+  };
   if (withSelector) {
     await putPage(
       page.request,
@@ -330,20 +335,28 @@ test("a viewer sees the built chart wait for the selector, then draw once it is 
     data: { email: BOB.email, role: "viewer" },
   });
   expect(share.ok()).toBeTruthy();
-  await authPage.logout();
-  await authPage.login(BOB.email, BOB.password);
-  await page.goto(`/${id}`);
-  const bar = page.locator("[data-widget-id]").filter({ hasText: BAR_TITLE });
-  await expect(
-    bar.getByText("Pick a year above to see this.", { exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
-  await page
-    .locator("[data-widget-id='w-year']")
-    .getByRole("textbox")
-    .fill("1999");
-  await page.keyboard.press("Enter");
-  await expect(bar.locator("canvas").first()).toBeVisible({ timeout: 20_000 });
-  await expect(
-    bar.getByText("Pick a year above to see this.", { exact: true }),
-  ).toBeHidden();
+  try {
+    await authPage.logout();
+    await authPage.login(BOB.email, BOB.password);
+    await page.goto(`/${id}`);
+    const bar = page.locator("[data-widget-id]").filter({ hasText: BAR_TITLE });
+    await expect(
+      bar.getByText("Pick a year above to see this.", { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page
+      .locator("[data-widget-id='w-year']")
+      .getByRole("textbox")
+      .fill("1999");
+    await page.keyboard.press("Enter");
+    await expect(bar.locator("canvas").first()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      bar.getByText("Pick a year above to see this.", { exact: true }),
+    ).toBeHidden();
+  } finally {
+    // Only its owner can delete it, so the cleanup needs Alice back.
+    await authPage.logout();
+    await authPage.login(ALICE.email, ALICE.password);
+  }
 });
