@@ -1,6 +1,12 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  act,
+  cleanup,
+} from "@testing-library/react";
 
 vi.mock("@neoboard/components", async () => ({
   Field: (await import("@/__tests__/helpers/field-stub")).FieldStub,
@@ -290,6 +296,22 @@ describe("ParameterConfigSection — Test Seed Query binds the cascade parent (#
         "A cascade needs a single country value; the dashboard's is a list or range",
       ),
     );
+  });
+
+  // A seed reads every dashboard parameter it names (#2682), not only the parent.
+  it("sends a non-parent parameter the seed reads, and waits for it when unset", () => {
+    const seed = { parentParameterName: "", seedQuery: "RETURN $param_year" };
+    const mutate = renderSeed(seed);
+    expect(clickTestSeed(mutate)).toEqual(
+      heldBackBy("Pick a year value on the dashboard first"),
+    );
+    cleanup();
+    useParameterStore
+      .getState()
+      .setParameter("year", 2024, "Year", "year", "select");
+    const run = renderSeed(seed);
+    fireEvent.click(screen.getByText("Test Seed Query"));
+    expect(run.mock.calls[0][0].params).toEqual({ param_year: 2024 });
   });
 
   // The Widget Library has no dashboard, and the store still holds the last

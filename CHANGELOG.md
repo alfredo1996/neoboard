@@ -30,6 +30,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 ### Fixed
 
 - **An imported NeoDash text or iframe report shows its content** in the dashboard and in the widget editor, instead of a blank card (#2681).
+- **An imported NeoDash selector lists its options and sets its parameter.** Its query becomes the seed query (`$input` is the typed text), a query reading one other parameter makes it a cascade, and a seed query is sent every `$param_` value it reads, a multi-select as a list. The generated Filters page no longer repeats a parameter a selector of the dashboard already sets (#2682).
 - **Switching page starts the new page at the top** (#2623).
 - **A selector's list says "Loading…" while its options query runs**, in the dropdown and in a filter's popover, instead of showing nothing or "No options found." (#2675).
 - **A grouped table keeps its groups when its rows refresh** (#2634).

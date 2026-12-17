@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
 import { useParameterStore } from "@/stores/parameter-store";
+import { resolveParameterValues } from "@/hooks/use-widget-query";
 import type { ParameterType } from "@/stores/parameter-store";
 import { useSeedQuery } from "@/hooks/use-seed-query";
 import { useSavedQueryRef } from "@/hooks/use-saved-query-ref";
@@ -32,15 +33,58 @@ export function seedFiltersOnServer(
  * could never load before a term was typed, nor after the box closed (#1743).
  */
 export function buildSeedExtraParams(
-  parentParams: Record<string, string | null>,
+  parentParams: Record<string, unknown>,
   searchable: boolean | undefined,
   seedQuery: string | undefined,
   search: string,
-): Record<string, string | null> | undefined {
+): Record<string, unknown> | undefined {
   if (searchable && (search || seedFiltersOnServer(searchable, seedQuery))) {
     return { ...parentParams, param_search: search };
   }
   return Object.keys(parentParams).length > 0 ? parentParams : undefined;
+}
+
+/**
+ * The values a seed query binds for the `$param_` names it reads beyond its
+ * cascade parent and `param_search` (the NeoDash rule: a selector's query sees
+ * every dashboard parameter). Bound as a widget query binds them: the stored
+ * value as it is (a multi-select stays a list), `null` for an optional,
+ * empty one (#2628); `missing` names the required ones still unset, which hold
+ * the seed back as they hold a widget. Never a name the seed does not read.
+ */
+export function bindSeedParams(
+  seedQuery: string | undefined,
+  parentParameterName: string | undefined,
+  parameters: Record<string, { value: unknown; type: ParameterType }>,
+  optional: ReadonlyMap<string, string>,
+): { params: Record<string, unknown>; missing: string[] } {
+  const names = new Set(
+    [...(seedQuery ?? "").matchAll(/\$param_(\w+)/g)].map((m) => m[1]),
+  );
+  names.delete("search");
+  if (parentParameterName) names.delete(parentParameterName);
+  const values = resolveParameterValues(parameters, optional);
+  const params: Record<string, unknown> = {};
+  const missing: string[] = [];
+  for (const name of names) {
+    const value = values[name];
+    if (isParamUnset(value) && !optional.has(name)) missing.push(name);
+    else params[`param_${name}`] = value ?? null;
+  }
+  return { params, missing };
+}
+
+/** `bindSeedParams` on the dashboard's current values. */
+export function useSeedParams(
+  seedQuery: string | undefined,
+  parentParameterName: string | undefined,
+) {
+  const parameters = useParameterStore((s) => s.parameters);
+  const optional = useParameterStore((s) => s.optionalNames);
+  return useMemo(
+    () => bindSeedParams(seedQuery, parentParameterName, parameters, optional),
+    [seedQuery, parentParameterName, parameters, optional],
+  );
 }
 
 export interface SeedQueryResult {
@@ -191,17 +235,20 @@ export function useSeedQueryOptions(
   const needsSeed =
     parameterType === "select" || parameterType === "multi-select";
 
-  const parentReady = !hasParent || !!parentValue || parentOptionalEmpty;
+  const bound = useSeedParams(seedQuery, parentParameterName);
+  const parentReady =
+    (!hasParent || !!parentValue || parentOptionalEmpty) &&
+    bound.missing.length === 0;
 
   const seedExtraParams = useMemo(
     () =>
       buildSeedExtraParams(
-        parentParams,
+        { ...parentParams, ...bound.params },
         searchable,
         seedQuery,
         debouncedSearch,
       ),
-    [parentParams, searchable, seedQuery, debouncedSearch],
+    [parentParams, bound.params, searchable, seedQuery, debouncedSearch],
   );
 
   const savedRef = useSavedQueryRef(
