@@ -676,6 +676,44 @@ describe("ParamLabelScope inline (#2626)", () => {
         key="s"
         parameterName="country"
         parentParameterName="continent"
+        waitingFor="KPI"
+        options={opts}
+        value=""
+        onChange={vi.fn()}
+      />,
+    ],
+    [
+      "multi",
+      <ParamMultiSelector
+        key="m"
+        parameterName="country"
+        parentParameterName="continent"
+        waitingFor="KPI"
+        options={opts}
+        values={[]}
+        onChange={vi.fn()}
+      />,
+    ],
+  ])(
+    "a %s select held back by another parameter names that one, not the set parent",
+    (_n, ui) => {
+      render(
+        <ParamLabelScope inline parentLabel="Continent">
+          {ui}
+        </ParamLabelScope>,
+      );
+      expect(screen.getByText("Select KPI first…")).toBeInTheDocument();
+      expect(screen.queryByText(/Continent/)).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      "single",
+      <ParamSelector
+        key="s"
+        parameterName="country"
+        parentParameterName="continent"
         options={opts}
         value=""
         onChange={vi.fn()}

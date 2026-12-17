@@ -1737,3 +1737,173 @@ describe("convertNeoDash — table click actions become rules (#2631)", () => {
     expect(resolveClickActions(widget, click("customerId"))).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// convertNeoDashWithNotes — the dashboard's own selectors (#2682)
+// ---------------------------------------------------------------------------
+
+describe("convertNeoDashWithNotes — select reports (#2682)", () => {
+  const select = (
+    name: string,
+    query: string,
+    settings: Record<string, unknown> = {},
+  ) =>
+    makeReport({
+      type: "select",
+      title: name,
+      query,
+      settings: {
+        type: "Custom Query",
+        parameterName: `neodash_${name}`,
+        ...settings,
+      },
+    });
+  const chartOptionsOf = (w: DashboardWidget) =>
+    (w.settings?.chartOptions ?? {}) as Record<string, unknown>;
+  const own = (nd: ReturnType<typeof makeNeoDash>, name: string) =>
+    convertNeoDashWithNotes(nd)
+      .export.layout.pages.flatMap((p) => p.widgets)
+      .find((w) => w.settings?.title === name) as DashboardWidget;
+
+  it("moves the settings to chartOptions, rewrites $input and clears the query", () => {
+    const nd = makeNeoDash([
+      select(
+        "klass",
+        "MATCH (n) WHERE n.x CONTAINS $input RETURN n.x AS value",
+      ),
+    ]);
+    const w = own(nd, "klass");
+    expect(chartOptionsOf(w)).toMatchObject({
+      parameterName: "klass",
+      parameterType: "select",
+      seedQuery:
+        "MATCH (n) WHERE n.x CONTAINS $param_search RETURN n.x AS value",
+      searchable: true,
+    });
+    expect(w.query).toBe("");
+  });
+
+  it.each([
+    ["Free Text", {}, "text"],
+    ["Date Picker", {}, "date"],
+    ["Custom Query", { multiSelector: true }, "multi-select"],
+    ["Node Property", {}, "select"],
+  ])("maps type %s %j to %s", (type, extra, expected) => {
+    const nd = makeNeoDash([
+      select("p", "RETURN 1 AS value", { type, ...extra }),
+    ]);
+    const opts = chartOptionsOf(own(nd, "p"));
+    expect(opts.parameterType).toBe(expected);
+    // Only an option-backed selector has a seed.
+    expect("seedQuery" in opts).toBe(
+      expected === "select" || expected === "multi-select",
+    );
+  });
+
+  it("names the parent only when the query reads exactly one other parameter", () => {
+    const nd = makeNeoDash([
+      select("a", "RETURN 1 AS value"),
+      select("one", "RETURN $neodash_a AS value, $neodash_one AS display"),
+      select("two", "RETURN $neodash_a, $neodash_b AS value"),
+    ]);
+    expect(chartOptionsOf(own(nd, "one")).parentParameterName).toBe("a");
+    expect(chartOptionsOf(own(nd, "two")).parentParameterName).toBeUndefined();
+  });
+
+  it("a range rewrite leaves $param_search, the typed text, in a selector's seed", () => {
+    const nd = makeNeoDash(
+      [
+        select("klass", "MATCH (n) WHERE n.x CONTAINS $input RETURN n.x"),
+        makeReport({ query: "RETURN $neodash_search" }),
+      ],
+      { parameters: { neodash_search: 5 } },
+    );
+    expect(chartOptionsOf(own(nd, "klass")).seedQuery).toBe(
+      "MATCH (n) WHERE n.x CONTAINS $param_search RETURN n.x",
+    );
+  });
+
+  it("does not make a multi-select the parent, whose cascade needs one value", () => {
+    const nd = makeNeoDash([
+      select("tags", "RETURN 1 AS value", { multiSelector: true }),
+      select("child", "RETURN $neodash_tags AS value"),
+    ]);
+    expect(
+      chartOptionsOf(own(nd, "child")).parentParameterName,
+    ).toBeUndefined();
+  });
+
+  it("adds no second selector on Filters for a parameter a dashboard selector sets, and carries its default", () => {
+    const nd = makeNeoDash(
+      [
+        select("klass", "RETURN 1 AS value"),
+        makeReport({ query: "MATCH (n) WHERE n.k = $neodash_klass RETURN n" }),
+      ],
+      { parameters: { neodash_klass: "A" } },
+    );
+    const pages = convertNeoDashWithNotes(nd).export.layout.pages;
+    expect(pages.find((p) => p.title === "Filters")).toBeUndefined();
+    expect(chartOptionsOf(own(nd, "klass")).defaultValue).toBe("A");
+  });
+
+  it("counts a parameter only a selector's query reads, but not the typed text", () => {
+    const nd = makeNeoDash([
+      select("child", "RETURN $neodash_root, $input AS value"),
+    ]);
+    const filters = convertNeoDashWithNotes(nd).export.layout.pages.find(
+      (p) => p.title === "Filters",
+    );
+    expect(filters?.widgets.map((w) => w.settings?.title)).toEqual(["root"]);
+  });
+  it("gives every selector that sets one parameter its parent and default", () => {
+    const nd = {
+      ...makeNeoDash([], { parameters: { neodash_k: "A" } }),
+      pages: [
+        {
+          title: "P1",
+          reports: [select("k", "RETURN $neodash_root AS value")],
+        },
+        {
+          title: "P4",
+          reports: [select("k", "RETURN $neodash_root AS value")],
+        },
+      ],
+    };
+    const copies = convertNeoDashWithNotes(nd)
+      .export.layout.pages.flatMap((p) => p.widgets)
+      .map(chartOptionsOf)
+      .filter((o) => o.parameterName === "k");
+    expect(copies).toHaveLength(2);
+    for (const o of copies) {
+      expect(o).toMatchObject({
+        parentParameterName: "root",
+        defaultValue: "A",
+      });
+    }
+  });
+
+  it("rewrites a selector's seed when its parameter is a range bound to _max", () => {
+    const nd = makeNeoDash(
+      [
+        select("child", "RETURN $neodash_n AS value"),
+        makeReport({ query: "RETURN $neodash_n" }),
+      ],
+      { parameters: { neodash_n: 5 } },
+    );
+    expect(chartOptionsOf(own(nd, "child")).seedQuery).toBe(
+      "RETURN $param_n_max AS value",
+    );
+  });
+
+  it("notes a NeoDash parameter named search, which the typed text shadows", () => {
+    const nd = makeNeoDash(
+      [select("child", "RETURN $neodash_search AS value")],
+      {
+        parameters: { neodash_search: "x" },
+      },
+    );
+    expect(
+      convertNeoDashWithNotes(nd).notes.some((n) => n.includes("typed text")),
+    ).toBe(true);
+  });
+});

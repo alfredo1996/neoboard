@@ -14,6 +14,8 @@ describe("seedRowToOption", () => {
   it.each([
     ["named value first", { value: 7, label: "Heat" }, "7", "Heat", 7],
     ["named label first", { label: "Heat", value: 7 }, "7", "Heat", 7],
+    // NeoDash names the label column "display" (#2682).
+    ["named display first", { display: "Heat", value: 7 }, "7", "Heat", 7],
     ["column position", { id: 42, name: "Carol" }, "42", "Carol", 42],
     ["a single column", { year: 1999 }, "1999", "1999", 1999],
     ["a primitive row", "alpha", "alpha", "alpha", "alpha"],

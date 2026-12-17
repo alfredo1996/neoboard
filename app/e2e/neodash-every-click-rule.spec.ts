@@ -248,3 +248,133 @@ test.describe("NeoDash text and iframe reports (#2681)", () => {
     }
   });
 });
+
+/**
+ * #2682: an imported NeoDash selector lists its options, sets its parameter,
+ * and its query sees every parameter it reads, not only one.
+ */
+test.describe("NeoDash select reports (#2682)", () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test("a Custom Query selector sets the parameter a table reads, and a selector reading two parameters lists options", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const report = (over: Record<string, unknown>) => ({
+      x: 0,
+      y: 0,
+      width: 6,
+      height: 3,
+      parameters: {},
+      ...over,
+    });
+    const select = (title: string, name: string, query: string, x: number) =>
+      report({
+        id: name,
+        title,
+        type: "select",
+        x,
+        query,
+        settings: { type: "Custom Query", parameterName: `neodash_${name}` },
+      });
+    const neodash = {
+      title: `Selectors ${uid()}`,
+      version: "2.4",
+      pages: [
+        {
+          title: "Page 1",
+          reports: [
+            select(
+              "Pick model",
+              "model",
+              "UNWIND ['alpha', 'beta'] AS x WITH x WHERE toLower(x) CONTAINS toLower($input) RETURN x AS value, x AS display",
+              0,
+            ),
+            select(
+              "Pick year",
+              "year",
+              "UNWIND ['y1', 'y2'] AS x RETURN x AS value, x AS display",
+              6,
+            ),
+            select(
+              "Pick combo",
+              "combo",
+              "UNWIND ['c'] AS x RETURN x + $neodash_model + $neodash_year AS value, x AS display",
+              12,
+            ),
+            report({
+              id: "reader",
+              title: "Reader",
+              type: "table",
+              y: 3,
+              query: "RETURN $neodash_model AS shown_model",
+              settings: {},
+            }),
+          ],
+        },
+      ],
+    };
+    const file = path.join(os.tmpdir(), `neodash-selectors-${uid()}.json`);
+    fs.writeFileSync(file, JSON.stringify(neodash));
+
+    let importedId: string | undefined;
+    try {
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      const dialog = page.getByRole("dialog", {
+        name: "Import Dashboard",
+        exact: true,
+      });
+      await dialog.locator("#import-file").setInputFiles(file);
+      await dialog.locator("button[role='combobox']").first().click();
+      await page
+        .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
+        .click();
+      const imported = page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/dashboards/import") &&
+          res.request().method() === "POST",
+      );
+      await dialog
+        .getByRole("button", { name: "Import", exact: true })
+        .last()
+        .click();
+      importedId = (await (await imported).json()).data?.id;
+      await page
+        .getByRole("button", { name: "View dashboard", exact: true })
+        .click({ timeout: 15_000 });
+      await page.waitForURL(/\/[\w-]+$/, { timeout: 15_000 });
+
+      const card = (title: string) =>
+        page.getByTestId("widget-card").filter({
+          // The title's heading: a held-back selector's hint names another card.
+          has: page.getByRole("heading", { name: title, exact: true }),
+        });
+      const pick = async (title: string, option: string) => {
+        await card(title).getByRole("combobox").click();
+        await page.getByRole("option", { name: option, exact: true }).click();
+      };
+
+      // The held-back combo names what it waits for by that selector's title.
+      await expect(card("Pick combo").getByRole("combobox")).toHaveText(
+        /Select Pick model first/,
+      );
+      await pick("Pick model", "alpha");
+      await expect(
+        card("Reader").getByRole("cell", { name: "alpha", exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+
+      // The combo selector reads two other parameters: it waits for both.
+      await pick("Pick year", "y1");
+      await card("Pick combo").getByRole("combobox").click();
+      await expect(
+        page.getByRole("option", { name: "c", exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+    } finally {
+      fs.rmSync(file, { force: true });
+      if (importedId) {
+        await page.request.delete(`/api/dashboards/${importedId}`);
+      }
+    }
+  });
+});

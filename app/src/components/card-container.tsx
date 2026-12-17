@@ -19,6 +19,7 @@ import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names
 import type { ColorScaleConfig } from "@neoboard/components";
 import { waitingText as waitingTextFor } from "@/lib/widget/waiting-text";
 import { paramLabel } from "@/lib/parameter/param-label";
+import { ParameterSourceMapContext } from "@/components/parameters/parameter-source-map-context";
 import {
   useParameterStore,
   useParameterValues,
@@ -588,17 +589,19 @@ export function CardContainer({
         ? paramLabel(parentName, parameterSourceMap)
         : undefined;
     const selector = (
-      <ChartRenderer
-        type={chartConfig.type}
-        data={null}
-        settings={chartOptions}
-        meta={{
-          connectionId: widget.connectionId,
-          database: widget.database,
-          widgetId: effectiveWidgetId,
-          savedWidgetId: widget.id,
-        }}
-      />
+      <ParameterSourceMapContext.Provider value={parameterSourceMap}>
+        <ChartRenderer
+          type={chartConfig.type}
+          data={null}
+          settings={chartOptions}
+          meta={{
+            connectionId: widget.connectionId,
+            database: widget.database,
+            widgetId: effectiveWidgetId,
+            savedWidgetId: widget.id,
+          }}
+        />
+      </ParameterSourceMapContext.Provider>
     );
     return (
       <div className="h-full w-full flex flex-col">

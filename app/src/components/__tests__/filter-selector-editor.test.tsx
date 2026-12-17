@@ -3,11 +3,14 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ParamSelector } from "@neoboard/components";
 import { useParameterStore } from "@/stores/parameter-store";
+import { useParamLabelOf } from "@/components/parameters/parameter-source-map-context";
 
 const chartRenderer = vi.fn();
 vi.mock("@/components/chart-renderer", () => ({
   ChartRenderer: (p: { settings: Record<string, unknown> }) => {
     chartRenderer(p);
+    const yearLabel = useParamLabelOf("year");
+    const waitingFor = p.settings.waitsForYear ? yearLabel : undefined;
     return (
       <div>
         the selector
@@ -16,7 +19,8 @@ vi.mock("@/components/chart-renderer", () => ({
           options={[{ label: "Europe", value: "EU" }]}
           value=""
           parentParameterName={p.settings.parentParameterName as string}
-          parentValue="x"
+          parentValue={waitingFor ? undefined : "x"}
+          waitingFor={waitingFor}
           onChange={() => {}}
         />
       </div>
@@ -24,6 +28,7 @@ vi.mock("@/components/chart-renderer", () => ({
   },
 }));
 
+import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
 import { filterSelectorEditor } from "../filter-selector-editor";
 
 const selector = {
@@ -39,11 +44,18 @@ const selector = {
   parentLabel: undefined as string | undefined,
 };
 
-function renderEditor(over: Partial<typeof selector> = {}) {
+function renderEditor(
+  over: Partial<typeof selector> = {},
+  parameterSourceMap: ParameterSourceMap = {},
+) {
   const onJump = vi.fn();
   const close = vi.fn();
   const closeAll = vi.fn();
-  const editor = filterSelectorEditor({ ...selector, ...over }, onJump);
+  const editor = filterSelectorEditor(
+    { ...selector, ...over },
+    onJump,
+    parameterSourceMap,
+  );
   render(<>{editor?.({ close, closeAll, label: "Region" })}</>);
   return { onJump, close, closeAll };
 }
@@ -127,5 +139,33 @@ describe("filterSelectorEditor", () => {
       },
     });
     expect(screen.getByText("Filtered by Parent area")).toBeInTheDocument();
+  });
+
+  it("names a held-back selector by its title, as the card does", () => {
+    renderEditor(
+      {
+        chartOptions: {
+          parameterName: "region",
+          parameterType: "select",
+          parentParameterName: "continent",
+          waitsForYear: true,
+        },
+      },
+      {
+        year: [
+          {
+            widgetId: "wy",
+            widgetTitle: "Reporting year",
+            pageId: "pg1",
+            pageTitle: "P",
+            connectionId: "conn",
+            label: "Reporting year",
+          },
+        ],
+      },
+    );
+    expect(
+      screen.getByText("Select Reporting year first…"),
+    ).toBeInTheDocument();
   });
 });

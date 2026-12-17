@@ -9,6 +9,7 @@ import {
 } from "./use-param-actions";
 import type { SeedQueryResult } from "./use-seed-query-options";
 import { SeedQueryError } from "./seed-query-error";
+import { useParamLabelOf } from "./parameter-source-map-context";
 
 interface ParamMultiSelectProps {
   parameterName: string;
@@ -37,6 +38,7 @@ export function ParamMultiSelect({
     ? []
     : [rawValues].flat().map(String);
 
+  const waitingLabel = useParamLabelOf(seed.waitingFor);
   if (seed.error) {
     return <SeedQueryError error={seed.error} onRetry={seed.refetch} />;
   }
@@ -69,8 +71,9 @@ export function ParamMultiSelect({
       searchable={searchable}
       onSearch={searchable ? seed.setSearchTerm : undefined}
       serverFiltered={seed.serverFiltered}
-      parentValue={seed.parentValue}
-      parentParameterName={parentParameterName}
+      parentValue={seed.waitingFor ? undefined : seed.parentValue}
+      parentParameterName={seed.waitingFor ?? parentParameterName}
+      waitingFor={waitingLabel}
       className={className}
     />
   );

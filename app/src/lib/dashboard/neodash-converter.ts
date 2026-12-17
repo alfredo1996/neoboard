@@ -5,6 +5,7 @@ import type {
 } from "@/lib/db/schema";
 import type { NeoboardExport } from "@/lib/dashboard/dashboard-export";
 import { randomId } from "@/lib/random-id";
+import { isParamUnset } from "@/lib/parameter/is-param-unset";
 
 const CHART_TYPE_MAP: Record<string, string> = {
   table: "table",
@@ -57,7 +58,7 @@ const DOWNGRADED_TYPES: Record<string, string> = {
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  return query.replace(/\$neodash_/g, "$param_");
+  return query.replaceAll("$neodash_", "$param_");
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +330,8 @@ interface NeoDashJson {
  * NeoDash didn't track the parameter type — the value shape is the only
  * hint we have. The user can change the type in the widget editor.
  */
-type ParameterSelectType = "select" | "text" | "multi-select" | "number-range";
+type ParameterSelectType =
+  "select" | "text" | "multi-select" | "number-range" | "date";
 
 export function inferParameterType(value: unknown): ParameterSelectType {
   if (Array.isArray(value)) return "multi-select";
@@ -356,6 +358,46 @@ export function extractParamReferences(queries: string[]): Set<string> {
     }
   }
   return names;
+}
+
+/** NeoDash selector `type` values that are not option lists. */
+const SELECTOR_TYPES: Record<string, ParameterSelectType> = {
+  "Free Text": "text",
+  "Date Picker": "date",
+};
+
+/**
+ * A NeoDash `select` report's settings as the chartOptions NeoBoard's
+ * parameter selector reads (#2682). The report's query lists the options: it
+ * becomes the seed query, with NeoDash's `$input` (the typed text) as
+ * `$param_search`. The query's rows already use NeoDash's `value` and
+ * `display` columns, which the seed reads. Undefined without a parameter name.
+ */
+function convertSelector(
+  query: string | undefined,
+  settings: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const raw = settings.parameterName;
+  if (typeof raw !== "string" || !raw) return undefined;
+  const type = typeof settings.type === "string" ? settings.type : "";
+  const multi = settings.multiSelector === true;
+  let parameterType: ParameterSelectType = multi ? "multi-select" : "select";
+  parameterType = SELECTOR_TYPES[type] ?? parameterType;
+  const chartOptions: Record<string, unknown> = {
+    parameterName: raw.replace(/^neodash_/, ""),
+    parameterType,
+  };
+  if (
+    (parameterType === "select" || parameterType === "multi-select") &&
+    query?.trim()
+  ) {
+    chartOptions.seedQuery = convertParamSyntax(query).replaceAll(
+      /\$input(?!\w)/g,
+      "$$param_search",
+    );
+    chartOptions.searchable = true;
+  }
+  return chartOptions;
 }
 
 export interface ConversionResult {
@@ -414,6 +456,8 @@ export function convertNeoDashWithNotes(
 ): ConversionResult {
   const nd = json as NeoDashJson;
   const notes: string[] = [];
+  // The dashboard's own selectors, by parameter name (#2682).
+  const ownSelectors = new Map<string, Record<string, unknown>[]>();
 
   const toFiniteNumber = (value: unknown, fallback: number): number =>
     typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -480,7 +524,12 @@ export function convertNeoDashWithNotes(
       }
 
       // Options NeoBoard reads from `settings.chartOptions`, not the root.
+      const selector =
+        chartType === "parameter-select"
+          ? convertSelector(report.query, reportSettings)
+          : undefined;
       const chartOptions = {
+        ...selector,
         // NeoDash "area" chart type → line with area fill
         ...(originalType === "area" ? { area: true } : {}),
         // NeoDash bar `groupMode` → NeoBoard `stackMode` (#1684). NeoDash
@@ -502,7 +551,10 @@ export function convertNeoDashWithNotes(
         id: widgetId,
         chartType,
         connectionId: defaultConnectionId,
-        query: isContentOnly ? "" : convertParamSyntax(report.query ?? ""),
+        query:
+          isContentOnly || selector
+            ? ""
+            : convertParamSyntax(report.query ?? ""),
         params: report.parameters ?? {},
         settings: {
           ...reportSettings,
@@ -516,6 +568,14 @@ export function convertNeoDashWithNotes(
           ...paramDefaults,
         },
       });
+
+      if (selector) {
+        const name = selector.parameterName as string;
+        ownSelectors.set(name, [
+          ...(ownSelectors.get(name) ?? []),
+          chartOptions,
+        ]);
+      }
 
       gridLayout.push({
         i: widgetId,
@@ -539,9 +599,29 @@ export function convertNeoDashWithNotes(
   // NeoBoard concept directly; the closest is a parameter-select widget
   // that produces the value when rendered. Prepend them as a "Filters"
   // page so they're visible before the data pages.
-  const filtersPage = buildFiltersPage(nd.settings?.parameters, pages, notes);
+  const filtersPage = buildFiltersPage(
+    nd.settings?.parameters,
+    pages,
+    notes,
+    ownSelectors,
+  );
   if (filtersPage) {
     pages.unshift(filtersPage);
+  }
+  // After the Filters page, so a renamed range parameter is named as it is read.
+  for (const copies of ownSelectors.values()) {
+    for (const opts of copies) {
+      const parent = soleParent(opts, pages);
+      if (parent) opts.parentParameterName = parent;
+    }
+  }
+  if (
+    "neodash_search" in (nd.settings?.parameters ?? {}) ||
+    ownSelectors.has("search")
+  ) {
+    notes.push(
+      "Parameter $param_search is the typed text of a selector in NeoBoard; a NeoDash parameter named neodash_search is shadowed by it",
+    );
   }
 
   const layout: DashboardLayoutV2 = {
@@ -568,14 +648,41 @@ export function convertNeoDashWithNotes(
  * Every string of a widget that can hold a `$param_` reference: its query, and
  * the markdown body / iframe URL of a content-only widget (#2681).
  */
-const CONTENT_KEYS = ["content", "url"] as const;
+const CONTENT_KEYS = ["content", "url", "seedQuery"] as const;
 
 function widgetParamStrings(w: DashboardWidget): string[] {
   const opts = (w.settings?.chartOptions ?? {}) as Record<string, unknown>;
+  const seed = typeof opts.seedQuery === "string" ? opts.seedQuery : "";
   return [
     w.query ?? "",
     ...CONTENT_KEYS.map((k) => (typeof opts[k] === "string" ? opts[k] : "")),
-  ];
+    // `$param_search` in a seed is the text typed into the selector.
+  ].map((q) => (q === seed ? q.replaceAll(/\$param_search(?!\w)/g, "") : q));
+}
+
+/**
+ * The one other parameter a selector's seed query reads, which makes it a
+ * cascade on that parameter; none when it reads zero or several. A multi-select
+ * is never the parent: a cascade binds one value.
+ */
+function soleParent(
+  opts: Record<string, unknown>,
+  pages: { widgets: DashboardWidget[] }[],
+): string | undefined {
+  const others = extractParamReferences([
+    typeof opts.seedQuery === "string" ? opts.seedQuery : "",
+  ]);
+  others.delete(opts.parameterName as string);
+  others.delete("search");
+  if (others.size !== 1) return undefined;
+  const [name] = others;
+  const isMulti = pages
+    .flatMap((p) => p.widgets)
+    .some((w) => {
+      const o = w.settings?.chartOptions as Record<string, unknown> | undefined;
+      return o?.parameterName === name && o.parameterType === "multi-select";
+    });
+  return isMulti ? undefined : name;
 }
 
 function rewriteWidgetParams(
@@ -583,12 +690,19 @@ function rewriteWidgetParams(
   ref: RegExp,
   replacement: string,
 ): void {
-  if (w.query) w.query = w.query.replace(ref, replacement);
+  if (w.query) w.query = w.query.replaceAll(ref, replacement);
   const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
   if (!opts) return;
+  // `$param_search` in a seed is the typed text, whatever a parameter is named.
+  const keepSearch = (m: string) =>
+    m === "$param_search" ? m : replacement.replaceAll("$$", "$");
   for (const k of CONTENT_KEYS) {
     const v = opts[k];
-    if (typeof v === "string") opts[k] = v.replace(ref, replacement);
+    if (typeof v !== "string") continue;
+    opts[k] =
+      k === "seedQuery"
+        ? v.replaceAll(ref, keepSearch)
+        : v.replaceAll(ref, replacement);
   }
 }
 
@@ -645,6 +759,24 @@ function rangeFilterName(
 }
 
 /**
+ * The dashboard's own selector sets the parameter, so no second, empty one
+ * sits beside it: it takes the NeoDash default. An empty one is "no value"
+ * (what the selector holds anyway); what it means in NeoDash is #2683.
+ */
+function carryOwnDefaults(
+  params: Record<string, unknown>,
+  ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
+): void {
+  for (const [rawName, value] of Object.entries(params)) {
+    if (isParamUnset(value)) continue;
+    for (const opts of ownSelectors.get(rawName.replace(/^neodash_/, "")) ??
+      []) {
+      opts.defaultValue = value;
+    }
+  }
+}
+
+/**
  * Build the auto-generated "Filters" page from NeoDash's dashboard-wide
  * parameters. Returns null when no widgets would be created (no params
  * referenced in any query, or no params at all).
@@ -658,6 +790,7 @@ function buildFiltersPage(
   ndParams: Record<string, unknown> | undefined,
   pages: { widgets: DashboardWidget[] }[],
   notes: string[],
+  ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
 ): {
   id: string;
   title: string;
@@ -677,12 +810,19 @@ function buildFiltersPage(
   const widgets: DashboardWidget[] = [];
   const gridLayout: GridLayoutItem[] = [];
 
+  carryOwnDefaults(params, ownSelectors);
+
   // 1. Iterate defined params: create if referenced, drop if not.
   for (const rawName of Object.keys(params)) {
     const value = params[rawName];
     const paramName = rawName.startsWith("neodash_")
       ? rawName.slice("neodash_".length)
       : rawName;
+
+    // The dashboard's own selector sets it: no second, empty one beside it.
+    // It takes the NeoDash default. An empty one is "no value" (what the
+    // selector holds anyway); what it means in NeoDash is #2683.
+    if (ownSelectors.has(paramName)) continue;
 
     if (!referenced.has(paramName)) {
       notes.push(
@@ -713,7 +853,8 @@ function buildFiltersPage(
   for (const paramName of referenced) {
     if (
       definedNames.has(paramName) ||
-      definedNames.has("neodash_" + paramName)
+      definedNames.has("neodash_" + paramName) ||
+      ownSelectors.has(paramName)
     ) {
       continue;
     }

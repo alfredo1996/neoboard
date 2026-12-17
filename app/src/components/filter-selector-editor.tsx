@@ -3,6 +3,8 @@
 import { ParamLabelScope } from "@neoboard/components";
 import type { FilterEditor } from "@neoboard/components/kit";
 import { ChartRenderer } from "@/components/chart-renderer";
+import { ParameterSourceMapContext } from "@/components/parameters/parameter-source-map-context";
+import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
 import type { DashboardFilter } from "@/lib/parameter/dashboard-filters";
 
 type Selector = NonNullable<DashboardFilter["selector"]>;
@@ -67,15 +69,19 @@ function SelectorEditor({
 export function filterSelectorEditor(
   selector: DashboardFilter["selector"],
   onJump: (pageId: string | undefined, widgetId: string) => void,
+  parameterSourceMap?: ParameterSourceMap,
 ): FilterEditor | undefined {
   if (!selector) return undefined;
+  // The popover sits outside the card, so it brings the page's selector titles itself.
   return ({ close, closeAll, label }) => (
-    <SelectorEditor
-      selector={selector}
-      onJump={onJump}
-      close={close}
-      closeAll={closeAll}
-      label={label}
-    />
+    <ParameterSourceMapContext.Provider value={parameterSourceMap}>
+      <SelectorEditor
+        selector={selector}
+        onJump={onJump}
+        close={close}
+        closeAll={closeAll}
+        label={label}
+      />
+    </ParameterSourceMapContext.Provider>
   );
 }

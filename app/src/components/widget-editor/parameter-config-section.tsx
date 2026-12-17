@@ -7,6 +7,7 @@ import { normalizeParamName } from "@/lib/parameter/normalize-param-name";
 import {
   buildSeedExtraParams,
   useCascadeParent,
+  useSeedParams,
 } from "@/components/parameters/use-seed-query-options";
 import {
   Calendar,
@@ -176,15 +177,21 @@ function missingParentHint(
   parentParameterName: string | undefined,
   cascade: { parentValue: string | undefined; nonScalar: boolean },
   isLabMode: boolean,
+  missingParam?: string,
 ): string | undefined {
-  if (!parentParameterName || cascade.parentValue) return undefined;
-  if (isLabMode) {
-    return `Test Seed Query needs a ${parentParameterName} value, which a dashboard sets`;
+  if (parentParameterName && !cascade.parentValue) {
+    if (isLabMode) {
+      return `Test Seed Query needs a ${parentParameterName} value, which a dashboard sets`;
+    }
+    if (cascade.nonScalar) {
+      return `A cascade needs a single ${parentParameterName} value; the dashboard's is a list or range`;
+    }
+    return `Pick a ${parentParameterName} value on the dashboard first`;
   }
-  if (cascade.nonScalar) {
-    return `A cascade needs a single ${parentParameterName} value; the dashboard's is a list or range`;
-  }
-  return `Pick a ${parentParameterName} value on the dashboard first`;
+  // Another parameter the seed reads (#2682).
+  return missingParam
+    ? `Pick a ${missingParam} value on the dashboard first`
+    : undefined;
 }
 
 export function ParameterConfigSection({
@@ -222,7 +229,19 @@ export function ParameterConfigSection({
   const parentParameterName =
     (chartOptions.parentParameterName as string) || undefined;
   const cascade = useCascadeParent(isLabMode ? undefined : parentParameterName);
-  const parentHint = missingParentHint(parentParameterName, cascade, isLabMode);
+  const seedQueryText = (chartOptions.seedQuery as string | undefined) ?? "";
+  // The other `$param_` values the seed reads; none in the Widget Library.
+  const bound = useSeedParams(
+    isLabMode ? undefined : seedQueryText,
+    parentParameterName,
+    (chartOptions.parameterName as string) || undefined,
+  );
+  const parentHint = missingParentHint(
+    parentParameterName,
+    cascade,
+    isLabMode,
+    bound.missing[0],
+  );
   // A value of one granularity means nothing in another, so the selector's
   // value and its default are cleared (#2629).
   const changeGranularity = (v: string) => {
@@ -475,7 +494,10 @@ export function ParameterConfigSection({
                 // the cascade parent, and param_search when the seed consumes
                 // it (#1951, #2043). Same helper, so the two cannot drift.
                 const params = buildSeedExtraParams(
-                  parentParameterName ? cascade.parentParams : {},
+                  {
+                    ...(parentParameterName ? cascade.parentParams : {}),
+                    ...bound.params,
+                  },
                   (chartOptions.searchable as boolean | undefined) ?? true,
                   sq,
                   "",

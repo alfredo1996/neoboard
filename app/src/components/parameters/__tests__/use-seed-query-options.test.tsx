@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useParameterStore } from "@/stores/parameter-store";
+import type { ParameterType } from "@/stores/parameter-store";
 import { useConnectionStatusStore } from "@/stores/connection-status-store";
 import { ConnectorUnavailableError } from "@/lib/api/api-client";
 import { useDashboardStore } from "@/stores/dashboard-store";
@@ -679,7 +680,7 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         undefined,
         false,
         undefined,
-        "sel",
+        { savedId: "sel" },
       ),
     );
     expect(lastCallArgs()[6]).toEqual({
@@ -698,9 +699,72 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         undefined,
         false,
         undefined,
-        "sel",
+        { savedId: "sel" },
       ),
     );
     expect(lastCallArgs()[6]).toBeUndefined();
+  });
+});
+
+describe("useSeedQueryOptions — every $param_ the seed reads is bound (#2682)", () => {
+  const set = (name: string, value: unknown, type: ParameterType = "select") =>
+    useParameterStore
+      .getState()
+      .setParameter(name, value, "W", name, type, "selector-widget");
+  const run = (seed: string, parent?: string) =>
+    renderHook(() =>
+      useSeedQueryOptions("select", "conn-1", seed, parent, false),
+    );
+  beforeEach(() => {
+    seedQuerySpy.mockClear();
+    useParameterStore.getState().clearAll();
+  });
+  afterEach(() => useParameterStore.getState().setOptionalNames(new Map()));
+
+  it("sends each referenced value, a list as a list, and nothing the seed does not read", () => {
+    set("a", "x");
+    set("b", ["p", "q"], "multi-select");
+    set("unrelated", "z");
+    run("MATCH (n) WHERE n.a = $param_a AND n.b IN $param_b RETURN n");
+    const [, , enabled, extraParams] = lastCallArgs();
+    expect(enabled).toBe(true);
+    expect(extraParams).toEqual({ param_a: "x", param_b: ["p", "q"] });
+  });
+
+  it("waits while a required one is unset, binds an optional empty one to null", () => {
+    set("a", "x");
+    run("RETURN $param_a, $param_b");
+    expect(lastCallArgs()[2]).toBe(false);
+
+    useParameterStore.getState().setOptionalNames(new Map([["b", "All"]]));
+    run("RETURN $param_a, $param_b");
+    const [, , enabled, extraParams] = lastCallArgs();
+    expect(enabled).toBe(true);
+    expect(extraParams).toEqual({ param_a: "x", param_b: null });
+  });
+
+  it("names the parameter it waits for, none once it is ready", () => {
+    const { result } = run("RETURN $param_a");
+    expect(result.current.waitingFor).toBe("a");
+    act(() => set("a", "x"));
+    expect(result.current.waitingFor).toBeUndefined();
+  });
+
+  it("never waits for its own parameter, which only the selector can set", () => {
+    const { result } = renderHook(() =>
+      useSeedQueryOptions(
+        "select",
+        "conn-1",
+        "RETURN $param_self",
+        undefined,
+        false,
+        undefined,
+        { parameterName: "self" },
+      ),
+    );
+    const [, , enabled, extraParams] = lastCallArgs();
+    expect(enabled).toBe(true);
+    expect(extraParams).toEqual({ param_self: null });
+    expect(result.current.waitingFor).toBeUndefined();
   });
 });

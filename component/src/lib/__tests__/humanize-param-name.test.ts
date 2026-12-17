@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   humanizeParamName,
+  parentHintName,
   pickPrompt,
   typePrompt,
 } from "../humanize-param-name";
@@ -59,5 +60,11 @@ describe("humanizeParamName (#2213)", () => {
     ["XMLHttpRequest", "Xml http request"],
   ])("%j -> %j", (input, expected) => {
     expect(humanizeParamName(input)).toBe(expected);
+  });
+});
+
+describe("parentHintName", () => {
+  it("returns a resolved waiting label as it is, never re-humanized", () => {
+    expect(parentHintName("KPI", undefined, "continent")).toBe("KPI");
   });
 });

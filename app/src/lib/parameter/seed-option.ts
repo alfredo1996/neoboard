@@ -26,7 +26,8 @@ export function seedRowToOption(row: unknown): ParamSelectorOption {
       : { value: row };
   const keys = Object.keys(r);
   const valueKey = "value" in r ? "value" : (keys[0] ?? "");
-  const labelKey = "label" in r ? "label" : (keys[1] ?? valueKey);
+  const labelKey =
+    ["label", "display"].find((k) => k in r) ?? keys[1] ?? valueKey;
   const rawValue = seedScalar(r[valueKey]);
   const value = String(rawValue ?? "");
   return { value, label: String(seedScalar(r[labelKey]) ?? value), rawValue };
