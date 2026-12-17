@@ -172,19 +172,24 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       .click();
     await page.getByRole("option", { name: "neoboard", exact: true }).click();
 
-    // Two notes: the Model pane's and Describe's.
-    await expect(dialog.getByRole("note")).toHaveCount(2);
     await expect(
       dialog.getByText(
-        "This model describes the connection's default database, not neoboard.",
+        "The Model describes the connection’s default database; this widget runs on “neoboard”.",
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(
-      dialog.getByRole("textbox", {
-        name: "Describe the chart you want",
-        exact: true,
-      }),
-    ).toHaveCount(0);
+    // Describe stays, greyed, with its reason linked (as Build does).
+    const describe = dialog.getByRole("textbox", {
+      name: "Describe the chart you want",
+      exact: true,
+    });
+    await expect(describe).toBeDisabled();
+    await expect(describe).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+    await expect(dialog.locator("#describe-override-note")).toHaveText(
+      "Describe works on the connection’s default database; this widget runs on “neoboard”. Clear Database to describe.",
+    );
   });
 });

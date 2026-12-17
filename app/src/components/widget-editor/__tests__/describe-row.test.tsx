@@ -47,12 +47,56 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("DescribeRow", () => {
-  it("is not offered on a widget database override, and says why (#2665)", () => {
+  it("is visible but disabled on a widget database override, with the reason linked (#2665)", () => {
     fetchMock.mockImplementation(async () => available(true));
     setup({ database: "other" });
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Write query" })).toBeNull();
-    expect(screen.getByRole("note")).toHaveTextContent("default database");
+    expect(field()).toBeDisabled();
+    expect(write()).toBeDisabled();
+    const reason =
+      "Describe works on the connection’s default database; this widget runs on “other”. Clear Database to describe.";
+    expect(screen.getByText(reason)).toHaveAttribute(
+      "id",
+      "describe-override-note",
+    );
+    expect(field()).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+    expect(write()).toHaveAttribute(
+      "aria-describedby",
+      "describe-override-note",
+    );
+  });
+
+  it("drops an answer that arrives after the database changed (#2665)", async () => {
+    let resolve!: (r: Response) => void;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method !== "POST"
+        ? available(true)
+        : new Promise<Response>((r) => (resolve = r)),
+    );
+    const onWritten = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const ui = (database: string) => (
+      <QueryClientProvider client={client}>
+        <DescribeRow
+          connectionId="c1"
+          database={database}
+          chartType="bar"
+          onWritten={onWritten}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(""));
+    fireEvent.change(field(), { target: { value: "movies" } });
+    await waitFor(() => expect(write()).toBeEnabled());
+    fireEvent.click(write());
+    rerender(ui("other"));
+    resolve(json(200, { data: { query: "MATCH (n) RETURN n", terms: [] } }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onWritten).not.toHaveBeenCalled();
   });
 
   it("renders nothing for a form widget", () => {
@@ -85,6 +129,7 @@ describe("DescribeRow", () => {
     const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
     expect(JSON.parse(post[1].body)).toEqual({
       connectionId: "c1",
+      database: "",
       chartType: "bar",
       sentence: "movies per year",
     });

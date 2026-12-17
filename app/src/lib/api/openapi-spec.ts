@@ -1194,7 +1194,7 @@ const SPEC = {
             "#/components/schemas/GeneratedQuery",
           ),
           400: describeRefusal(
-            "Not a valid request (the form chart type, an empty or over-long sentence), or `error.details.reason` is `not_configured`: the workspace has no model provider saved.",
+            "Not a valid request (the form chart type, an empty or over-long sentence), `error.details.reason` is `not_configured` (the workspace has no model provider saved), or `database_override`: the body names a `database`, and the model is the connection's default database's.",
           ),
           401: R.unauthorized,
           403: R.forbidden,
@@ -3590,6 +3590,11 @@ const SPEC = {
             description: "Any chart type but `form`.",
           },
           sentence: { type: "string", minLength: 1, maxLength: 500 },
+          database: {
+            type: "string",
+            description:
+              "The widget's own database. Optional; empty or absent is the connection's default. Any other value is refused with `database_override` (#2665).",
+          },
         },
       },
       GeneratedQuery: {

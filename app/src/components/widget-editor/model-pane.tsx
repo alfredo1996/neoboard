@@ -438,8 +438,8 @@ export function ModelPane({
         <div className="min-h-0 overflow-y-auto p-1">
           {database && (
             <p role="note" className="p-3 text-xs text-muted-foreground">
-              This model describes the connection&apos;s default database, not{" "}
-              {database}.
+              The Model describes the connection’s default database; this widget
+              runs on “{database}”.
             </p>
           )}
           {body()}

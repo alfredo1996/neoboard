@@ -196,7 +196,6 @@ export function QueryEditorPanel({
   // The last Describe's note lives in the store, so it outlasts this panel's
   // unmounting when the user visits Style or Behavior (#2418).
   const note = useWidgetEditorStore((s) => s.describeNote);
-  const database = useWidgetEditorStore((s) => s.database);
   const writeDescribed = useWidgetEditorStore((s) => s.writeDescribed);
   const restoreDescribed = useWidgetEditorStore((s) => s.restoreDescribed);
   // Prefetch schema for autocompletion. The hook caches for 10 min

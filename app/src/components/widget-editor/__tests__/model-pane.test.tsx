@@ -345,7 +345,7 @@ describe("ModelPane on a widget database override (#2665)", () => {
   it("says the Model describes the default database", () => {
     setup("cypher", false, true, "other");
     expect(screen.getByRole("note")).toHaveTextContent(
-      "describes the connection's default database",
+      "The Model describes the connection’s default database; this widget runs on “other”.",
     );
   });
   it("shows no notice on the default database", () => {

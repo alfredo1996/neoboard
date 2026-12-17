@@ -65,7 +65,13 @@ function messageFor(
 
 /** One sentence in, one query out. Throws `DescribeError`, or the abort error. */
 export async function generateQuery(
-  input: { connectionId: string; chartType: string; sentence: string },
+  input: {
+    connectionId: string;
+    /** The widget's own database; "" is the default (#2665). */
+    database: string;
+    chartType: string;
+    sentence: string;
+  },
   signal: AbortSignal,
 ): Promise<GeneratedQuery> {
   const res = await fetch(URL, {

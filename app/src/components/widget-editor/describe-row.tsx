@@ -16,6 +16,12 @@ const HELP =
 const NO_PROVIDER =
   "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
 
+const OVERRIDE_ID = "describe-override-note";
+
+/** The reason Describe is off for a widget that sets its own Database (#2665). */
+export const describeOverrideNote = (database: string) =>
+  `Describe works on the connection’s default database; this widget runs on “${database}”. Clear Database to describe.`;
+
 export interface DescribeRowProps {
   readonly connectionId: string;
   /** The widget's own database; "" is the connection's default (#2665). */
@@ -47,27 +53,26 @@ export function DescribeRow({
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
 
-  // A call is for one connection and one chart type: when either changes, or
-  // the editor closes, it is abandoned and its answer dropped (#2418).
-  useEffect(() => () => controller.current?.abort(), [connectionId, chartType]);
+  // A call is for one connection, one database and one chart type: when any
+  // changes, or the editor closes, it is abandoned and its answer dropped
+  // (#2418, #2665).
+  useEffect(
+    () => () => controller.current?.abort(),
+    [connectionId, database, chartType],
+  );
 
   if (chartType === "form") return null;
-  // The model is the default database's: not sent for another one (#2665).
-  if (database) {
-    return (
-      <p role="note" className="text-xs text-muted-foreground">
-        Describe is off: the model describes the connection&apos;s default
-        database, and this widget runs on another one.
-      </p>
-    );
-  }
 
   const noProvider = available === false;
   const noConnection = !connectionId;
-  const disabled = noProvider || noConnection;
+  // The model is the default database's: no sentence for another one (#2665).
+  const overridden = !!database;
+  const disabled = noProvider || noConnection || overridden;
   let help = HELP;
   if (noProvider) help = NO_PROVIDER;
   if (noConnection) help = "Choose a connection first.";
+  if (overridden) help = describeOverrideNote(database);
+  const describedBy = overridden ? OVERRIDE_ID : undefined;
 
   function write() {
     if (pending || disabled || !sentence.trim()) return;
@@ -75,7 +80,7 @@ export function DescribeRow({
     controller.current = ctl;
     setPending(true);
     setError(null);
-    generateQuery({ connectionId, chartType, sentence }, ctl.signal)
+    generateQuery({ connectionId, database, chartType, sentence }, ctl.signal)
       .then((out) => {
         if (!ctl.signal.aborted) onWritten(out.query, out.terms);
       })
@@ -104,6 +109,7 @@ export function DescribeRow({
           value={sentence}
           maxLength={500}
           disabled={disabled}
+          aria-describedby={describedBy}
           onChange={(e) => setSentence(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -125,6 +131,7 @@ export function DescribeRow({
           <Button
             type="button"
             disabled={disabled || !sentence.trim()}
+            aria-describedby={describedBy}
             onClick={write}
           >
             Write query
@@ -138,7 +145,9 @@ export function DescribeRow({
           {error}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">{help}</p>
+        <p id={describedBy} className="text-xs text-muted-foreground">
+          {help}
+        </p>
       )}
     </div>
   );

@@ -305,6 +305,16 @@ test("a widget on its own database has Build greyed, with the reason", async ({
   await expect(dialog.locator("#build-override-note")).toHaveText(
     `Build works on the connection’s default database; this widget runs on “${name}”. Clear Database to build.`,
   );
+  // Describe follows the same pattern: visible, disabled, reason linked (#2665).
+  await expect(
+    dialog.getByRole("textbox", {
+      name: "Describe the chart you want",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  await expect(dialog.locator("#describe-override-note")).toHaveText(
+    `Describe works on the connection’s default database; this widget runs on “${name}”. Clear Database to describe.`,
+  );
   if (SHOTS) {
     await page.screenshot({ path: `${SHOTS}/override-${SCHEME}.png` });
   }

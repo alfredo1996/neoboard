@@ -2188,6 +2188,7 @@ describe("POST /api/ai/generate-query (#2418)", () => {
 
   it.each([
     ["400", "not_configured"],
+    ["400", "database_override"],
     ["408", "timeout"],
     ["413", "model_too_large"],
     ["422", "not_a_query"],

@@ -36,6 +36,7 @@ NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the edit
 - **A selector's list says "Loading…" while its options query runs**, in the dropdown and in a filter's popover, instead of showing nothing or "No options found." (#2675).
 - **A grouped table keeps its groups when its rows refresh** (#2634).
 - **An imported NeoDash table action is clickable on its field column only** and sets the value column (#2631).
+- **A widget on its own database is no longer offered the default database's Model**: the Model pane says whose it is, and Build and Describe stay visible, greyed, with the reason (#2665).
 - **Selectors in a titled card draw no label line**, so a row of cards lines up (#2645).
 
 ### Upgrading
