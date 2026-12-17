@@ -1719,6 +1719,28 @@ describe("GraphChart look (#2229)", () => {
       expect(setZoom).toHaveBeenCalledWith(0.8);
     });
 
+    it("steps back only after NVL's own next frame has applied the fit (#2664)", () => {
+      const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+      render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+      const setZoom = vi.fn();
+      (capturedProps.ref as { current: unknown }).current = {
+        fit: vi.fn(),
+        setZoom,
+        getScale: () => 1,
+      };
+      const queue: FrameRequestCallback[] = [];
+      const frame = vi
+        .spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation((cb) => queue.push(cb));
+      fireEvent.click(screen.getByLabelText("Fit graph"));
+      // setZoom drops a fit NVL has not applied yet: one frame is too soon.
+      queue.splice(0).forEach((cb) => cb(0));
+      expect(setZoom).not.toHaveBeenCalled();
+      queue.splice(0).forEach((cb) => cb(0));
+      frame.mockRestore();
+      expect(setZoom).toHaveBeenCalledWith(0.8);
+    });
+
     it("draws no colour legend when showLegend is false (#2664)", () => {
       const { rerender } = render(
         <GraphChart nodes={movies} edges={twoRels} />,

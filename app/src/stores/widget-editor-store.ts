@@ -75,6 +75,8 @@ export interface SavedBuild {
   query: string;
 }
 
+const isObject = (v: unknown) => typeof v === "object" && v !== null;
+
 /** A stored value is data from outside: only a well-formed save is taken. */
 function parseSavedBuild(raw: unknown): SavedBuild | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -88,12 +90,15 @@ function parseSavedBuild(raw: unknown): SavedBuild | null {
     path === null ||
     (typeof path === "object" &&
       typeof path.start === "string" &&
-      Array.isArray(path.steps));
+      Array.isArray(path.steps) &&
+      path.steps.every(isObject));
   const ok =
     typeof merged.shape === "string" &&
     pathOk &&
     Array.isArray(merged.fields) &&
-    Array.isArray(merged.filters);
+    merged.fields.every(isObject) &&
+    Array.isArray(merged.filters) &&
+    merged.filters.every(isObject);
   return ok ? { state: merged, query } : null;
 }
 

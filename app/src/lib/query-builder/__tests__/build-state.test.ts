@@ -113,6 +113,48 @@ describe("modelGraph placement", () => {
     const spots = new Set(g.nodes.map((n) => `${n.x},${n.y}`));
     expect(spots.size).toBe(4);
   });
+
+  // A node is 80 across from its centre ("large" 1.6 × 50).
+  const overlaps = (g: ReturnType<typeof modelGraph>) => {
+    let n = 0;
+    g.nodes.forEach((a, i) =>
+      g.nodes.slice(i + 1).forEach((b) => {
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 160) n++;
+      }),
+    );
+    return n;
+  };
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 12, 20, 50])(
+    "never lets %i entities overlap",
+    (count) => {
+      const keys = Array.from({ length: count }, (_, i) => `E${i}`);
+      const g = modelGraph([
+        ...keys.map(ent),
+        ...keys.slice(1).map((k, i) => rel(`R${i}`, keys[0], k)),
+      ]);
+      expect(g.nodes).toHaveLength(count);
+      expect(overlaps(g)).toBe(0);
+    },
+  );
+
+  it("does not take a self-loop for the pair", () => {
+    const g = modelGraph([
+      ent("A"),
+      ent("B"),
+      ent("C"),
+      rel("PARENT", "A", "A"),
+      rel("LOOP", "A", "A"),
+      rel("KNOWS", "B", "C"),
+    ]);
+    const at = (id: string) => g.nodes.find((n) => n.id === id)!;
+    expect(at("B").y).toBe(at("C").y);
+  });
+
+  it("keeps the nodes in the order of the Model", () => {
+    const g = modelGraph([ent("A"), ent("B"), ent("C"), rel("R", "B", "C")]);
+    expect(g.nodes.map((n) => n.id)).toEqual(["A", "B", "C"]);
+  });
 });
 
 describe("pathHighlight", () => {

@@ -453,7 +453,7 @@ export function QueryEditorPanel({
         }
       />
       {/* Mounted before the note, so a screen reader announces it (#2664). */}
-      <output className="block empty:m-0">
+      <output className="block empty:!m-0">
         {note && (
           <div
             className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground"

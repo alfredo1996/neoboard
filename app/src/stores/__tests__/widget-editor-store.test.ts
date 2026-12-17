@@ -972,6 +972,9 @@ describe("card options (#2394)", () => {
         { ...picks, path: { start: 4, steps: [] } },
       ],
       ["filters that are not a list", { ...picks, filters: "x" }],
+      ["a null filter", { ...picks, filters: [null] }],
+      ["a null step", { ...picks, path: { start: "A", steps: [null] } }],
+      ["a null field", { ...picks, fields: [null] }],
     ])(
       "drops an imported save with %s instead of crashing the window",
       (_n, state) => {

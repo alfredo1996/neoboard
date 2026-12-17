@@ -107,6 +107,38 @@ function Body({
     onClose();
   };
 
+  // What fills the picks column: why nothing can be drawn, the picks, or a wait.
+  const lines = () => {
+    if (cannotDraw) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          This connection cannot draw a {chartType} from a path, so Build has
+          nothing to write for it. Choose another chart type, or write the
+          query.
+        </p>
+      );
+    }
+    if (answer && state.path) {
+      return (
+        <BuildLines
+          state={state}
+          options={answer}
+          chartType={chartType}
+          selectors={selectors}
+          onChange={change}
+        />
+      );
+    }
+    if (optionsQuery.isError) return null;
+    return (
+      <p className="text-sm text-muted-foreground">
+        {draft.path
+          ? "Loading what this path offers…"
+          : "Pick an entity on the map to begin."}
+      </p>
+    );
+  };
+
   return (
     <>
       <div className="flex items-baseline gap-3 border-b px-6 py-4">
@@ -172,29 +204,7 @@ function Body({
               </Button>
             </div>
           )}
-          {cannotDraw ? (
-            <p className="text-sm text-muted-foreground">
-              This connection cannot draw a {chartType} from a path, so Build
-              has nothing to write for it. Choose another chart type, or write
-              the query.
-            </p>
-          ) : answer && state.path ? (
-            <BuildLines
-              state={state}
-              options={answer}
-              chartType={chartType}
-              selectors={selectors}
-              onChange={change}
-            />
-          ) : (
-            !optionsQuery.isError && (
-              <p className="text-sm text-muted-foreground">
-                {draft.path
-                  ? "Loading what this path offers…"
-                  : "Pick an entity on the map to begin."}
-              </p>
-            )
-          )}
+          {lines()}
           {built.isError && (
             <p role="alert" className="text-sm text-destructive">
               {built.error.message}

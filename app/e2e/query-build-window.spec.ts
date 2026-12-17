@@ -3,6 +3,7 @@ import {
   test,
   expect,
   ALICE,
+  BOB,
   SEEDED_PG_OPTION,
   createTestDashboard,
   editingCrumb,
@@ -294,6 +295,8 @@ test("a widget on its own database has Build greyed, with the reason", async ({
   const name = ((await db.textContent()) ?? "").trim();
   await db.click();
   await expect(button(dialog, "Build…")).toBeDisabled();
+  // The empty note region adds no gap under the editor (it once added 6 px).
+  await expect(dialog.locator("output").first()).toHaveCSS("margin-top", "0px");
   await expect(dialog.locator("#build-override-note")).toHaveText(
     `Build works on the connection’s default database; this widget runs on “${name}”. Clear Database to build.`,
   );
@@ -321,8 +324,15 @@ test("a viewer sees the built chart wait for the selector, then draw once it is 
   await expect(dialog).toBeHidden();
   await saveDashboard(page);
 
-  // The saved dashboard, opened to be read: the selector is unset.
-  await page.goto(page.url().replace(/\/edit$/, ""));
+  // The saved dashboard, read by Bob: shared with him as a viewer, not his own.
+  const id = /\/([^/]+)\/edit$/.exec(page.url())?.[1] ?? "";
+  const share = await page.request.post(`/api/dashboards/${id}/share`, {
+    data: { email: BOB.email, role: "viewer" },
+  });
+  expect(share.ok()).toBeTruthy();
+  await authPage.logout();
+  await authPage.login(BOB.email, BOB.password);
+  await page.goto(`/${id}`);
   const bar = page.locator("[data-widget-id]").filter({ hasText: BAR_TITLE });
   await expect(
     bar.getByText("Pick a year above to see this.", { exact: true }),

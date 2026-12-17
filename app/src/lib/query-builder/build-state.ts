@@ -200,14 +200,20 @@ export function modelGraph(terms: ModelTerm[]) {
 /**
  * Where each entity sits (#2664). The pair with most relationships between
  * them goes side by side on one row, far enough apart for every name to lie
- * flat between them; the others fan out above and below the row.
- * ponytail: a heuristic for the few entities a Model usually has; a large
- * Model wants a real layout.
+ * flat between them; the others fan out above and below the row. When that
+ * would put two entities closer than a node and a gap, they stand on a ring
+ * wide enough to keep that distance instead (the map's zoom does the rest).
+ * ponytail: a heuristic; a Model of hundreds wants a real layout.
  */
 const SPAN = 520;
-function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
+// A node is 80 from its centre ("large" 1.6 × the fixed value 50).
+const CLEAR = 2 * 80 + 120;
+type Spot = { x: number; y: number };
+
+function handPlace(nodes: Array<{ id: string }>, edges: ModelEdge[]) {
   const weight = new Map<string, number>();
   for (const e of edges) {
+    if (e.source === e.target) continue; // a loop is no pair
     const k = JSON.stringify([e.source, e.target].sort());
     weight.set(k, (weight.get(k) ?? 0) + 1);
   }
@@ -218,14 +224,35 @@ function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
   // Without a pair, the first two entities are the row.
   const row = first.length ? first : nodes.slice(0, 2);
   const others = first.length ? rest : nodes.slice(2);
-  return [
-    ...row.map((n, i) => ({ ...n, x: i * SPAN, y: 0 })),
-    ...others.map((n, i) => ({
-      ...n,
+  const spots = new Map<string, Spot>();
+  row.forEach((n, i) => spots.set(n.id, { x: i * SPAN, y: 0 }));
+  others.forEach((n, i) =>
+    spots.set(n.id, {
       x: (SPAN * (i + 1)) / (others.length + 1),
       y: (i % 2 === 0 ? -1 : 1) * SPAN * 0.5,
-    })),
-  ].sort((a, b) => nodes.indexOf(a) - nodes.indexOf(b));
+    }),
+  );
+  return spots;
+}
+
+function ring(nodes: Array<{ id: string }>) {
+  const r = CLEAR / (2 * Math.sin(Math.PI / nodes.length));
+  return new Map<string, Spot>(
+    nodes.map((n, i) => {
+      const a = (2 * Math.PI * i) / nodes.length;
+      return [n.id, { x: r * Math.cos(a), y: r * Math.sin(a) }];
+    }),
+  );
+}
+
+function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
+  let spots = handPlace(nodes, edges);
+  const all = [...spots.values()];
+  const crowded = all.some((a, i) =>
+    all.slice(i + 1).some((b) => Math.hypot(a.x - b.x, a.y - b.y) < CLEAR),
+  );
+  if (crowded) spots = ring(nodes);
+  return nodes.map((n) => ({ ...n, ...spots.get(n.id)! }));
 }
 
 function drawGraph(terms: ModelTerm[]) {

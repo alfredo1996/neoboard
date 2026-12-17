@@ -594,8 +594,11 @@ function GraphChartInner({
     // NVL fits the nodes alone; a self-loop and the outer rings draw past
     // them, so step back a little rather than clip them.
     nvl.fit(ids, { animated: false });
-    // The fit lands on the next frame: read its zoom after it.
-    requestAnimationFrame(() => nvl.setZoom(nvl.getScale() * FIXED_FIT_ROOM));
+    // NVL applies the fit in its own next frame, and setZoom drops a fit not
+    // yet applied: wait two frames, then read the fitted zoom.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => nvl.setZoom(nvl.getScale() * FIXED_FIT_ROOM)),
+    );
   }, [fixedPositions]);
 
   /** Multiplier applied to the current zoom level on each zoom button press. */
