@@ -67,7 +67,11 @@ const {
   /** Edit Template's save (#2076). */
   updateTemplate: vi.fn(),
   /** What Test Seed Query returns, and the options the preview is given (#2104). */
-  seed: {} as { data?: unknown; previewOptions?: unknown },
+  seed: {} as {
+    data?: unknown;
+    previewOptions?: unknown;
+    provider?: boolean;
+  },
   /** What useConnectors answers. One object, so `data` keeps its identity
    *  across renders as TanStack's does. */
   connectorList: { data: [] as unknown[] },
@@ -339,7 +343,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 }));
 // The Describe row asks whether a provider is saved; no provider here (#2418).
 vi.mock("@/hooks/use-generate-query", () => ({
-  useDescribeAvailable: () => ({ data: false }),
+  useDescribeAvailable: () => ({ data: seed.provider ?? false }),
   generateQuery: vi.fn(),
   DescribeError: class extends Error {},
 }));
@@ -384,16 +388,22 @@ vi.mock("../widget-editor/model-pane", async (orig) => ({
   ...(await orig<typeof import("../widget-editor/model-pane")>()),
   ModelPane: ({
     language,
+    database,
     onInsert,
     onRun,
     tabs,
   }: {
     language: string;
+    database: string;
     onInsert: (t: string) => void;
     onRun: () => void;
     tabs: React.ReactNode;
   }) => (
-    <div data-testid="model-pane" data-language={language}>
+    <div
+      data-testid="model-pane"
+      data-language={language}
+      data-database={database}
+    >
       {tabs}
       <button type="button" onClick={onRun}>
         Run
@@ -776,6 +786,56 @@ describe("WidgetEditorModal — a parameter selector's database (#1824)", () => 
 // #1951: the Widget Library has no dashboard, and the parameter store still
 // holds the last one's values, so neither the Test Seed Query check nor the
 // preview may bind a cascade parent there.
+describe("WidgetEditorModal — a stored database on a connection with per-card databases off (#2665)", () => {
+  afterEach(() => {
+    seed.provider = undefined;
+    connectorList.data = [];
+  });
+
+  it("is no override: no note, the Model gets no database, and Describe stays usable", async () => {
+    seed.provider = true;
+    connectorList.data = [{ type: "postgresql", queryLanguage: "sql" }];
+    render(
+      <WidgetEditorModal
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        widget={{
+          id: "w-off",
+          chartType: "table",
+          connectionId: "c1",
+          database: "sales",
+          query: "SELECT 1",
+        }}
+        connections={[
+          {
+            id: "c1",
+            name: "PostgreSQL",
+            type: "postgresql",
+            allowPerCardDb: false,
+            visibility: "private",
+            isOwner: true,
+            displayAddress: null,
+            widgetCount: 0,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ]}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(document.getElementById("describe-override-note")).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Describe the chart you want" }),
+    ).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Model" }));
+    expect(screen.getByTestId("model-pane")).toHaveAttribute(
+      "data-database",
+      "",
+    );
+  });
+});
+
 describe("WidgetEditorModal — no dashboard in the Widget Library (#1951)", () => {
   it.each([
     ["lab-create", "true"],
