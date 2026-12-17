@@ -1,0 +1,249 @@
+{
+  "formatVersion": 1,
+  "exportedAt": "2026-12-01T00:00:00.000Z",
+  "dashboard": {
+    "name": "Model Layer",
+    "description": "The Movies model at work: Person and Movie are concepts that span Neo4j and PostgreSQL, and one selector started from each filters Cypher and SQL widgets side by side."
+  },
+  "connections": {
+    "conn_neo4j": {
+      "name": "Neo4j Movies",
+      "type": "neo4j"
+    },
+    "conn_postgres_movies": {
+      "name": "PostgreSQL Movies",
+      "type": "postgresql"
+    }
+  },
+  "layout": {
+    "version": 2,
+    "pages": [
+      {
+        "id": "page-person",
+        "title": "Person",
+        "gridLayout": [
+          {
+            "i": "ml-person-intro",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 2
+          },
+          {
+            "i": "ml-person-param",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "i": "ml-person-kpi-neo4j",
+            "x": 0,
+            "y": 2,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "i": "ml-person-kpi-pg",
+            "x": 3,
+            "y": 2,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "i": "ml-person-graph",
+            "x": 0,
+            "y": 4,
+            "w": 6,
+            "h": 7
+          },
+          {
+            "i": "ml-person-table",
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 9
+          }
+        ],
+        "widgets": [
+          {
+            "id": "ml-person-intro",
+            "chartType": "markdown",
+            "connectionId": "conn_neo4j",
+            "query": "",
+            "settings": {
+              "title": "",
+              "chartOptions": {
+                "content": "**Person** is a concept in the model: `Person.name` on Neo4j and `people.name` on PostgreSQL name the same person. This selector was started from the concept, so it sets `$param_person`, and each widget reads it in its own query language."
+              }
+            }
+          },
+          {
+            "id": "ml-person-param",
+            "chartType": "parameter-select",
+            "connectionId": "conn_postgres_movies",
+            "query": "",
+            "settings": {
+              "title": "Person",
+              "chartOptions": {
+                "parameterType": "select",
+                "parameterName": "person",
+                "seedQuery": "SELECT name AS value, name AS label FROM people ORDER BY name",
+                "defaultValue": "Tom Hanks",
+                "searchable": true,
+                "placeholder": "Pick a person…"
+              }
+            }
+          },
+          {
+            "id": "ml-person-kpi-neo4j",
+            "chartType": "single-value",
+            "connectionId": "conn_neo4j",
+            "query": "MATCH (:Person {name: $param_person})-[:ACTED_IN|DIRECTED|PRODUCED|WROTE]->(m:Movie) RETURN count(DISTINCT m) AS value",
+            "settings": {
+              "title": "Movies · Neo4j",
+              "chartOptions": {
+                "numberFormat": "compact",
+                "decimalPlaces": 0,
+                "fontSize": "xl"
+              }
+            }
+          },
+          {
+            "id": "ml-person-kpi-pg",
+            "chartType": "single-value",
+            "connectionId": "conn_postgres_movies",
+            "query": "SELECT count(DISTINCT r.movie_id) AS value FROM roles r JOIN people p ON p.id = r.person_id WHERE p.name = $param_person",
+            "settings": {
+              "title": "Movies · PostgreSQL",
+              "chartOptions": {
+                "numberFormat": "compact",
+                "decimalPlaces": 0,
+                "fontSize": "xl"
+              }
+            }
+          },
+          {
+            "id": "ml-person-graph",
+            "chartType": "graph",
+            "connectionId": "conn_neo4j",
+            "query": "MATCH (p:Person {name: $param_person})-[r:ACTED_IN|DIRECTED|PRODUCED|WROTE]->(m:Movie) RETURN p, r, m",
+            "settings": {
+              "title": "Credits of $param_person · Neo4j",
+              "chartOptions": {
+                "layout": "force",
+                "showLabels": true
+              }
+            }
+          },
+          {
+            "id": "ml-person-table",
+            "chartType": "table",
+            "connectionId": "conn_postgres_movies",
+            "query": "SELECT m.title AS movie, m.released AS year, r.relationship AS credit, coalesce(array_to_string(r.roles, ', '), '') AS roles FROM roles r JOIN people p ON p.id = r.person_id JOIN movies m ON m.id = r.movie_id WHERE p.name = $param_person ORDER BY m.released DESC, m.title",
+            "settings": {
+              "title": "Credits of $param_person · PostgreSQL",
+              "chartOptions": {
+                "enableSorting": true,
+                "enablePagination": false,
+                "enableColumnResizing": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "page-movie",
+        "title": "Movie",
+        "gridLayout": [
+          {
+            "i": "ml-movie-intro",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 2
+          },
+          {
+            "i": "ml-movie-param",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "i": "ml-movie-graph",
+            "x": 0,
+            "y": 2,
+            "w": 6,
+            "h": 8
+          },
+          {
+            "i": "ml-movie-table",
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 8
+          }
+        ],
+        "widgets": [
+          {
+            "id": "ml-movie-intro",
+            "chartType": "markdown",
+            "connectionId": "conn_neo4j",
+            "query": "",
+            "settings": {
+              "title": "",
+              "chartOptions": {
+                "content": "**Movie** is a concept in the model: `Movie.title` on Neo4j and `movies.title` on PostgreSQL name the same film. The selector reads its list from Neo4j and sets `$param_movie`; the table below asks PostgreSQL."
+              }
+            }
+          },
+          {
+            "id": "ml-movie-param",
+            "chartType": "parameter-select",
+            "connectionId": "conn_neo4j",
+            "query": "",
+            "settings": {
+              "title": "Movie",
+              "chartOptions": {
+                "parameterType": "select",
+                "parameterName": "movie",
+                "seedQuery": "MATCH (m:Movie) RETURN m.title AS value, m.title AS label ORDER BY value",
+                "defaultValue": "The Matrix",
+                "searchable": true,
+                "placeholder": "Pick a movie…"
+              }
+            }
+          },
+          {
+            "id": "ml-movie-graph",
+            "chartType": "graph",
+            "connectionId": "conn_neo4j",
+            "query": "MATCH (m:Movie {title: $param_movie})<-[r:ACTED_IN|DIRECTED|PRODUCED|WROTE]-(p:Person) RETURN m, r, p",
+            "settings": {
+              "title": "Cast and crew of $param_movie · Neo4j",
+              "chartOptions": {
+                "layout": "force",
+                "showLabels": true
+              }
+            }
+          },
+          {
+            "id": "ml-movie-table",
+            "chartType": "table",
+            "connectionId": "conn_postgres_movies",
+            "query": "SELECT p.name AS person, r.relationship AS credit, coalesce(array_to_string(r.roles, ', '), '') AS roles FROM roles r JOIN movies m ON m.id = r.movie_id JOIN people p ON p.id = r.person_id WHERE m.title = $param_movie ORDER BY r.relationship, p.name",
+            "settings": {
+              "title": "Cast and crew of $param_movie · PostgreSQL",
+              "chartOptions": {
+                "enableSorting": true,
+                "enablePagination": false,
+                "enableColumnResizing": true
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

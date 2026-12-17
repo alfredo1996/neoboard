@@ -4,7 +4,8 @@ import { neoboardExportSchema } from "../../app/src/lib/dashboard/dashboard-impo
 import { COLOR_PALETTES } from "../../component/src/charts/palettes";
 import { CHART_TYPES } from "../../app/src/plugins/chart-types";
 import { DISABLED_CHART_TYPES } from "../../app/src/plugins/disabled-chart-types";
-import { SHOWCASES } from "../demo/showcases.mjs";
+import { SHOWCASES, buildConnectionMap } from "../demo/showcases.mjs";
+import { parseOntologyFile } from "../../app/src/lib/ontology/import-export";
 import { sanitizeSandbox } from "../../component/src/components/composed/chart-options/iframe-sandbox";
 
 /**
@@ -227,6 +228,84 @@ describe("seeded iframe tiles do not claim a sandbox the widget discards", () =>
         if (sanitizeSandbox(configured) === configured) continue;
         expect(w.settings?.title ?? "", configured).toMatch(/refused/);
       }
+    });
+  }
+});
+
+// #2600 — the Movies model the demo seeds, read by the app's own parser, and
+// the concept selectors of the Model Layer dashboard that rely on it.
+describe("demo model layer (#2600)", () => {
+  const withModel = SHOWCASES.filter((s) => "ontologyPath" in s);
+  const modelOf = (path: string) => {
+    const parsed = parseOntologyFile(readShowcase(path));
+    if (!("file" in parsed)) throw new Error(parsed.error);
+    return parsed.file;
+  };
+  const portableKeys = Object.keys(
+    buildConnectionMap({
+      neo4j: "a",
+      postgresMovies: "b",
+      ecommerceRead: "c",
+      ecommerceWrite: "d",
+    }),
+  );
+
+  it("ships a model with the model-layer showcase", () => {
+    expect(withModel.map((s) => s.key)).toEqual(["model-layer"]);
+  });
+
+  for (const showcase of withModel) {
+    const path = (showcase as { ontologyPath: string }).ontologyPath;
+
+    it(`${showcase.key}: the model passes the app's parseOntologyFile`, () => {
+      expect(() => modelOf(path)).not.toThrow();
+    });
+
+    it(`${showcase.key}: every connection id is a portable key`, () => {
+      const file = modelOf(path);
+      const ids = [
+        ...file.connections.map((c) => c.id),
+        ...file.concepts.flatMap((c) => c.sides.map((s) => s.connectionId)),
+      ];
+      expect(ids.filter((id) => !portableKeys.includes(id))).toEqual([]);
+    });
+
+    it(`${showcase.key}: every side names an entity its connection describes`, () => {
+      const file = modelOf(path);
+      const missing = file.concepts.flatMap((c) =>
+        c.sides
+          .filter(
+            (s) =>
+              !file.connections
+                .find((x) => x.id === s.connectionId)
+                ?.terms.some(
+                  (t) => t.kind === "entity" && t.key === s.entityKey,
+                ),
+          )
+          .map((s) => `${c.name}: ${s.entityKey}`),
+      );
+      expect(missing).toEqual([]);
+    });
+
+    it(`${showcase.key}: every selector's parameter is a concept in the model`, () => {
+      const concepts = modelOf(path).concepts.map((c) => c.parameter);
+      const selectors = (
+        readShowcase(showcase.jsonPath) as {
+          layout: {
+            pages: {
+              widgets: {
+                chartType: string;
+                settings: { chartOptions: { parameterName: string } };
+              }[];
+            }[];
+          };
+        }
+      ).layout.pages
+        .flatMap((p) => p.widgets)
+        .filter((w) => w.chartType === "parameter-select")
+        .map((w) => w.settings.chartOptions.parameterName);
+      expect(selectors.sort()).toEqual(["movie", "person"]);
+      expect(selectors.filter((n) => !concepts.includes(n))).toEqual([]);
     });
   }
 });

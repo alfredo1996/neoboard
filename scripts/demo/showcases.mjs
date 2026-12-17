@@ -60,6 +60,15 @@ export const SHOWCASES = [
       "Exhaustive customization reference — one page per chart type, all options demonstrated.",
     jsonPath: join(__dirname, "chart-reference.json"),
   },
+  {
+    key: "model-layer",
+    label: "Model Layer",
+    description:
+      "The Movies model at work: Person and Movie are concepts that span Neo4j and PostgreSQL, and one selector started from each filters Cypher and SQL widgets side by side.",
+    jsonPath: join(__dirname, "model-layer.json"),
+    // Seeded first: the names, hidden columns and concepts the dashboard reads.
+    ontologyPath: join(__dirname, "movies-model.json"),
+  },
 ];
 
 /** Set of valid showcase keys for fast lookup + validation. */

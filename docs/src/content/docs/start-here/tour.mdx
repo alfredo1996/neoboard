@@ -1,6 +1,6 @@
 ---
 title: Tour NeoBoard with demo data
-description: Run neoboard demo, log in as the demo admin, walk the seven sample dashboards, then edit a widget, add a parameter, copy a link and share a dashboard.
+description: Run neoboard demo, log in as the demo admin, walk the eight sample dashboards, then edit a widget, add a parameter, copy a link and share a dashboard.
 sidebar:
   order: 3
 ---
@@ -11,7 +11,7 @@ sidebar:
     DOCS_SCREENSHOTS=1 npx playwright test --config playwright.showcase.config.ts
 */}
 
-`neoboard demo` turns a fresh checkout into a NeoBoard with data in it. It starts the stack, runs migrations, loads a movie graph into Neo4j and an e-commerce schema into PostgreSQL, creates three demo users and imports seven sample dashboards. This page runs it, walks through what you get, and covers the everyday moves: editing a widget, adding a parameter, copying a link and sharing a dashboard.
+`neoboard demo` turns a fresh checkout into a NeoBoard with data in it. It starts the stack, runs migrations, loads a movie graph into Neo4j and an e-commerce schema into PostgreSQL, creates three demo users and imports eight sample dashboards. This page runs it, walks through what you get, and covers the everyday moves: editing a widget, adding a parameter, copying a link and sharing a dashboard.
 
 ## Prerequisites
 
@@ -60,9 +60,9 @@ Sign in as the admin for this tour. The creator builds and edits dashboards; the
 
 ## 3. Walk the sample dashboards
 
-The dashboard list opens on the seven showcases:
+The dashboard list opens on the eight showcases:
 
-![The dashboard list after neoboard demo, showing the seven showcases](/screenshots/tour/dashboard-list.png)
+![The dashboard list after neoboard demo, showing the eight showcases](/screenshots/tour/dashboard-list.png)
 
 | Dashboard | What it shows | Data |
 |-----------|---------------|------|
@@ -73,6 +73,7 @@ The dashboard list opens on the seven showcases:
 | **Rule-Based Styling** | One page per stylable chart, each coloured by two or three threshold rules. | PostgreSQL |
 | **Chart Playground** | Every chart, with parameter selectors as knobs for its options. | Neo4j, PostgreSQL |
 | **Chart Reference** | One page per chart type, with its customization options demonstrated. | Neo4j, PostgreSQL |
+| **Model Layer** | The Movies model at work. Person and Movie are concepts that span both databases; one selector per concept filters Cypher and SQL widgets side by side. `neoboard demo` also seeds the model itself, so [Describe your data](/using/model) shows names, descriptions, hidden id columns and both concepts. | Neo4j, PostgreSQL |
 
 Start with **Movie Highlights**:
 
@@ -114,7 +115,7 @@ A link opens only for people allowed to see the dashboard. In edit mode, admins 
 
 ![The Sharing panel with public access on and the demo creator added as an Editor](/screenshots/tour/share.png)
 
-- **Public access** -- anyone in the organization can view the dashboard. The demo turns it on for every showcase, which is why the reader sees all seven.
+- **Public access** -- anyone in the organization can view the dashboard. The demo turns it on for every showcase, which is why the reader sees all eight.
 - **People** -- add a user by email as a **Viewer** or an **Editor**. Add `creator@neoboard.local` as an Editor, sign in as the creator, and *Movie Highlights* opens for editing; without the share, the creator can only view it.
 
 ## Reset the showcases

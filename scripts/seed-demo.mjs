@@ -28,6 +28,7 @@ import {
   buildConnectionMap,
 } from "./demo/showcases.mjs";
 import { importShowcase } from "./demo/import-dashboard.mjs";
+import { importOntology, resetOntology } from "./demo/import-ontology.mjs";
 import { resolveSeedHosts } from "./lib/seed-hosts.mjs";
 import {
   demoConnectionInsert,
@@ -144,10 +145,14 @@ async function seedEcommerceData(sql) {
 }
 
 /**
- * Deletes showcase dashboards by name and drops the demo Postgres schema.
+ * Deletes showcase dashboards by name, the models they seed, and drops the demo Postgres schema.
  * Called by `neoboard demo reset` — intentionally destructive but scoped.
  */
 async function resetDemo(sql, adminId) {
+  // First: the model is found through the connections, which reset keeps.
+  for (const { ontologyPath } of SHOWCASES) {
+    if (ontologyPath) await resetOntology({ ontologyPath, adminId, sql });
+  }
   const names = SHOWCASES.map((s) => s.label);
   if (names.length > 0) {
     const deleted = await sql`
@@ -384,6 +389,13 @@ async function main() {
       : SHOWCASES;
     for (const showcase of targets) {
       try {
+        if (showcase.ontologyPath) {
+          await importOntology({
+            ontologyPath: showcase.ontologyPath,
+            connectionMap,
+            sql,
+          });
+        }
         await importShowcase({
           jsonPath: showcase.jsonPath,
           adminId,

@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { parseOnlyFlag, SHOWCASES, SHOWCASE_KEYS } from "../showcases.mjs";
 
 describe("showcases.mjs — manifest", () => {
@@ -20,6 +21,20 @@ describe("showcases.mjs — manifest", () => {
   it("SHOWCASE_KEYS matches SHOWCASES keys", () => {
     const keys = new Set(SHOWCASES.map((s) => s.key));
     assert.deepEqual(SHOWCASE_KEYS, keys);
+  });
+});
+
+describe("showcases.mjs — the model layer (#2600)", () => {
+  const entry = SHOWCASES.find((s) => s.key === "model-layer");
+
+  it("lists model-layer as Model Layer, with the model file it seeds", () => {
+    assert.equal(entry?.label, "Model Layer");
+    assert.ok(existsSync(entry.ontologyPath), entry?.ontologyPath);
+  });
+
+  it("only model-layer carries an ontologyPath", () => {
+    const others = SHOWCASES.filter((s) => s !== entry && "ontologyPath" in s);
+    assert.deepEqual(others, []);
   });
 });
 
