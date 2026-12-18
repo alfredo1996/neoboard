@@ -10,9 +10,9 @@ NeoBoard versioning resets at **1.0.0**.
 > 1.0.0 to 1.6.0 were never tagged or published: each was a release branch consolidated into `dev`, and the date
 > beside it, where there is one, is the date of that consolidation.
 
-## [1.10.0] — Unreleased — Assistants, filters and tags
+## [1.10.0] — 2026-12-18 — Build, Describe and assistants
 
-NeoBoard 1.10 adds the AI line (a workspace model provider, Describe in the editor, a read-only MCP server), a pinned filter bar with clearer selectors, dashboard tags, and live system settings.
+NeoBoard 1.10 writes a widget's query for you, from picks on a map of your data (Build) or from a sentence (Describe), and lets an assistant read your dashboards over a read-only MCP server. It also brings a pinned filter bar with clearer selectors, a more faithful NeoDash import, dashboard tags and live system settings.
 
 ### Added
 
