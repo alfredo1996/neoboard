@@ -6,7 +6,10 @@ import {
   useSeedQueryOptions,
   useTypedSelection,
 } from "@/components/parameters";
-import type { ParameterType } from "@/stores/parameter-store";
+import {
+  useParameterStore,
+  type ParameterType,
+} from "@/stores/parameter-store";
 import { useFilterBarShown } from "@/hooks/use-filter-bar-shown";
 import { useFilterItems } from "@/hooks/use-filter-items";
 import {
@@ -25,7 +28,17 @@ const barExtra = (f: DashboardFilter) => ({ title: f.title });
  * mounted (#2655): the pair the selector runs itself, on the same seed query,
  * so a page that mounts later reuses the cache. Renders nothing.
  */
-function ChipLabeler({
+function ChipLabeler(
+  props: Readonly<{ name: string; source: ParameterSource }>,
+) {
+  // Nothing to label until a value is set: no seed query for an unset selector.
+  const isSet = useParameterStore(
+    (s) => s.parameters[props.name] !== undefined,
+  );
+  return isSet ? <SeedLabeler {...props} /> : null;
+}
+
+function SeedLabeler({
   name,
   source,
 }: Readonly<{ name: string; source: ParameterSource }>) {

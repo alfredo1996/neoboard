@@ -129,6 +129,31 @@ describe("useParamActions", () => {
     });
   });
 
+  it("retype() keeps the label the entry already has (#2655)", () => {
+    useParameterStore
+      .getState()
+      .setParameter(
+        "year",
+        "1999",
+        "Table",
+        "year",
+        "select",
+        "click-action",
+        "w",
+      );
+    useParameterStore
+      .getState()
+      .setParameterLabel("year", "Nineteen ninety-nine");
+    const { result } = renderHook(() => useParamActions("year", "select"));
+    act(() => {
+      result.current.retype(1999);
+    });
+    expect(useParameterStore.getState().parameters["year"]).toMatchObject({
+      value: 1999,
+      label: "Nineteen ninety-nine",
+    });
+  });
+
   it("retype() does nothing when the parameter is not set", () => {
     const { result } = renderHook(() => useParamActions("year", "select"));
     act(() => {
