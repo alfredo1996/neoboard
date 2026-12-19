@@ -656,6 +656,74 @@ describe("DateRangeParameter", () => {
     ).toBeInTheDocument();
   });
 
+  // #2652: the first click starts a range, the second completes it.
+  describe("calendar clicks", () => {
+    const open = (onChange = vi.fn()) => {
+      render(
+        <DateRangeParameter
+          parameterName="period"
+          from=""
+          to=""
+          onChange={onChange}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Period" }));
+      fireEvent.change(screen.getAllByRole("combobox", { name: /year/i })[0], {
+        target: { value: "2019" },
+      });
+      fireEvent.change(screen.getAllByRole("combobox", { name: /month/i })[0], {
+        target: { value: "2" },
+      });
+      return onChange;
+    };
+    const day = (name: RegExp) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+
+    it("the first click keeps the calendar open and writes nothing", () => {
+      const onChange = open();
+      day(/March 3rd, 2019/);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument();
+    });
+
+    it("with a range already set, the first click shows only that day", () => {
+      render(
+        <DateRangeParameter
+          parameterName="period"
+          from="2019-03-01"
+          to="2019-03-10"
+          onChange={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button")[0]);
+      day(/March 20th, 2019/);
+      const selected = [
+        ...document.querySelectorAll('[role="gridcell"][aria-selected="true"]'),
+      ].map((c) => c.getAttribute("data-day"));
+      expect(selected).toEqual(["2019-03-20"]);
+    });
+
+    it.each([
+      [/March 10th, 2019/, "2019-03-03", "2019-03-10"],
+      [/March 3rd, 2019/, "2019-03-03", "2019-03-03"],
+      [/March 1st, 2019/, "2019-03-01", "2019-03-03"],
+    ])("the second click %s completes the range and closes", (second, f, t) => {
+      const onChange = open();
+      day(/March 3rd, 2019/);
+      day(second);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith(f, t);
+      expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    });
+
+    it("a preset still closes on one click", () => {
+      const onChange = open();
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    });
+  });
+
   it("calls onChange with empty strings when clear is clicked", () => {
     const onChange = vi.fn();
     render(

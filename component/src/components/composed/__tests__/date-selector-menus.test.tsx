@@ -41,7 +41,8 @@ describe("date selectors' calendar menus", () => {
     expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument();
     chooseMonth(0, 2019, 2);
     fireEvent.click(screen.getByRole("button", { name: /March 15th, 2019/ }));
-    expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-15");
+    fireEvent.click(screen.getByRole("button", { name: /March 20th, 2019/ }));
+    expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-20");
   });
 
   it("DateRangeParameter's second month has menus of its own", () => {
@@ -61,7 +62,8 @@ describe("date selectors' calendar menus", () => {
       screen.getByRole("button", { name: /February 15th, 2019/ }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /March 15th, 2019/ }));
-    expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-15");
+    fireEvent.click(screen.getByRole("button", { name: /March 20th, 2019/ }));
+    expect(onChange).toHaveBeenLastCalledWith("2019-03-15", "2019-03-20");
   });
 
   it("DatePickerParameter opens on a stored 1980 date", () => {
