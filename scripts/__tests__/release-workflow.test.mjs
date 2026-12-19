@@ -250,7 +250,15 @@ describe("release workflow: multi-arch build (#2716)", () => {
 
   it("pushes each platform by digest, with no tags", () => {
     expect(IMAGE_JOB).toMatch(/push-by-digest=true/);
-    expect(IMAGE_JOB).not.toContain("tags:");
+    // The metadata step may carry a `tags:` input (it sets the version label);
+    // the build step must not push any.
+    expect(IMAGE_JOB).not.toMatch(/tags: \$\{\{/);
+  });
+
+  it("labels each platform image with the bare version, not the v-tag (#2732)", () => {
+    // Without a semver tag pattern metadata-action takes the version from the
+    // git ref, `v1.10.1-rc.2`. Same pattern as the docker job's tags.
+    expect(IMAGE_JOB).toMatch(/^\s+type=semver,pattern=\{\{version\}\}$/m);
   });
 
   it("keeps the OCI labels on each platform image", () => {
