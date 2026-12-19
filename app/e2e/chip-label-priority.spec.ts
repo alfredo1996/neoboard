@@ -97,25 +97,31 @@ test("a clicked chip's seed query starts before the cards still waiting on the p
       },
     });
     expect(res.ok()).toBe(true);
-    await page.goto(`/${id}`);
-    const name2 = page.getByRole("button", { name: "Name 2", exact: true });
-    await expect(name2).toBeVisible({ timeout: 15_000 });
-    // Four cards hold the browser's four slots; the other four are waiting.
+    // Listen before the page loads, so every dispatch is seen in order.
     const sent: string[] = [];
     page.on("request", (r) => {
       if (!r.url().includes("/api/query")) return;
       const m = /"widgetId":"([^"]+)"/.exec(r.postData() ?? "");
       if (m) sent.push(m[1]);
     });
-    await page.waitForTimeout(1000);
+    await page.goto(`/${id}`);
+    const name2 = page.getByRole("button", { name: "Name 2", exact: true });
+    await expect(name2).toBeVisible({ timeout: 15_000 });
+    // The four slots are full: fewer than the nine page-A queries went out,
+    // so cards are still waiting in the browser queue when the click happens.
+    await expect
+      .poll(() => sent.length, { timeout: 15_000 })
+      .toBeGreaterThan(3);
+    const beforeClick = sent.length;
+    expect(beforeClick).toBeLessThan(9);
     await name2.click();
     await expect(page.getByText("Person: Label 2")).toBeVisible({
       timeout: 60_000,
     });
     const seedAt = sent.indexOf("g-person");
     expect(seedAt).toBeGreaterThanOrEqual(0);
-    // Nothing that was queued behind the click may start ahead of the seed.
-    expect(sent.slice(0, seedAt)).toEqual([]);
+    // No card dispatched after the click may start ahead of the seed.
+    expect(sent.slice(beforeClick, seedAt)).toEqual([]);
   } finally {
     await cleanup();
   }
