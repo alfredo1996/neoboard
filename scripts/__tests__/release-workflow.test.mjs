@@ -157,6 +157,11 @@ function changelogSection(v) {
 // Stripped: every assertion below is about what the job does, not what its
 // comments say.
 const DOCKER = stripComments(jobBlock("docker"));
+// The per-platform build job (#2716). "" while absent, so the tests about it
+// fail on their own assertion instead of taking the whole file down.
+const IMAGE_JOB = YML.includes("\n  image:\n")
+  ? stripComments(jobBlock("image"))
+  : "";
 
 describe("release workflow: action pinning", () => {
   it("pins every action to a tag, never a branch", () => {
@@ -221,20 +226,48 @@ describe("release workflow: permissions are least-privilege", () => {
   });
 });
 
-describe("release workflow: multi-arch build", () => {
-  it("builds both amd64 and arm64", () => {
-    expect(DOCKER).toMatch(/platforms:\s*linux\/amd64,linux\/arm64/);
+describe("release workflow: multi-arch build (#2716)", () => {
+  // The arm64 leg used to run under QEMU on an x86 runner and hung in npm ci
+  // (rc.2, rc.4, rc.7). Each platform now builds natively, is pushed by
+  // digest, and a merge job publishes the manifest list.
+  it("has no QEMU step anywhere in the workflow", () => {
+    expect(stripComments(YML)).not.toContain("setup-qemu-action");
   });
 
-  it("sets up QEMU, without which the arm64 leg cannot run on an x86 runner", () => {
-    expect(DOCKER).toContain("docker/setup-qemu-action@");
-    expect(DOCKER.indexOf("docker/setup-qemu-action@")).toBeLessThan(
-      DOCKER.indexOf("docker/build-push-action@"),
+  it.each([
+    ["linux/amd64", "ubuntu-latest"],
+    ["linux/arm64", "ubuntu-24.04-arm"],
+  ])("builds %s once, on the native runner %s", (platform, runner) => {
+    expect(IMAGE_JOB).toMatch(
+      new RegExp(
+        `platform: ${platform}\\n\\s+runner: ${runner.replaceAll(".", "\\.")}\\n`,
+      ),
     );
+    expect(IMAGE_JOB).toMatch(/runs-on: \$\{\{ matrix\.runner \}\}/);
+    expect(IMAGE_JOB).toMatch(/platforms: \$\{\{ matrix\.platform \}\}/);
+    expect(IMAGE_JOB.match(/platform: linux\//g)).toHaveLength(2);
   });
 
-  it("attaches an SBOM to the pushed image", () => {
-    expect(DOCKER).toMatch(/^\s+sbom: true$/m);
+  it("pushes each platform by digest, with no tags", () => {
+    expect(IMAGE_JOB).toMatch(/push-by-digest=true/);
+    expect(IMAGE_JOB).not.toContain("tags:");
+  });
+
+  it("hands each digest to the merge job as an artifact", () => {
+    expect(IMAGE_JOB).toContain("actions/upload-artifact@");
+    expect(DOCKER).toContain("actions/download-artifact@");
+    expect(DOCKER).toMatch(/needs: \[release, image\]/);
+  });
+
+  it("merges the digests into the metadata tags with imagetools create", () => {
+    expect(DOCKER).toMatch(/docker buildx imagetools create/);
+    expect(DOCKER).toContain("DOCKER_METADATA_OUTPUT_JSON");
+    expect(DOCKER).toContain("${IMAGE}@sha256:");
+  });
+
+  it("attaches an SBOM and provenance to each platform image", () => {
+    expect(IMAGE_JOB).toMatch(/^\s+sbom: true$/m);
+    expect(IMAGE_JOB).toMatch(/^\s+provenance: mode=max$/m);
   });
 });
 
@@ -242,6 +275,7 @@ describe("release workflow: a hung build is bounded (#2530)", () => {
   // [job, lowest cap that still clears a healthy run, highest cap that is
   // still "bounded"]. Healthy: docker 23-41 min, release 9-15 s.
   it.each([
+    ["image", 60, 90],
     ["docker", 60, 90],
     ["release", 10, 30],
   ])("caps the %s job between %i and %i minutes", (job, lo, hi) => {
@@ -267,7 +301,7 @@ describe("release workflow: signing", () => {
   it("signs after the push, not before", () => {
     // cosign signs a digest that must already exist in the registry.
     // Reordering these silently signs nothing.
-    const push = DOCKER.indexOf("docker/build-push-action@");
+    const push = DOCKER.indexOf("imagetools create");
     const sign = DOCKER.indexOf("cosign sign");
     expect(push).toBeGreaterThan(-1);
     expect(sign).toBeGreaterThan(-1);
@@ -278,13 +312,16 @@ describe("release workflow: signing", () => {
     expect(DOCKER).toMatch(/cosign sign --yes "\$\{IMAGE\}@\$\{DIGEST\}"/);
   });
 
-  it("wires the signing step to the build step's real output", () => {
+  it("wires the signing step to the merge step's real output", () => {
     // A renamed `id:` would leave DIGEST empty and cosign would sign the
     // literal string "ghcr.io/owner/repo@" — which fails loudly, but only
-    // during a live release. Catch it here instead.
-    const buildId = DOCKER.match(/- name: Build and push\n\s+id: (\S+)\n/)?.[1];
-    expect(buildId, "build-push step has no id:").toBeTruthy();
-    expect(DOCKER).toContain(`steps.${buildId}.outputs.digest`);
+    // during a live release. Catch it here instead. The digest is the merged
+    // manifest list's, not either platform's.
+    const mergeId = DOCKER.match(
+      /- name: Merge the platforms\n\s+id: (\S+)\n/,
+    )?.[1];
+    expect(mergeId, "merge step has no id:").toBeTruthy();
+    expect(DOCKER).toContain(`DIGEST: \${{ steps.${mergeId}.outputs.digest }}`);
   });
 });
 
@@ -322,7 +359,7 @@ describe("release workflow: image name (#1780)", () => {
     expect(DOCKER).toContain(`images: ${IMAGE}\n`);
     expect(DOCKER).toContain(`IMAGE: ${IMAGE}\n`);
     expect(DOCKER).toContain(
-      `image-ref: ${IMAGE}@\${{ steps.build.outputs.digest }}\n`,
+      `image-ref: ${IMAGE}@\${{ steps.merge.outputs.digest }}\n`,
     );
   });
 
@@ -523,7 +560,7 @@ describe("release workflow: tag classification", () => {
     expect(DOCKER).toContain(
       "type=raw,value=latest,enable=${{ needs.release.outputs.is_latest == 'true' }}",
     );
-    expect(DOCKER).toMatch(/needs: release/);
+    expect(DOCKER).toMatch(/needs: \[release, image\]/);
   });
 });
 

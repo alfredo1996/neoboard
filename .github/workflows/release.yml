@@ -92,17 +92,93 @@ jobs:
           prerelease: ${{ steps.tag.outputs.plain != 'true' }}
           make_latest: false
 
-  docker:
-    name: Build and Push Docker Image
-    runs-on: ubuntu-latest
-    # Measured 23-41 min across rc.1 to rc.7 (25, 40, 41, 30, 24, 23, 24).
-    # Without this a stalled arm64 build ran to GitHub's 6 h limit (#2530,
-    # rc.7). This cap is what would have caught rc.7: the npm setting in the
-    # Dockerfile did not fire there.
-    timeout-minutes: 90
+  # One build per platform, each on its own native runner, pushed by digest and
+  # merged into the tags by the `docker` job below (#2716). The arm64 leg used
+  # to run under QEMU on an x86 runner and hung in `npm ci` (rc.2, rc.4, rc.7);
+  # native it takes minutes. Nothing downstream pins a platform: the tags
+  # resolve to a manifest list, so `docker run` works on Apple Silicon and
+  # Graviton as before.
+  image:
+    name: Build the image (${{ matrix.platform }})
     needs: release
+    runs-on: ${{ matrix.runner }}
+    # Native builds take minutes. The 90 min cap from #2530 stays: a hang
+    # must still end, and a lower number is not yet measured.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read # actions/checkout
+      packages: write # pushes the platform image by digest to ghcr.io
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # OCI references must be lowercase (#1780); see the docker job.
+      - name: Compute the image name
+        id: image
+        run: |
+          echo "name=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          # No tags: the platform image is only reachable by digest until the
+          # docker job merges it. name-canonical keeps the digest reference.
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          # BuildKit generates the SBOM (via syft internally) and the build
+          # provenance and attaches both to the pushed manifest as OCI
+          # attestations. `mode=max` records the full build context; safe
+          # here because the Dockerfile takes no ARGs and no build secrets.
+          # Side effect: `unknown/unknown` attestation entries in the manifest
+          # list. That is normal; `docker pull` ignores them.
+          sbom: true
+          provenance: mode=max
+          # One cache scope per platform, or the two builds overwrite each other.
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+
+      - name: Export the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker:
+    name: Publish, sign and scan the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    needs: [release, image]
+    permissions:
+      contents: read
       # ghcr.io push. Also covers the cosign signature and the SBOM/provenance
       # attestations — all three are OCI artifacts pushed to the SAME ghcr
       # package as the image, so no extra scope is needed for them.
@@ -119,13 +195,12 @@ jobs:
       # write OCI attestations into the registry instead, so granting it would
       # hand out a capability nothing here uses.
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # arm64 on an x86 runner is emulated. buildx does not install the binfmt
-      # handlers itself, so without this the linux/arm64 leg fails immediately.
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+      - name: Download the digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -160,37 +235,24 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ needs.release.outputs.is_latest == 'true' }}
 
-      - name: Build and push
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          # The arm64 leg is QEMU-emulated, roughly 5-10x slower than native,
-          # so this job goes from ~10 min to something closer to an hour. That
-          # is the price of `docker run` working on Apple Silicon and Graviton
-          # without emulation on the customer's side. Nothing downstream pins
-          # a platform — docker/*.prod*.yml just reference the tag, and a
-          # manifest list resolves per-host — so this is transparent to users.
-          # If the wall-clock cost stops being worth it, the upgrade is a
-          # per-arch matrix (ubuntu-latest + ubuntu-24.04-arm, both free on
-          # public repos) building by digest and merged with `buildx
-          # imagetools create`. Not done here: 3x the YAML, and every line of
-          # it would be unexercised until a real tag.
-          platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # BuildKit generates the SBOM (via syft internally) and the build
-          # provenance and attaches both to the pushed manifest as OCI
-          # attestations — no separate syft step or artifact upload. `mode=max`
-          # records the full build context; safe here because the Dockerfile
-          # takes no ARGs and no build secrets, so there is nothing to leak.
-          # Side effect: the manifest list gains `unknown/unknown` attestation
-          # entries. That is normal; `docker pull` ignores them.
-          sbom: true
-          provenance: mode=max
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # Publishes the tags: one manifest list over both platform digests.
+      # The digest output is the manifest list's, which is what gets signed
+      # and scanned.
+      - name: Merge the platforms
+        id: merge
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "${IMAGE}@sha256:%s " *)
+          FIRST=$(jq -cr '.tags[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          docker buildx imagetools inspect "$FIRST"
+          DIGEST=$(docker buildx imagetools inspect "$FIRST" --format '{{json .Manifest}}' | jq -r '.digest')
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Install cosign
         # No moving `v4` tag is published for this action (only v3 has one),
@@ -207,7 +269,7 @@ jobs:
       - name: Sign the image
         env:
           IMAGE: ${{ steps.image.outputs.name }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.merge.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
 
       # Reports, does not gate. Two structural reasons, not squeamishness:
@@ -242,7 +304,7 @@ jobs:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         with:
-          image-ref: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ steps.image.outputs.name }}@${{ steps.merge.outputs.digest }}
           format: sarif
           output: trivy-results.sarif
           severity: HIGH,CRITICAL
