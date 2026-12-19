@@ -14,16 +14,18 @@
 export const QUERY_FETCH_LIMIT = 4;
 
 let inFlight = 0;
-const waiting: (() => void)[] = [];
+// Waiters in the order they start: a lower `x-query-priority` first (#2733), first come first
+// served within a tier. `tier` is the request's header, 2 when it names none.
+const waiting: { start: () => void; tier: number }[] = [];
 // Bumped by the test reset, so a request that settles after it frees nothing.
 let epoch = 0;
 
 function release() {
   inFlight--;
-  waiting.shift()?.();
+  waiting.shift()?.start();
 }
 
-function acquire(signal?: AbortSignal | null): Promise<void> {
+function acquire(signal?: AbortSignal | null, tier = 2): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason);
   if (inFlight < QUERY_FETCH_LIMIT) {
     inFlight++;
@@ -38,11 +40,12 @@ function acquire(signal?: AbortSignal | null): Promise<void> {
     const onAbort = () => {
       // start() removes this listener, so a waiter that fires is still queued.
       // A test reset empties the queue but leaves this listener, so check.
-      const i = waiting.indexOf(start);
+      const i = waiting.findIndex((w) => w.start === start);
       if (i >= 0) waiting.splice(i, 1);
       reject(signal?.reason);
     };
-    waiting.push(start);
+    const at = waiting.findIndex((w) => w.tier > tier);
+    waiting.splice(at < 0 ? waiting.length : at, 0, { start, tier });
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -90,14 +93,18 @@ async function gzipLongBody(
   return { ...init, headers, body: zipped };
 }
 
-/** `fetch`, but at most QUERY_FETCH_LIMIT calls run at once. */
+/**
+ * `fetch`, but at most QUERY_FETCH_LIMIT calls run at once, a lower
+ * `x-query-priority` first: a user waiting must not queue behind cards loading (#2733).
+ */
 export async function limitedFetch(
   input: string | URL, // a Request's own headers would be lost to gzipLongBody's
   rawInit?: RequestInit,
 ): Promise<Response> {
   const init = await gzipLongBody(rawInit);
   const mine = epoch; // before acquire: its slot is counted in this epoch
-  await acquire(init?.signal);
+  const tier = Number(new Headers(init?.headers).get("x-query-priority"));
+  await acquire(init?.signal, tier || 2);
   try {
     return await fetch(input, init);
   } finally {

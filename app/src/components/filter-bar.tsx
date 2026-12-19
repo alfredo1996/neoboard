@@ -52,7 +52,7 @@ function SeedLabeler({
     o.parentParameterName as string | undefined,
     o.searchable as boolean | undefined,
     database,
-    { savedId: source.widgetId, parameterName: name },
+    { savedId: source.widgetId, parameterName: name, interactive: true },
   );
   useTypedSelection(actions, seed.options);
   return null;

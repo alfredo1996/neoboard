@@ -48,6 +48,8 @@ export function useSeedQuery(
   database?: string,
   /** The saved seed this query is: sent instead of its text (#2477). */
   savedRef?: SavedQueryRef,
+  /** A user is waiting on these options (a chip's label): tier 1 from the first load (#2733). */
+  interactive?: boolean,
 ): {
   options: ParamSelectorOption[];
   loading: boolean;
@@ -80,7 +82,7 @@ export function useSeedQuery(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-query-priority": loaded.current ? "1" : "2",
+            "x-query-priority": interactive || loaded.current ? "1" : "2",
           },
           signal,
           body: JSON.stringify({
