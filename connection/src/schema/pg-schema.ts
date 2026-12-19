@@ -16,18 +16,47 @@ import type { SchemaManager } from "./schema-manager";
 // own here (relispartition); its parent lists the columns. format_type gives
 // the exact type (numeric(12,2), text[], the enum's name); a NOT NULL domain
 // makes its columns not null, as the view says.
+//
+// Schemas are every one the role can read (#2718): USAGE on the schema, SELECT
+// on the table (per column here, so a role granted some columns sees only
+// those). System schemas are out. A table in public keeps its bare name; one in
+// any other schema is schema.table, so two schemas' tables never collide.
+// Constant fragments only: nothing from the user reaches these strings.
+// A part holding a dot or a quote is written quoted ("shop.orders"), so a public
+// table of that name never collides with shop.orders and the Build reads the
+// two parts back apart.
+const PART = (x: string) =>
+  `CASE WHEN ${x} ~ '[."]' THEN '"' || replace(${x}, '"', '""') || '"' ELSE ${x} END`;
+const NAME = (schema: string, rel: string) => {
+  const relPart = PART(rel + ".relname");
+  const schemaPart = PART(schema + ".nspname");
+  return `CASE WHEN ${schema}.nspname = 'public' THEN ${relPart}
+        ELSE ${schemaPart} || '.' || ${relPart} END`;
+};
+const READABLE_SCHEMA = String.raw`n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+  AND n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'
+  AND has_schema_privilege(n.oid, 'USAGE')`;
+// An extension's own table (Timescale's catalog) and an inheritance child
+// (Timescale's chunks, one per hypertable slice) are noise in a Model; the
+// parent stays and lists the columns (owner, #2718).
+const OWN_TABLE = `NOT EXISTS (
+    SELECT 1 FROM pg_depend d
+    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
+  ) AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid)`;
+const ORDER = `(n.nspname <> 'public'), n.nspname, c.relname`;
+
 const SCHEMA_QUERY = `
-SELECT c.relname AS table_name, a.attname AS column_name,
+SELECT ${NAME("n", "c")} AS table_name,
+       a.attname AS column_name,
        format_type(a.atttypid, a.atttypmod) AS data_type,
        CASE WHEN a.attnotnull OR (t.typtype = 'd' AND t.typnotnull) THEN 'NO' ELSE 'YES' END AS is_nullable
 FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+JOIN pg_namespace n ON n.oid = c.relnamespace AND ${READABLE_SCHEMA}
 JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
 JOIN pg_type t ON t.oid = a.atttypid
-WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
-  AND (pg_has_role(c.relowner, 'USAGE')
-       OR has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES'))
-ORDER BY c.relname, a.attnum
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND ${OWN_TABLE}
+  AND has_column_privilege(c.oid, a.attnum, 'SELECT')
+ORDER BY ${ORDER}, a.attnum
 `;
 
 // pg_constraint, not information_schema.constraint_column_usage: that view
@@ -36,24 +65,23 @@ ORDER BY c.relname, a.attnum
 // parents (relkind p) are tables too; a partition keeps the key it inherits.
 const KEYS_QUERY = `
 SELECT
-  c.relname AS table_name,
+  ${NAME("n", "c")} AS table_name,
   con.contype,
   (SELECT array_agg(a.attname::text ORDER BY k.ord)
      FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
      JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
   ) AS columns,
-  CASE WHEN rn.nspname = 'public' THEN rc.relname
-       ELSE rn.nspname || '.' || rc.relname END AS ref_table,
+  ${NAME("rn", "rc")} AS ref_table,
   (SELECT array_agg(a.attname::text ORDER BY k.ord)
      FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
      JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
   ) AS ref_columns
 FROM pg_constraint con
 JOIN pg_class c ON c.oid = con.conrelid AND c.relkind IN ('r', 'p')
-JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+JOIN pg_namespace n ON n.oid = c.relnamespace AND ${READABLE_SCHEMA}
 LEFT JOIN pg_class rc ON rc.oid = con.confrelid
 LEFT JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-WHERE con.contype IN ('p', 'f')
+WHERE con.contype IN ('p', 'f') AND ${OWN_TABLE}
   -- A foreign key to a partitioned table is cloned once per partition, on the
   -- same referencing table as its parent (conparentid <> 0): keep the parent.
   -- A key a partition inherits from its partitioned parent has a parent on
@@ -62,7 +90,7 @@ WHERE con.contype IN ('p', 'f')
     SELECT 1 FROM pg_constraint par
     WHERE par.oid = con.conparentid AND par.conrelid = con.conrelid
   )
-ORDER BY c.relname, con.conname
+ORDER BY ${ORDER}, con.conname
 `;
 
 // ref_* are set for every contype f row, null for p.
@@ -84,7 +112,7 @@ interface SchemaRow {
 /**
  * Fetches schema information from a PostgreSQL database.
  *
- * Reads the public schema's tables and columns, and their keys, from pg_catalog.
+ * Reads the tables and columns of every schema the role can read, and their keys, from pg_catalog.
  */
 export class PostgresSchemaManager implements SchemaManager {
   async fetchSchema(config: ConnectorConfig): Promise<DatabaseSchema> {

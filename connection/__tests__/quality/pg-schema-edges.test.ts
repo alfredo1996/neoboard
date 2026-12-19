@@ -2,9 +2,9 @@
  * Coverage gaps from #742 — PostgreSQL schema introspection edge cases:
  * multiple schemas, views, and materialized views.
  *
- * The introspection query is scoped to `table_schema = 'public'` and
- * `table_type = 'BASE TABLE'` BY DESIGN (widgets query the schema the
- * connection lands in; views are read paths, not schema surface). These
+ * The introspection query reads every schema the role can read (#2718) and
+ * `table_type = 'BASE TABLE'` BY DESIGN (views are read paths, not schema
+ * surface). These
  * tests pin that contract so a future change is a conscious decision.
  */
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
@@ -96,6 +96,31 @@ beforeAll(async () => {
     GRANT SELECT (a) ON public.partial_grant TO colreader;
     GRANT USAGE ON SCHEMA public TO reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
+    -- a role reading public and shop, but not warehouse (#2718)
+    CREATE SCHEMA shop;
+    CREATE TABLE shop.items (
+      id INT PRIMARY KEY, order_id INT REFERENCES public.orders(id)
+    );
+    CREATE TABLE shop.orders (id INT PRIMARY KEY, note TEXT);
+    CREATE TABLE shop.refs (o INT REFERENCES shop.orders(id));
+    CREATE TABLE shop.secret (x INT);
+    -- a public table whose own name holds a dot, and a schema that does
+    CREATE TABLE public."shop.orders" (z INT);
+    CREATE SCHEMA "x.y";
+    CREATE TABLE "x.y".t (w INT);
+    CREATE SCHEMA hidden;
+    CREATE TABLE hidden.t (x INT);
+    -- an inheritance child and an extension-owned table, each with a key
+    CREATE TABLE shop.parent (id INT PRIMARY KEY);
+    CREATE TABLE shop.child (extra INT, PRIMARY KEY (id)) INHERITS (shop.parent);
+    CREATE EXTENSION pg_trgm;
+    CREATE TABLE shop.ext_owned (id INT PRIMARY KEY, p INT REFERENCES shop.parent(id));
+    ALTER EXTENSION pg_trgm ADD TABLE shop.ext_owned;
+    CREATE ROLE shopper LOGIN PASSWORD 'shopper-pw';
+    GRANT USAGE ON SCHEMA shop, public, "x.y" TO shopper;
+    GRANT SELECT ON ALL TABLES IN SCHEMA shop, public, "x.y" TO shopper;
+    REVOKE SELECT ON shop.secret FROM shopper;
+    GRANT SELECT ON hidden.t TO shopper;
   `);
   await client.end();
 });
@@ -124,12 +149,76 @@ describe("PostgreSQL schema introspection edges (#742 items 15/16)", () => {
     expect(names).not.toContain("orders_mv");
   });
 
-  it("excludes non-public schemas (public scope — by design)", async () => {
+  it("names a table outside public schema.table, and a system schema is absent", async () => {
     const schema = await new PostgresSchemaManager().fetchSchema(authConfig);
-    const names = (
-      schema as unknown as { tables: Array<{ name: string }> }
-    ).tables.map((t) => t.name);
-    expect(names).not.toContain("stock");
+    const names = (schema.tables ?? []).map((t) => t.name);
+    expect(names).toContain("warehouse.stock");
+    expect(names).toContain("orders");
+    expect(names.some((n) => /^(pg_|information_schema)/.test(n))).toBe(false);
+  });
+
+  describe("every schema the role can read (#2718)", () => {
+    it("leaves out an inheritance child and an extension-owned table", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const names = (schema.tables ?? []).map((t) => t.name);
+      expect(names).toContain("shop.parent");
+      expect(names).not.toContain("shop.child");
+      expect(names).not.toContain("shop.ext_owned");
+      expect(
+        schema.tables?.find((x) => x.name === "shop.parent")?.primaryKey,
+      ).toEqual(["id"]);
+    });
+
+    it("lists a readable schema's tables as schema.table, keeps public bare, keeps same names apart, and omits an unreadable schema or table", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const t = (n: string) => schema.tables?.find((x) => x.name === n);
+      expect(t("shop.items")).toMatchObject({
+        primaryKey: ["id"],
+        columns: [{ name: "id" }, { name: "order_id" }],
+        foreignKeys: [
+          { columns: ["order_id"], refTable: "orders", refColumns: ["id"] },
+        ],
+      });
+      expect(t("shop.orders")?.columns.map((c) => c.name)).toEqual([
+        "id",
+        "note",
+      ]);
+      expect(t("orders")?.columns.map((c) => c.name)).toEqual(["id", "total"]);
+      expect(t("customers")).toBeDefined();
+      expect(t("shop.refs")?.foreignKeys?.[0].refTable).toBe("shop.orders");
+      // public first, then schemas by name
+      const names = (schema.tables ?? []).map((x) => x.name);
+      expect(names.indexOf("customers")).toBeLessThan(
+        names.indexOf("shop.items"),
+      );
+      // no SELECT on the table, no USAGE on the schema
+      expect(t("shop.secret")).toBeUndefined();
+      expect(t("warehouse.stock")).toBeUndefined();
+      expect(t("hidden.t")).toBeUndefined();
+    });
+
+    it("names a dotted identifier quoted, so it never collides with schema.table", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const t = (n: string) => schema.tables?.find((x) => x.name === n);
+      expect(t('"shop.orders"')?.columns.map((c) => c.name)).toEqual(["z"]);
+      expect(t("shop.orders")?.columns.map((c) => c.name)).toEqual([
+        "id",
+        "note",
+      ]);
+      expect(t('"x.y".t')).toBeDefined();
+    });
   });
 
   describe("primary and foreign keys (#2508)", () => {
