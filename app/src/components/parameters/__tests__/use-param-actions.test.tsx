@@ -206,6 +206,75 @@ describe("useParamActions", () => {
       expect(entry().label).toBeUndefined();
     });
 
+    it("a click's cell text gives way to the option's label, once; a value no option names keeps it (#2730)", () => {
+      const store = useParameterStore.getState();
+      store.setParameter("geo", "EU", "T", "Name", "text", "click-action", "t");
+      store.setParameterLabel("geo", "EU code");
+      run();
+      expect(entry().label).toBe("Europe");
+
+      store.setParameter("geo", "XX", "T", "Name", "text", "click-action", "t");
+      store.setParameterLabel("geo", "XX code");
+      run();
+      expect(entry().label).toBe("XX code");
+    });
+
+    it("a mounted selector relabels a re-clicked value after a click on a value no option names (#2730)", () => {
+      const store = useParameterStore.getState();
+      const click = (v: string, l: string) => {
+        act(() => {
+          store.setParameter(
+            "geo",
+            v,
+            "T",
+            "Name",
+            "text",
+            "click-action",
+            "t",
+          );
+          store.setParameterLabel("geo", l);
+        });
+      };
+      renderHook(() => {
+        useTypedSelection(useParamActions("geo", "select", "w"), OPTIONS);
+      });
+      click("EU", "EU code");
+      expect(entry().label).toBe("Europe");
+      click("XX", "XX code");
+      expect(entry().label).toBe("XX code");
+      click("EU", "EU code");
+      expect(entry().label).toBe("Europe");
+      click("EU", "EU code");
+      expect(entry().label).toBe("Europe");
+    });
+
+    it("two selectors that label a clicked value differently settle instead of looping", () => {
+      useParameterStore
+        .getState()
+        .setParameter("geo", "EU", "T", "Name", "text", "click-action", "t");
+      useParameterStore.getState().setParameterLabel("geo", "EU code");
+      let writes = 0;
+      const real = useParameterStore.getState().setParameterLabel;
+      useParameterStore.setState({
+        setParameterLabel: (name, label) => {
+          if (++writes > 20) throw new Error("label update loop");
+          real(name, label);
+        },
+      });
+      const seeded = (label: string) => () => {
+        useTypedSelection(useParamActions("geo", "select", "w"), [
+          { value: "EU", label },
+        ]);
+      };
+      try {
+        renderHook(seeded("First"));
+        renderHook(seeded("Second"));
+        expect(writes).toBeLessThanOrEqual(4);
+      } finally {
+        useParameterStore.setState({ setParameterLabel: real });
+      }
+    });
+
     // Two selectors on one parameter (e.g. on different pages, all mounted) whose seeds
     // label the value differently must not overwrite each other forever.
     it("two selectors with conflicting labels settle instead of looping", () => {

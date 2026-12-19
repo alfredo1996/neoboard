@@ -348,7 +348,7 @@ test.describe("Pinned filter bar (#2625)", () => {
         }),
         select("g-person", "Person", "person", {
           seedQuery:
-            "UNWIND range(1,3) AS i RETURN 'id' + i AS value, 'Name ' + i AS label",
+            "UNWIND range(1,3) AS i RETURN 'id' + i AS value, 'Label ' + i AS label",
         }),
       ];
       const table = {
@@ -407,10 +407,20 @@ test.describe("Pinned filter bar (#2625)", () => {
         "Group: Group A",
         { timeout: 15_000 },
       );
+      // The id is among the selector's options, so its label wins over the clicked text (#2730).
+      await page.getByRole("button", { name: "Name 2", exact: true }).click();
+      await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
+        "Person: Label 2",
+      );
       // Name 5 is past the selector's seed (three options), so only the click can label it.
       await page.getByRole("button", { name: "Name 5", exact: true }).click();
       await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
         "Person: Name 5",
+      );
+      // Back to a value the options name: its label wins again (#2730).
+      await page.getByRole("button", { name: "Name 2", exact: true }).click();
+      await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
+        "Person: Label 2",
       );
     } finally {
       await cleanup();

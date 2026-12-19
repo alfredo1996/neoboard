@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useParameterStore } from "@/stores/parameter-store";
 import type { ParameterType, ParameterEntry } from "@/stores/parameter-store";
 
@@ -126,6 +126,8 @@ export function rawValueOf(v: unknown, options: SeedOption[]): unknown {
  * parameter whose seeds label a value differently would otherwise overwrite
  * each other forever (#2334). A label is not restored from storage, so the
  * fill writes it fresh once the options load.
+ * A click action's label is the clicked cell's text, a fallback: the options'
+ * label replaces it, once per selector, so two selectors still settle (#2730).
  *
  * ponytail: only the loaded options can type or label a value. An unmarked
  * default the seed's first page lacks stays a string, unlabelled.
@@ -136,6 +138,8 @@ export function useTypedSelection(
 ) {
   const value = currentEntry?.value;
   const label = currentEntry?.label;
+  const isClick = currentEntry?.sourceType === "click-action";
+  const replaced = useRef<unknown>(undefined);
   useEffect(() => {
     const items: unknown[] = Array.isArray(value) ? value : [value];
     const typed = items.map((v) => rawValueOf(v, options));
@@ -148,6 +152,12 @@ export function useTypedSelection(
     );
     if (value === undefined || labels.includes(undefined)) return;
     const joined = labels.join(", ");
-    if (label === undefined) setLabel(joined);
-  }, [value, label, options, retype, setLabel]);
+    if (label === joined)
+      replaced.current = undefined; // settled: the next click may replace again
+    else if (label === undefined) setLabel(joined);
+    else if (isClick && replaced.current !== value) {
+      replaced.current = value;
+      setLabel(joined);
+    }
+  }, [value, label, isClick, options, retype, setLabel]);
 }
