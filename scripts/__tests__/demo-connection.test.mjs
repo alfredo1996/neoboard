@@ -140,17 +140,6 @@ describe("demo Postgres logins", () => {
     ]);
   });
 
-  it("puts the demo schema first on both roles' search_path in the neoboard database, so the Model reads it (#2718)", async () => {
-    const app = recorder();
-    await grantDemoRoles(app, recorder());
-    const sql = app.ran.join("\n").replace(/\s+/g, " ");
-    for (const { username } of [read, write]) {
-      expect(sql).toContain(
-        `ALTER ROLE ${username} IN DATABASE neoboard SET search_path = neoboard_demo_public, public`,
-      );
-    }
-  });
-
   // The movies database comes from docker/postgres/init.sql; a server without
   // it has no PostgreSQL Movies data to grant, and the seed carries on.
   it("skips the movies grants on a server with no movies database", async () => {

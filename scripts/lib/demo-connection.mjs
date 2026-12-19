@@ -131,9 +131,6 @@ GRANT USAGE ON SCHEMA neoboard_demo_public TO ${READ}, ${WRITE};
 GRANT SELECT ON ALL TABLES IN SCHEMA neoboard_demo_public TO ${READ};
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA neoboard_demo_public TO ${WRITE};
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA neoboard_demo_public TO ${WRITE};
--- The Model reads the schemas on the role's search_path (#2718).
-ALTER ROLE ${READ} IN DATABASE neoboard SET search_path = neoboard_demo_public, public;
-ALTER ROLE ${WRITE} IN DATABASE neoboard SET search_path = neoboard_demo_public, public;
 `;
 
 const MOVIES_GRANTS_SQL = `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${READ};`;

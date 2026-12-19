@@ -2,9 +2,9 @@
  * Coverage gaps from #742 — PostgreSQL schema introspection edge cases:
  * multiple schemas, views, and materialized views.
  *
- * The introspection query is scoped to the role's search_path (#2718) and
- * `table_type = 'BASE TABLE'` BY DESIGN (widgets query the schema the
- * connection lands in; views are read paths, not schema surface). These
+ * The introspection query reads every schema the role can read (#2718) and
+ * `table_type = 'BASE TABLE'` BY DESIGN (views are read paths, not schema
+ * surface). These
  * tests pin that contract so a future change is a conscious decision.
  */
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
@@ -96,20 +96,21 @@ beforeAll(async () => {
     GRANT SELECT (a) ON public.partial_grant TO colreader;
     GRANT USAGE ON SCHEMA public TO reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
-    -- a role whose search_path starts in another schema (#2718)
+    -- a role reading public and shop, but not warehouse (#2718)
     CREATE SCHEMA shop;
     CREATE TABLE shop.items (
       id INT PRIMARY KEY, order_id INT REFERENCES public.orders(id)
     );
     CREATE TABLE shop.orders (id INT PRIMARY KEY, note TEXT);
     CREATE TABLE shop.refs (o INT REFERENCES shop.orders(id));
+    CREATE TABLE shop.secret (x INT);
+    CREATE SCHEMA hidden;
+    CREATE TABLE hidden.t (x INT);
     CREATE ROLE shopper LOGIN PASSWORD 'shopper-pw';
-    ALTER ROLE shopper SET search_path = shop, public;
     GRANT USAGE ON SCHEMA shop, public TO shopper;
     GRANT SELECT ON ALL TABLES IN SCHEMA shop, public TO shopper;
-    -- readable, so only the search_path keeps it out
-    GRANT USAGE ON SCHEMA warehouse TO shopper;
-    GRANT SELECT ON warehouse.stock TO shopper;
+    REVOKE SELECT ON shop.secret FROM shopper;
+    GRANT SELECT ON hidden.t TO shopper;
   `);
   await client.end();
 });
@@ -138,42 +139,44 @@ describe("PostgreSQL schema introspection edges (#742 items 15/16)", () => {
     expect(names).not.toContain("orders_mv");
   });
 
-  it("excludes a schema that is not on the search_path", async () => {
+  it("names a table outside public schema.table, and a system schema is absent", async () => {
     const schema = await new PostgresSchemaManager().fetchSchema(authConfig);
-    const names = (
-      schema as unknown as { tables: Array<{ name: string }> }
-    ).tables.map((t) => t.name);
-    expect(names).not.toContain("stock");
+    const names = (schema.tables ?? []).map((t) => t.name);
+    expect(names).toContain("warehouse.stock");
+    expect(names).toContain("orders");
+    expect(names.some((n) => /^(pg_|information_schema)/.test(n))).toBe(false);
   });
 
-  describe("schemas on the role's search_path (#2718)", () => {
-    it("reads them in path order: the first keeps bare names, the others are schema.table, and a schema off the path is absent", async () => {
+  describe("every schema the role can read (#2718)", () => {
+    it("lists a readable schema's tables as schema.table, keeps public bare, keeps same names apart, and omits an unreadable schema or table", async () => {
       const schema = await new PostgresSchemaManager().fetchSchema({
         ...authConfig,
         username: "shopper",
         password: "shopper-pw",
       });
       const t = (n: string) => schema.tables?.find((x) => x.name === n);
-      expect(t("items")).toMatchObject({
+      expect(t("shop.items")).toMatchObject({
         primaryKey: ["id"],
         columns: [{ name: "id" }, { name: "order_id" }],
         foreignKeys: [
-          {
-            columns: ["order_id"],
-            refTable: "public.orders",
-            refColumns: ["id"],
-          },
+          { columns: ["order_id"], refTable: "orders", refColumns: ["id"] },
         ],
       });
-      expect(t("orders")?.columns.map((c) => c.name)).toEqual(["id", "note"]);
-      expect(t("public.orders")?.columns.map((c) => c.name)).toEqual([
+      expect(t("shop.orders")?.columns.map((c) => c.name)).toEqual([
         "id",
-        "total",
+        "note",
       ]);
-      expect(t("public.customers")).toBeDefined();
-      expect(t("refs")?.foreignKeys?.[0].refTable).toBe("orders");
+      expect(t("orders")?.columns.map((c) => c.name)).toEqual(["id", "total"]);
+      expect(t("customers")).toBeDefined();
+      expect(t("shop.refs")?.foreignKeys?.[0].refTable).toBe("shop.orders");
+      // public first, then schemas by name
+      const names = (schema.tables ?? []).map((x) => x.name);
+      expect(names.indexOf("customers")).toBeLessThan(
+        names.indexOf("shop.items"),
+      );
+      // no SELECT on the table, no USAGE on the schema
+      expect(t("shop.secret")).toBeUndefined();
       expect(t("warehouse.stock")).toBeUndefined();
-      expect(t("stock")).toBeUndefined();
     });
   });
 
