@@ -110,6 +110,12 @@ beforeAll(async () => {
     CREATE TABLE "x.y".t (w INT);
     CREATE SCHEMA hidden;
     CREATE TABLE hidden.t (x INT);
+    -- an inheritance child and an extension-owned table, each with a key
+    CREATE TABLE shop.parent (id INT PRIMARY KEY);
+    CREATE TABLE shop.child (extra INT, PRIMARY KEY (id)) INHERITS (shop.parent);
+    CREATE EXTENSION pg_trgm;
+    CREATE TABLE shop.ext_owned (id INT PRIMARY KEY, p INT REFERENCES shop.parent(id));
+    ALTER EXTENSION pg_trgm ADD TABLE shop.ext_owned;
     CREATE ROLE shopper LOGIN PASSWORD 'shopper-pw';
     GRANT USAGE ON SCHEMA shop, public, "x.y" TO shopper;
     GRANT SELECT ON ALL TABLES IN SCHEMA shop, public, "x.y" TO shopper;
@@ -152,6 +158,21 @@ describe("PostgreSQL schema introspection edges (#742 items 15/16)", () => {
   });
 
   describe("every schema the role can read (#2718)", () => {
+    it("leaves out an inheritance child and an extension-owned table", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const names = (schema.tables ?? []).map((t) => t.name);
+      expect(names).toContain("shop.parent");
+      expect(names).not.toContain("shop.child");
+      expect(names).not.toContain("shop.ext_owned");
+      expect(
+        schema.tables?.find((x) => x.name === "shop.parent")?.primaryKey,
+      ).toEqual(["id"]);
+    });
+
     it("lists a readable schema's tables as schema.table, keeps public bare, keeps same names apart, and omits an unreadable schema or table", async () => {
       const schema = await new PostgresSchemaManager().fetchSchema({
         ...authConfig,

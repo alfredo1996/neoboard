@@ -27,12 +27,22 @@ import type { SchemaManager } from "./schema-manager";
 // two parts back apart.
 const PART = (x: string) =>
   `CASE WHEN ${x} ~ '[."]' THEN '"' || replace(${x}, '"', '""') || '"' ELSE ${x} END`;
-const NAME = (schema: string, rel: string) =>
-  `CASE WHEN ${schema}.nspname = 'public' THEN ${PART(`${rel}.relname`)}
-        ELSE ${PART(`${schema}.nspname`)} || '.' || ${PART(`${rel}.relname`)} END`;
-const READABLE_SCHEMA = `n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-  AND n.nspname NOT LIKE 'pg\\_temp\\_%' AND n.nspname NOT LIKE 'pg\\_toast\\_temp\\_%'
+const NAME = (schema: string, rel: string) => {
+  const relPart = PART(rel + ".relname");
+  const schemaPart = PART(schema + ".nspname");
+  return `CASE WHEN ${schema}.nspname = 'public' THEN ${relPart}
+        ELSE ${schemaPart} || '.' || ${relPart} END`;
+};
+const READABLE_SCHEMA = String.raw`n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+  AND n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'
   AND has_schema_privilege(n.oid, 'USAGE')`;
+// An extension's own table (Timescale's catalog) and an inheritance child
+// (Timescale's chunks, one per hypertable slice) are noise in a Model; the
+// parent stays and lists the columns (owner, #2718).
+const OWN_TABLE = `NOT EXISTS (
+    SELECT 1 FROM pg_depend d
+    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
+  ) AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid)`;
 const ORDER = `(n.nspname <> 'public'), n.nspname, c.relname`;
 
 const SCHEMA_QUERY = `
@@ -44,7 +54,7 @@ FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace AND ${READABLE_SCHEMA}
 JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
 JOIN pg_type t ON t.oid = a.atttypid
-WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND ${OWN_TABLE}
   AND has_column_privilege(c.oid, a.attnum, 'SELECT')
 ORDER BY ${ORDER}, a.attnum
 `;
@@ -71,7 +81,7 @@ JOIN pg_class c ON c.oid = con.conrelid AND c.relkind IN ('r', 'p')
 JOIN pg_namespace n ON n.oid = c.relnamespace AND ${READABLE_SCHEMA}
 LEFT JOIN pg_class rc ON rc.oid = con.confrelid
 LEFT JOIN pg_namespace rn ON rn.oid = rc.relnamespace
-WHERE con.contype IN ('p', 'f')
+WHERE con.contype IN ('p', 'f') AND ${OWN_TABLE}
   -- A foreign key to a partitioned table is cloned once per partition, on the
   -- same referencing table as its parent (conparentid <> 0): keep the parent.
   -- A key a partition inherits from its partitioned parent has a parent on
