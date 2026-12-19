@@ -147,6 +147,8 @@ describe("useClickAction — renderHook", () => {
       id: "t1",
       chartType: "table",
       settings: {
+        // The id is hidden: the user sees only the name (the issue's setup).
+        chartOptions: { hiddenColumns: ["id"] },
         clickAction: {
           type: "set-parameter",
           rules: [
