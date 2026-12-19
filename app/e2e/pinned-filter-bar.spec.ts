@@ -330,4 +330,90 @@ test.describe("Pinned filter bar (#2625)", () => {
       await cleanup();
     }
   });
+
+  test("a chip shows the option label of a selector on an unopened page, and a table click by id shows the clicked name (#2655)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Chip labels ${uid()}`,
+    );
+    try {
+      const selectors = [
+        select("g-group", "Group", "group", {
+          seedQuery:
+            "UNWIND [['A','Group A'],['B','Group B']] AS r RETURN r[0] AS value, r[1] AS label",
+          defaultValue: "A",
+        }),
+        select("g-person", "Person", "person", {
+          seedQuery:
+            "UNWIND range(1,3) AS i RETURN 'id' + i AS value, 'Name ' + i AS label",
+        }),
+      ];
+      const table = {
+        id: "g-table",
+        chartType: "table",
+        connectionId: "conn-neo4j-001",
+        query:
+          "UNWIND range(1,5) AS i RETURN 'id' + i AS id, 'Name ' + i AS Name",
+        settings: {
+          title: "People",
+          chartOptions: { hiddenColumns: ["id"], enablePagination: false },
+          clickAction: {
+            type: "set-parameter",
+            rules: [
+              {
+                id: "r1",
+                triggerColumn: "Name",
+                valueColumn: "id",
+                type: "set-parameter",
+                parameterMapping: {
+                  parameterName: "person",
+                  sourceField: "id",
+                },
+              },
+            ],
+          },
+        },
+      };
+      const res = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p1",
+                title: "One",
+                widgets: [table],
+                gridLayout: [{ i: "g-table", x: 0, y: 0, w: 12, h: 8 }],
+              },
+              {
+                id: "p2",
+                title: "Two",
+                widgets: selectors,
+                gridLayout: [
+                  { i: "g-group", x: 0, y: 0, w: 4, h: 3 },
+                  { i: "g-person", x: 4, y: 0, w: 4, h: 3 },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(res.ok()).toBe(true);
+      await page.goto(`/${id}`);
+      await expect(bar(page).getByRole("listitem").first()).toHaveText(
+        "Group: Group A",
+        { timeout: 15_000 },
+      );
+      // Name 5 is past the selector's seed (three options), so only the click can label it.
+      await page.getByRole("button", { name: "Name 5", exact: true }).click();
+      await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
+        "Person: Name 5",
+      );
+    } finally {
+      await cleanup();
+    }
+  });
 });

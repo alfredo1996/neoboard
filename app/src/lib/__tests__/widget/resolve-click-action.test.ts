@@ -763,12 +763,16 @@ describe("resolveClickActions", () => {
 
 describe("resolveClickActions: table valueColumn (#2624)", () => {
   const row = { name: "Alice", id: 42, email: "a@x.io" };
-  const tableWidget = (rules: NonNullable<ClickAction["rules"]>) =>
+  const tableWidget = (
+    rules: NonNullable<ClickAction["rules"]>,
+    hiddenColumns?: string | string[],
+  ) =>
     makeWidget({
       chartType: "table",
       settings: {
         title: "Users",
         clickAction: { type: "set-parameter", rules },
+        ...(hiddenColumns ? { chartOptions: { hiddenColumns } } : {}),
       },
     });
   const rule = (
@@ -789,7 +793,7 @@ describe("resolveClickActions: table valueColumn (#2624)", () => {
 
   it("sets the value of another column of the clicked row", () => {
     const result = resolveClickActions(
-      tableWidget([rule({ valueColumn: "id" })]),
+      tableWidget([rule({ valueColumn: "id" })], ["id"]),
       click(),
     );
     expect(result).toEqual({
@@ -798,8 +802,36 @@ describe("resolveClickActions: table valueColumn (#2624)", () => {
         value: 42,
         label: "Users",
         sourceField: "id",
+        chipLabel: "Alice",
       },
     });
+  });
+
+  it("carries the clicked cell's text as the chip label only with a valueColumn (#2655)", () => {
+    expect(
+      resolveClickActions(tableWidget([rule()]), click())?.setParameter,
+    ).not.toHaveProperty("chipLabel");
+    expect(
+      resolveClickActions(
+        tableWidget([rule({ valueColumn: "id" })], "id"),
+        click({ _clickedValue: 90 }),
+      )?.setParameter?.chipLabel,
+    ).toBe("90");
+  });
+
+  it("labels the chip with the value itself when the value column is shown (#2631)", () => {
+    // The user can see the value (a year beside the title), so the chip shows
+    // it; only a hidden id is replaced by the name that was clicked (#2655).
+    expect(
+      resolveClickActions(tableWidget([rule({ valueColumn: "id" })]), click())
+        ?.setParameter,
+    ).not.toHaveProperty("chipLabel");
+    expect(
+      resolveClickActions(
+        tableWidget([rule({ valueColumn: "id" })], ["email"]),
+        click(),
+      )?.setParameter,
+    ).not.toHaveProperty("chipLabel");
   });
 
   it("without valueColumn sets the clicked cell, whatever the stale sourceField names", () => {

@@ -1,4 +1,5 @@
 import { isGraphNode } from "@neoboard/components/row-shapes";
+import { parseGroupByColumns } from "./table-utils";
 import type {
   DashboardWidget,
   ClickAction,
@@ -36,6 +37,8 @@ export interface ClickActionResult {
     value: unknown;
     label: string;
     sourceField: string;
+    /** What the user clicked, when the value comes from another column (#2655). */
+    chipLabel?: string;
   };
   /** Multiple parameter settings from multi-rule resolution. */
   setParameters?: Array<{
@@ -43,6 +46,7 @@ export interface ClickActionResult {
     value: unknown;
     label: string;
     sourceField: string;
+    chipLabel?: string;
   }>;
   navigateToPageId?: string;
 }
@@ -140,6 +144,27 @@ function readRuleValue(
 }
 
 /**
+ * The text of the clicked cell, as the chip label, when the rule sets a hidden
+ * column's value (an id): the user clicked the name and never saw the id
+ * (#2655). A value column the table shows (a year beside a title, #2631) is
+ * its own label.
+ */
+function clickedText(
+  rule: ClickActionRule,
+  point: Record<string, unknown>,
+  widget: DashboardWidget,
+): { chipLabel: string } | undefined {
+  if (!rule.valueColumn || rule.valueColumn === point._clickedColumn) return;
+  const chartOptions = widget.settings?.chartOptions as
+    { hiddenColumns?: string | string[] } | undefined;
+  const hidden = parseGroupByColumns(true, chartOptions?.hiddenColumns ?? []);
+  if (!hidden?.includes(rule.valueColumn)) return;
+  const cell = point._clickedValue;
+  if (typeof cell === "string" || typeof cell === "number")
+    return { chipLabel: `${cell}` };
+}
+
+/**
  * Resolves a single ClickActionRule against the clicked data point.
  */
 function resolveRuleAction(
@@ -170,6 +195,7 @@ function resolveRuleAction(
       value: scalar,
       label,
       sourceField: effectiveSourceField,
+      ...clickedText(rule, point, widget),
     };
   }
 

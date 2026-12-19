@@ -72,7 +72,8 @@ export function useParamActions(
   const retype = useCallback(
     (value: unknown) => {
       if (!currentEntry) return;
-      const { source, field, type, sourceType, sourceWidgetId } = currentEntry;
+      const { source, field, type, sourceType, sourceWidgetId, label } =
+        currentEntry;
       setParameter(
         parameterName,
         value,
@@ -82,8 +83,10 @@ export function useParamActions(
         sourceType,
         sourceWidgetId,
       );
+      // Only the type changed, so the label (a click's cell text) still holds.
+      if (label !== undefined) setParameterLabel(parameterName, label);
     },
-    [currentEntry, parameterName, setParameter],
+    [currentEntry, parameterName, setParameter, setParameterLabel],
   );
 
   const setLabel = useCallback(

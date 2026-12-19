@@ -1,4 +1,8 @@
-export { useParamActions, type ParamActions } from "./use-param-actions";
+export {
+  useParamActions,
+  useTypedSelection,
+  type ParamActions,
+} from "./use-param-actions";
 export {
   useSeedQueryOptions,
   type SeedQueryResult,
