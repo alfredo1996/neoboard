@@ -10,6 +10,8 @@ test("the Model lists a table in another schema as schema.table (#2718)", async 
   authPage,
   page,
 }) => {
+  // Room for the 30 s Model wait plus the cleanup in the finally.
+  test.setTimeout(90_000);
   const schema = `e2e_${uid()}`;
   const name = `model-schema-${uid()}`;
   const db = new Client({
