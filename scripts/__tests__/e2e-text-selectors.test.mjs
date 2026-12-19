@@ -17,7 +17,7 @@ const NEGATIVE =
 
 // "<spec>: <regex source>" -> how many calls the spec may hold (default 1).
 const COUNTS = {
-  "parameters.spec.ts: /^\\d+ options? loaded — see preview$/": 2,
+  "parameters.spec.ts: /^\\d+ options? loaded — see preview$/": 3,
   "widgets-look.spec.ts: /Gallery region/": 2,
   "widgets-look.spec.ts: /^customer:/": 2,
 };

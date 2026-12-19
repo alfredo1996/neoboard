@@ -2381,7 +2381,10 @@ test.describe("Cascading-select parameter widget", () => {
       await page.goto(`/${id}/edit`);
       await expect(editingCrumb(page)).toBeVisible();
       const dialog = await openChildEditor(page);
-      const testSeed = dialog.getByRole("button", { name: "Test Seed Query" });
+      const testSeed = dialog.getByRole("button", {
+        name: "Test Seed Query",
+        exact: true,
+      });
       await expect(testSeed).toBeEnabled();
       await testSeed.click();
       await expect(
@@ -2391,7 +2394,7 @@ test.describe("Cascading-select parameter widget", () => {
       await expect(
         dialog
           .getByTestId("param-preview")
-          .getByText("Select Test director first…"),
+          .getByText("Select Test director first…", { exact: true }),
       ).toHaveCount(0);
       await expect(dialog.locator("p.text-destructive")).toHaveCount(0);
     } finally {

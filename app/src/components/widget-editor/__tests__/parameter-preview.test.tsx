@@ -309,6 +309,12 @@ describe("ParameterPreview", () => {
 
   // Cascading is a configuration of `select`, not its own branch (#1360).
   describe("cascading configuration of the select branch", () => {
+    afterEach(() => {
+      const store = useParameterStore.getState();
+      store.setOptionalNames(new Map());
+      store.setOptionalEmpties(new Map());
+    });
+
     it("passes the configured parent through to the select preview", () => {
       render(
         <ParameterPreview
