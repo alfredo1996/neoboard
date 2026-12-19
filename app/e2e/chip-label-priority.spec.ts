@@ -115,7 +115,9 @@ test("a clicked chip's seed query starts before the cards still waiting on the p
     const beforeClick = sent.length;
     expect(beforeClick).toBeLessThan(9);
     await name2.click();
-    await expect(page.getByText("Person: Label 2")).toBeVisible({
+    await expect(
+      page.getByText("Person: Label 2", { exact: true }),
+    ).toBeVisible({
       timeout: 60_000,
     });
     const seedAt = sent.indexOf("g-person");
