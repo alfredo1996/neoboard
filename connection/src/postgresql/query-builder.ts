@@ -89,16 +89,15 @@ function q(name: string): string {
 }
 
 /**
- * An entity as a table name: "schema.table" when the Model named it with a
- * schema (#2718), else just the table.
- * ponytail: splits on the first dot, so a table whose own name holds a dot in
- * the first schema is read as schema.table; the Model's name has no other form.
+ * An entity as a table name: the Model names a table outside public
+ * "schema.table" (#2718), and a part holding a dot or a quote is written quoted
+ * ("a.b"), so each part is read back apart and quoted on its own.
  */
 function qTable(entity: string): string {
-  const dot = entity.indexOf(".");
-  return dot < 0
-    ? q(entity)
-    : `${q(entity.slice(0, dot))}.${q(entity.slice(dot + 1))}`;
+  const parts = entity.match(/"(?:[^"]|"")*"|[^.]+/g) ?? [entity];
+  return parts
+    .map((p) => q(p.startsWith('"') ? p.slice(1, -1).replaceAll('""', '"') : p))
+    .join(".");
 }
 
 const columnsOf = (terms: SchemaTerm[], entity: string) =>

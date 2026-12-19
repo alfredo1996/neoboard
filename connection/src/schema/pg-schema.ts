@@ -22,9 +22,14 @@ import type { SchemaManager } from "./schema-manager";
 // those). System schemas are out. A table in public keeps its bare name; one in
 // any other schema is schema.table, so two schemas' tables never collide.
 // Constant fragments only: nothing from the user reaches these strings.
+// A part holding a dot or a quote is written quoted ("shop.orders"), so a public
+// table of that name never collides with shop.orders and the Build reads the
+// two parts back apart.
+const PART = (x: string) =>
+  `CASE WHEN ${x} ~ '[."]' THEN '"' || replace(${x}, '"', '""') || '"' ELSE ${x} END`;
 const NAME = (schema: string, rel: string) =>
-  `CASE WHEN ${schema}.nspname = 'public' THEN ${rel}.relname
-        ELSE ${schema}.nspname || '.' || ${rel}.relname END`;
+  `CASE WHEN ${schema}.nspname = 'public' THEN ${PART(`${rel}.relname`)}
+        ELSE ${PART(`${schema}.nspname`)} || '.' || ${PART(`${rel}.relname`)} END`;
 const READABLE_SCHEMA = `n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
   AND n.nspname NOT LIKE 'pg\\_temp\\_%' AND n.nspname NOT LIKE 'pg\\_toast\\_temp\\_%'
   AND has_schema_privilege(n.oid, 'USAGE')`;

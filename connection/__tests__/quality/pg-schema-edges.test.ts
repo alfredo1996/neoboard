@@ -104,11 +104,15 @@ beforeAll(async () => {
     CREATE TABLE shop.orders (id INT PRIMARY KEY, note TEXT);
     CREATE TABLE shop.refs (o INT REFERENCES shop.orders(id));
     CREATE TABLE shop.secret (x INT);
+    -- a public table whose own name holds a dot, and a schema that does
+    CREATE TABLE public."shop.orders" (z INT);
+    CREATE SCHEMA "x.y";
+    CREATE TABLE "x.y".t (w INT);
     CREATE SCHEMA hidden;
     CREATE TABLE hidden.t (x INT);
     CREATE ROLE shopper LOGIN PASSWORD 'shopper-pw';
-    GRANT USAGE ON SCHEMA shop, public TO shopper;
-    GRANT SELECT ON ALL TABLES IN SCHEMA shop, public TO shopper;
+    GRANT USAGE ON SCHEMA shop, public, "x.y" TO shopper;
+    GRANT SELECT ON ALL TABLES IN SCHEMA shop, public, "x.y" TO shopper;
     REVOKE SELECT ON shop.secret FROM shopper;
     GRANT SELECT ON hidden.t TO shopper;
   `);
@@ -177,6 +181,22 @@ describe("PostgreSQL schema introspection edges (#742 items 15/16)", () => {
       // no SELECT on the table, no USAGE on the schema
       expect(t("shop.secret")).toBeUndefined();
       expect(t("warehouse.stock")).toBeUndefined();
+      expect(t("hidden.t")).toBeUndefined();
+    });
+
+    it("names a dotted identifier quoted, so it never collides with schema.table", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const t = (n: string) => schema.tables?.find((x) => x.name === n);
+      expect(t('"shop.orders"')?.columns.map((c) => c.name)).toEqual(["z"]);
+      expect(t("shop.orders")?.columns.map((c) => c.name)).toEqual([
+        "id",
+        "note",
+      ]);
+      expect(t('"x.y".t')).toBeDefined();
     });
   });
 

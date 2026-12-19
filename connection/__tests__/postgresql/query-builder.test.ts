@@ -581,41 +581,65 @@ describe("the SQL query builder: findings of the review", () => {
     ]);
   });
 
-  // #2718: a table outside the first schema on the path is "schema.table".
-  it("runs over a schema-qualified entity, quoting schema and table apart", async () => {
+  // #2718: a table outside public is "schema.table" in the Model, and a name
+  // with a dot of its own is quoted; Build quotes each part apart, in FROM and JOIN.
+  it("runs over a schema-qualified entity and a dotted table name, quoting each part apart", async () => {
     const pool = conn.getPool()!;
-    const user = container.getUsername();
-    await pool.query("CREATE SCHEMA sx");
-    await pool.query(`ALTER ROLE "${user}" SET search_path = sx, public`);
+    await pool.query(`
+      CREATE SCHEMA sx;
+      CREATE TABLE sx.items (id int PRIMARY KEY, customer_id int REFERENCES public.customers(id));
+      INSERT INTO sx.items VALUES (1, 1), (2, 1), (3, 3);
+      CREATE TABLE "d.t" (id int PRIMARY KEY);
+      INSERT INTO "d.t" VALUES (1), (2), (3);`);
     try {
-      const config = {
-        username: user,
-        password: container.getPassword(),
-        authType: AuthType.NATIVE,
-        uri: `postgresql://${container.getHost()}:${container.getPort()}/${container.getDatabase()}`,
-      };
-      const qualified = toTerms(
-        await new PostgresSchemaManager().fetchSchema(config),
+      const fresh = toTerms(
+        await new PostgresSchemaManager().fetchSchema({
+          username: container.getUsername(),
+          password: container.getPassword(),
+          authType: AuthType.NATIVE,
+          uri: `postgresql://${container.getHost()}:${container.getPort()}/${container.getDatabase()}`,
+        }),
       );
       const rows = await run(
         builder.build(
           {
-            shape: "measureByGroup",
-            path: { start: "public.customers", steps: [] },
-            group: { step: 0, field: "country" },
-            measure: { fn: "count", step: 0 },
-            rows: 10,
+            shape: "fields",
+            path: {
+              start: "customers",
+              steps: [
+                {
+                  relationship: fk("sx.items", "customer_id", "customers"),
+                  direction: "in",
+                  entity: "sx.items",
+                },
+              ],
+            },
+            fields: [
+              { step: 0, field: "name" },
+              { step: 1, field: "id" },
+            ],
           },
-          qualified,
+          fresh,
         ),
       );
-      expect(rows.map((r) => [r.country, n(r.count)])).toEqual([
-        ["IT", 2],
-        ["FR", 1],
+      expect(rows.map((r) => [r.name, n(r.id)])).toEqual([
+        ["Ann", 1],
+        ["Ann", 2],
+        ["Cy", 3],
       ]);
+      const dotted = await run(
+        builder.build(
+          {
+            shape: "measure",
+            path: { start: '"d.t"', steps: [] },
+            measure: { fn: "count", step: 0 },
+          },
+          fresh,
+        ),
+      );
+      expect(n(dotted[0].count)).toBe(3);
     } finally {
-      await pool.query(`ALTER ROLE "${user}" RESET search_path`);
-      await pool.query("DROP SCHEMA sx");
+      await pool.query('DROP SCHEMA sx CASCADE; DROP TABLE "d.t"');
     }
   });
 });
