@@ -26,7 +26,7 @@ type SeedSpyArgs = [
   extraParams: Record<string, unknown> | undefined,
   tenantId: string | undefined,
   database: string | undefined,
-  savedRef: unknown,
+  options: { savedRef?: unknown; interactive?: boolean },
 ];
 type SeedSpyReturn = {
   options: { value: string; label: string }[];
@@ -699,7 +699,7 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         { savedId: "sel" },
       ),
     );
-    expect(lastCallArgs()[6]).toEqual({
+    expect(lastCallArgs()[6].savedRef).toEqual({
       dashboardId: "d1",
       widgetId: "sel",
       seed: {},
@@ -718,7 +718,7 @@ describe("useSeedQueryOptions — a saved seed goes by reference (#2477)", () =>
         { savedId: "sel" },
       ),
     );
-    expect(lastCallArgs()[6]).toBeUndefined();
+    expect(lastCallArgs()[6].savedRef).toBeUndefined();
   });
 });
 

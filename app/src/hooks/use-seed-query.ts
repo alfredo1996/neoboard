@@ -46,10 +46,15 @@ export function useSeedQuery(
   extraParams?: Record<string, unknown>,
   tenantId?: string,
   database?: string,
-  /** The saved seed this query is: sent instead of its text (#2477). */
-  savedRef?: SavedQueryRef,
-  /** A user is waiting on these options (a chip's label): tier 1 from the first load (#2733). */
-  interactive?: boolean,
+  {
+    savedRef,
+    interactive,
+  }: {
+    /** The saved seed this query is: sent instead of its text (#2477). */
+    savedRef?: SavedQueryRef;
+    /** A user is waiting on these options (a chip's label): tier 1 from the first load (#2733). */
+    interactive?: boolean;
+  } = {},
 ): {
   options: ParamSelectorOption[];
   loading: boolean;

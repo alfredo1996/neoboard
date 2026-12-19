@@ -711,7 +711,10 @@ describe("FormWidgetRenderer — runs where the form is saved (#1824)", () => {
       ],
     } as never);
     renderForm([field], {}, { database: "neoboard", widgetId: "w-form" });
-    expect(seedQueryCalls.at(-1)?.[6]).toEqual({
+    expect(
+      (seedQueryCalls.at(-1)?.[6] as { savedRef?: unknown } | undefined)
+        ?.savedRef,
+    ).toEqual({
       dashboardId: "dash-1",
       widgetId: "w-form",
       seed: { fieldId: "f1" },

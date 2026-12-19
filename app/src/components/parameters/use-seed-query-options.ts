@@ -304,8 +304,7 @@ export function useSeedQueryOptions(
     seedExtraParams,
     tenantId,
     database,
-    savedRef,
-    widget.interactive,
+    { savedRef, interactive: widget.interactive },
   );
 
   // The dashboard's probe re-runs a parked seed (#2167), and a seed with no

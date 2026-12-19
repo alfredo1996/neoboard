@@ -60,8 +60,7 @@ describe("useSeedQuery — a new search term keeps the options on screen (#1742)
           props.extraParams,
           "tenant-1",
           props.database,
-          undefined,
-          interactive,
+          { interactive },
         ),
       {
         initialProps: { extraParams, database },

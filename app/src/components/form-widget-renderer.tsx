@@ -172,7 +172,7 @@ function FieldInput({
     seedExtraParams,
     tenantId,
     database,
-    savedRef,
+    { savedRef },
   );
 
   const options = hasStaticOptions ? staticOptionsList : seedOptions;

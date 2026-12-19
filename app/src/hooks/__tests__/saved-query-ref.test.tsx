@@ -172,9 +172,7 @@ describe("useSeedQuery with a reference", () => {
     renderHook(
       () =>
         useSeedQuery("c1", BIG, true, { param_search: "a" }, "t1", undefined, {
-          dashboardId: "d1",
-          widgetId: "w1",
-          seed: {},
+          savedRef: { dashboardId: "d1", widgetId: "w1", seed: {} },
         }),
       { wrapper },
     );
