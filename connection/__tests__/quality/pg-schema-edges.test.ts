@@ -2,7 +2,7 @@
  * Coverage gaps from #742 — PostgreSQL schema introspection edge cases:
  * multiple schemas, views, and materialized views.
  *
- * The introspection query is scoped to `table_schema = 'public'` and
+ * The introspection query is scoped to the role's search_path (#2718) and
  * `table_type = 'BASE TABLE'` BY DESIGN (widgets query the schema the
  * connection lands in; views are read paths, not schema surface). These
  * tests pin that contract so a future change is a conscious decision.
@@ -96,6 +96,17 @@ beforeAll(async () => {
     GRANT SELECT (a) ON public.partial_grant TO colreader;
     GRANT USAGE ON SCHEMA public TO reader;
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
+    -- a role whose search_path starts in another schema (#2718)
+    CREATE SCHEMA shop;
+    CREATE TABLE shop.items (
+      id INT PRIMARY KEY, order_id INT REFERENCES public.orders(id)
+    );
+    CREATE TABLE shop.orders (id INT PRIMARY KEY, note TEXT);
+    CREATE TABLE shop.refs (o INT REFERENCES shop.orders(id));
+    CREATE ROLE shopper LOGIN PASSWORD 'shopper-pw';
+    ALTER ROLE shopper SET search_path = shop, public;
+    GRANT USAGE ON SCHEMA shop, public TO shopper;
+    GRANT SELECT ON ALL TABLES IN SCHEMA shop, public TO shopper;
   `);
   await client.end();
 });
@@ -124,12 +135,43 @@ describe("PostgreSQL schema introspection edges (#742 items 15/16)", () => {
     expect(names).not.toContain("orders_mv");
   });
 
-  it("excludes non-public schemas (public scope — by design)", async () => {
+  it("excludes a schema that is not on the search_path", async () => {
     const schema = await new PostgresSchemaManager().fetchSchema(authConfig);
     const names = (
       schema as unknown as { tables: Array<{ name: string }> }
     ).tables.map((t) => t.name);
     expect(names).not.toContain("stock");
+  });
+
+  describe("schemas on the role's search_path (#2718)", () => {
+    it("reads them in path order: the first keeps bare names, the others are schema.table, and a schema off the path is absent", async () => {
+      const schema = await new PostgresSchemaManager().fetchSchema({
+        ...authConfig,
+        username: "shopper",
+        password: "shopper-pw",
+      });
+      const t = (n: string) => schema.tables?.find((x) => x.name === n);
+      expect(t("items")).toMatchObject({
+        primaryKey: ["id"],
+        columns: [{ name: "id" }, { name: "order_id" }],
+        foreignKeys: [
+          {
+            columns: ["order_id"],
+            refTable: "public.orders",
+            refColumns: ["id"],
+          },
+        ],
+      });
+      expect(t("orders")?.columns.map((c) => c.name)).toEqual(["id", "note"]);
+      expect(t("public.orders")?.columns.map((c) => c.name)).toEqual([
+        "id",
+        "total",
+      ]);
+      expect(t("public.customers")).toBeDefined();
+      expect(t("refs")?.foreignKeys?.[0].refTable).toBe("orders");
+      expect(t("warehouse.stock")).toBeUndefined();
+      expect(t("stock")).toBeUndefined();
+    });
   });
 
   describe("primary and foreign keys (#2508)", () => {
