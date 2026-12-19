@@ -417,6 +417,11 @@ test.describe("Pinned filter bar (#2625)", () => {
       await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
         "Person: Name 5",
       );
+      // Back to a value the options name: its label wins again (#2730).
+      await page.getByRole("button", { name: "Name 2", exact: true }).click();
+      await expect(bar(page).getByRole("listitem").nth(1)).toHaveText(
+        "Person: Label 2",
+      );
     } finally {
       await cleanup();
     }

@@ -152,8 +152,10 @@ export function useTypedSelection(
     );
     if (value === undefined || labels.includes(undefined)) return;
     const joined = labels.join(", ");
-    if (label === undefined) setLabel(joined);
-    else if (isClick && label !== joined && replaced.current !== value) {
+    if (label === joined)
+      replaced.current = undefined; // settled: the next click may replace again
+    else if (label === undefined) setLabel(joined);
+    else if (isClick && replaced.current !== value) {
       replaced.current = value;
       setLabel(joined);
     }
