@@ -350,6 +350,23 @@ describe("ParameterPreview", () => {
         );
       });
 
+      it("does not ask for an optional parent that is empty (#2694)", () => {
+        const store = useParameterStore.getState();
+        store.setParameter("region", "", "Region", "region", "select");
+        store.setOptionalNames(new Map([["region", "region"]]));
+        render(
+          <ParameterPreview
+            {...baseProps}
+            paramUIType="select"
+            chartOptions={{ parentParameterName: "region" }}
+          />,
+        );
+        expect(screen.getByTestId("select-single")).toHaveAttribute(
+          "data-parent",
+          "",
+        );
+      });
+
       it("never takes a store value in the Widget Library", () => {
         render(
           <ParameterPreview
