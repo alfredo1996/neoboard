@@ -19,47 +19,36 @@ export function useClickAction(
   onNavigateToPage?: (pageId: string, scrollToWidgetId?: string) => void,
 ) {
   const setParameter = useParameterStore((s) => s.setParameter);
+  const setParameterLabel = useParameterStore((s) => s.setParameterLabel);
 
   const handleChartClick = useCallback(
     (point: Record<string, unknown>) => {
       const result = resolveClickActions(widget, point);
       if (!result) return;
 
-      // Handle single parameter (legacy + single-rule)
-      if (result.setParameter) {
-        const { parameterName, value, label, sourceField } =
-          result.setParameter;
+      // One rule sets `setParameter`, several set `setParameters`.
+      const sets =
+        result.setParameters ??
+        (result.setParameter ? [result.setParameter] : []);
+      for (const p of sets) {
         setParameter(
-          parameterName,
-          value,
-          label,
-          sourceField,
+          p.parameterName,
+          p.value,
+          p.label,
+          p.sourceField,
           "text",
           "click-action",
           widget.id,
         );
-      }
-
-      // Handle multiple parameters (multi-rule for non-table charts)
-      if (result.setParameters) {
-        for (const p of result.setParameters) {
-          setParameter(
-            p.parameterName,
-            p.value,
-            p.label,
-            p.sourceField,
-            "text",
-            "click-action",
-            widget.id,
-          );
-        }
+        if (p.chipLabel !== undefined)
+          setParameterLabel(p.parameterName, p.chipLabel);
       }
 
       if (result.navigateToPageId) {
         onNavigateToPage?.(result.navigateToPageId);
       }
     },
-    [widget, setParameter, onNavigateToPage],
+    [widget, setParameter, setParameterLabel, onNavigateToPage],
   );
 
   const ws = widget.settings ?? {};

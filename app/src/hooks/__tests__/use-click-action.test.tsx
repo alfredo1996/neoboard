@@ -142,6 +142,37 @@ describe("useClickAction — parameter store wiring", () => {
 describe("useClickAction — renderHook", () => {
   beforeEach(resetStore);
 
+  it("a table click by id leaves the clicked cell's text as the chip label (#2655)", () => {
+    const widget = {
+      id: "t1",
+      chartType: "table",
+      settings: {
+        clickAction: {
+          type: "set-parameter",
+          rules: [
+            {
+              id: "r1",
+              triggerColumn: "Name",
+              type: "set-parameter",
+              valueColumn: "id",
+              parameterMapping: { parameterName: "person", sourceField: "id" },
+            },
+          ],
+        },
+      },
+    } as unknown as DashboardWidget;
+    const { result } = renderHook(() => useClickAction(widget));
+    act(() =>
+      result.current.handleChartClick({
+        _clickedColumn: "Name",
+        _clickedValue: "Name 90",
+        _clickedRow: { id: "id90", Name: "Name 90" },
+      }),
+    );
+    const entry = useParameterStore.getState().parameters.person;
+    expect([entry.value, entry.label]).toEqual(["id90", "Name 90"]);
+  });
+
   it("returns handleChartClick, hasClickAction, and clickableColumns", () => {
     const widget = {
       id: "w1",

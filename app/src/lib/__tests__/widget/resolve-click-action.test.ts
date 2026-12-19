@@ -798,8 +798,21 @@ describe("resolveClickActions: table valueColumn (#2624)", () => {
         value: 42,
         label: "Users",
         sourceField: "id",
+        chipLabel: "Alice",
       },
     });
+  });
+
+  it("carries the clicked cell's text as the chip label only with a valueColumn (#2655)", () => {
+    expect(
+      resolveClickActions(tableWidget([rule()]), click())?.setParameter,
+    ).not.toHaveProperty("chipLabel");
+    expect(
+      resolveClickActions(
+        tableWidget([rule({ valueColumn: "id" })]),
+        click({ _clickedValue: 90 }),
+      )?.setParameter?.chipLabel,
+    ).toBe("90");
   });
 
   it("without valueColumn sets the clicked cell, whatever the stale sourceField names", () => {

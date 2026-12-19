@@ -12,6 +12,17 @@ vi.mock("@/components/filter-selector-editor", () => ({
   filterSelectorEditor: () => undefined,
 }));
 
+// The seed query is the one network call: the test hands the bar its options.
+vi.mock("@/components/parameters/use-seed-query-options", async (orig) => ({
+  ...(await orig<object>()),
+  useSeedQueryOptions: () => ({
+    options: [
+      { value: "A", label: "Group A" },
+      { value: "B", label: "Group B" },
+    ],
+  }),
+}));
+
 import { FilterBar } from "@/components/filter-bar";
 import { useParameterStore } from "@/stores/parameter-store";
 import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
@@ -192,5 +203,22 @@ describe("FilterBar", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("labels a selector on a page not opened from its seed, the same way the selector does (#2655)", () => {
+    const grouped: ParameterSourceMap = {
+      group: [
+        {
+          ...selector("sel-g", "Group", [1, 0, 0], "p2"),
+          selector: {
+            chartOptions: { parameterType: "select", seedQuery: "RETURN 1" },
+            position: [1, 0, 0],
+          },
+        },
+      ],
+    };
+    render(bar(grouped));
+    set("group", "A", "default");
+    expect(line()).toHaveTextContent("Group: Group A");
   });
 });

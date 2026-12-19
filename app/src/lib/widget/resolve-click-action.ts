@@ -36,6 +36,8 @@ export interface ClickActionResult {
     value: unknown;
     label: string;
     sourceField: string;
+    /** What the user clicked, when the value comes from another column (#2655). */
+    chipLabel?: string;
   };
   /** Multiple parameter settings from multi-rule resolution. */
   setParameters?: Array<{
@@ -43,6 +45,7 @@ export interface ClickActionResult {
     value: unknown;
     label: string;
     sourceField: string;
+    chipLabel?: string;
   }>;
   navigateToPageId?: string;
 }
@@ -140,6 +143,20 @@ function readRuleValue(
 }
 
 /**
+ * The text of the clicked cell, as the chip label, when the rule sets another
+ * column's value (an id): the user clicked the name, not the id (#2655).
+ */
+function clickedText(
+  rule: ClickActionRule,
+  point: Record<string, unknown>,
+): { chipLabel: string } | undefined {
+  if (!rule.valueColumn || rule.valueColumn === point._clickedColumn) return;
+  const cell = point._clickedValue;
+  if (typeof cell === "string" || typeof cell === "number")
+    return { chipLabel: `${cell}` };
+}
+
+/**
  * Resolves a single ClickActionRule against the clicked data point.
  */
 function resolveRuleAction(
@@ -170,6 +187,7 @@ function resolveRuleAction(
       value: scalar,
       label,
       sourceField: effectiveSourceField,
+      ...clickedText(rule, point),
     };
   }
 
