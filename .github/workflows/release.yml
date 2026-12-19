@@ -137,11 +137,17 @@ jobs:
           echo "name=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       # Only the labels are used here; the tags come from the docker job.
+      # The semver tag is not pushed (the build below has no tags): it makes
+      # the image.version label the bare version, not the git ref's v-tag (#2732).
       - name: Extract the OCI labels
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}}
 
       - name: Build and push by digest
         id: build
