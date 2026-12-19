@@ -250,9 +250,14 @@ describe("release workflow: multi-arch build (#2716)", () => {
 
   it("pushes each platform by digest, with no tags", () => {
     expect(IMAGE_JOB).toMatch(/push-by-digest=true/);
-    // The metadata step may carry a `tags:` input (it sets the version label);
-    // the build step must not push any.
-    expect(IMAGE_JOB).not.toMatch(/tags: \$\{\{/);
+    // The metadata step carries a `tags:` input (it sets the version label);
+    // the build step must carry none, inline or block form.
+    const start = IMAGE_JOB.indexOf("- name: Build and push by digest");
+    expect(start).toBeGreaterThan(-1);
+    const rest = IMAGE_JOB.slice(start + 1);
+    const next = rest.search(/^\s+- name:/m);
+    const build = next === -1 ? rest : rest.slice(0, next);
+    expect(build).not.toContain("tags:");
   });
 
   it("labels each platform image with the bare version, not the v-tag (#2732)", () => {
