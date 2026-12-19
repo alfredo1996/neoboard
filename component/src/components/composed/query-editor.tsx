@@ -538,7 +538,7 @@ function QueryEditor({
       viewRef.current = new EditorView({ state, parent: containerRef.current });
 
       // If the schema arrived while we were awaiting imports, reconfigure now.
-      if (schemaRef.current && schemaRef.current !== initialSchema) {
+      if (schemaRef.current !== initialSchema) {
         await resolveLanguageExt(languageRef.current, schemaRef.current)
           .then((updatedExts) => {
             if (!abortSignal.aborted && viewRef.current) {

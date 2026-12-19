@@ -282,7 +282,7 @@ describe("/api/mcp", () => {
       expect(data).toEqual({
         version: "v",
         terms: [],
-        database: "the connection's default database",
+        scope: "default database",
       });
     });
 

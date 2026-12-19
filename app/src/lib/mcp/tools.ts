@@ -263,7 +263,7 @@ export function createMcpServer(
         if (!model) throw new ToolError(NOT_FOUND);
         // #2686: say which database the names belong to.
         return {
-          value: { ...model, database: "the connection's default database" },
+          value: { ...model, scope: "default database" },
         };
       }),
   );

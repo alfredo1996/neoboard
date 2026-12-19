@@ -51,7 +51,7 @@ A working key answers `{"ok":true,"version":"..."}` in the tool result.
 | `ping` | none | `ok` and the app version |
 | `list_dashboards` | `limit` (50, at most 100), `page` | Id, name, description, tags, last update, page and widget counts, and `total` |
 | `list_connections` | none | Id, name, type and query language of each connection you can use. No address, no credentials. |
-| `get_schema` | `connectionId` | The connection's model: entities, properties, joins and the concepts that span connections |
+| `get_schema` | `connectionId` | The connection's model: entities, properties, joins and the concepts that span connections. It describes the default database; `run_query`'s `database` may name another, whose names it does not list |
 | `run_query` | `connectionId`, `query`, `params`, `database`, `limit` (100) | `rows`, `rowCount` and `truncated` |
 
 Write the query in the connection's own language, the one `list_connections` reports. For query parameters, write `$param_<name>` in the query and pass `{"param_<name>": value}` in `params`.
