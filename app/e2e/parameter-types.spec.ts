@@ -559,12 +559,16 @@ test.describe("Parameter widget types", () => {
       const now = new Date();
       const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
       const grid = page.getByRole("grid").first();
-      await grid.getByRole("button", { name: /\b3rd,/ }).click();
+      await grid
+        .locator(`[data-day="${ym}-03"]:not([data-outside]) button`)
+        .click();
       // Still open after the first click: the presets are visible.
       await expect(
         page.getByRole("button", { name: "Today", exact: true }),
       ).toBeVisible();
-      await grid.getByRole("button", { name: /\b10th,/ }).click();
+      await grid
+        .locator(`[data-day="${ym}-10"]:not([data-outside]) button`)
+        .click();
       await expect(
         page.getByRole("button", { name: "Today", exact: true }),
       ).toBeHidden();

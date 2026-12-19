@@ -686,6 +686,23 @@ describe("DateRangeParameter", () => {
       expect(screen.getByRole("button", { name: "Today" })).toBeInTheDocument();
     });
 
+    it("with a range already set, the first click shows only that day", () => {
+      render(
+        <DateRangeParameter
+          parameterName="period"
+          from="2019-03-01"
+          to="2019-03-10"
+          onChange={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button")[0]);
+      day(/March 20th, 2019/);
+      const selected = [
+        ...document.querySelectorAll('[role="gridcell"][aria-selected="true"]'),
+      ].map((c) => c.getAttribute("data-day"));
+      expect(selected).toEqual(["2019-03-20"]);
+    });
+
     it.each([
       [/March 10th, 2019/, "2019-03-03", "2019-03-10"],
       [/March 3rd, 2019/, "2019-03-03", "2019-03-03"],

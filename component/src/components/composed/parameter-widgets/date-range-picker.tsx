@@ -203,7 +203,8 @@ function DateRangeParameter({
                   mode="range"
                   defaultMonth={fromDate}
                   selected={anchor ? { from: anchor } : rangeValue}
-                  onDayClick={handleDayClick}
+                  // onSelect keeps the calendar controlled, so `selected` is honoured
+                  onSelect={(_range, day) => handleDayClick(day)}
                   locale={dayPickerLocale(locale)}
                   numberOfMonths={2}
                 />
