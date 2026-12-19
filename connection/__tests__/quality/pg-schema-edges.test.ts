@@ -107,6 +107,9 @@ beforeAll(async () => {
     ALTER ROLE shopper SET search_path = shop, public;
     GRANT USAGE ON SCHEMA shop, public TO shopper;
     GRANT SELECT ON ALL TABLES IN SCHEMA shop, public TO shopper;
+    -- readable, so only the search_path keeps it out
+    GRANT USAGE ON SCHEMA warehouse TO shopper;
+    GRANT SELECT ON warehouse.stock TO shopper;
   `);
   await client.end();
 });

@@ -580,4 +580,42 @@ describe("the SQL query builder: findings of the review", () => {
       ["Bob", "red"],
     ]);
   });
+
+  // #2718: a table outside the first schema on the path is "schema.table".
+  it("runs over a schema-qualified entity, quoting schema and table apart", async () => {
+    const pool = conn.getPool()!;
+    const user = container.getUsername();
+    await pool.query("CREATE SCHEMA sx");
+    await pool.query(`ALTER ROLE "${user}" SET search_path = sx, public`);
+    try {
+      const config = {
+        username: user,
+        password: container.getPassword(),
+        authType: AuthType.NATIVE,
+        uri: `postgresql://${container.getHost()}:${container.getPort()}/${container.getDatabase()}`,
+      };
+      const qualified = toTerms(
+        await new PostgresSchemaManager().fetchSchema(config),
+      );
+      const rows = await run(
+        builder.build(
+          {
+            shape: "measureByGroup",
+            path: { start: "public.customers", steps: [] },
+            group: { step: 0, field: "country" },
+            measure: { fn: "count", step: 0 },
+            rows: 10,
+          },
+          qualified,
+        ),
+      );
+      expect(rows.map((r) => [r.country, n(r.count)])).toEqual([
+        ["IT", 2],
+        ["FR", 1],
+      ]);
+    } finally {
+      await pool.query(`ALTER ROLE "${user}" RESET search_path`);
+      await pool.query("DROP SCHEMA sx");
+    }
+  });
 });

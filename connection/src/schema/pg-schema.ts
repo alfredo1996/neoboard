@@ -24,7 +24,7 @@ import type { SchemaManager } from "./schema-manager";
 const SCHEMA_QUERY = `
 SELECT CASE WHEN n.nspname = (current_schemas(false))[1] THEN c.relname
             ELSE n.nspname || '.' || c.relname END AS table_name,
-       a.attname AS column_name, a.attname AS column_name,
+       a.attname AS column_name,
        format_type(a.atttypid, a.atttypmod) AS data_type,
        CASE WHEN a.attnotnull OR (t.typtype = 'd' AND t.typnotnull) THEN 'NO' ELSE 'YES' END AS is_nullable
 FROM pg_class c

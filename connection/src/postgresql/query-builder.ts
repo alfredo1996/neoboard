@@ -88,6 +88,19 @@ function q(name: string): string {
   return '"' + name.replaceAll('"', '""') + '"';
 }
 
+/**
+ * An entity as a table name: "schema.table" when the Model named it with a
+ * schema (#2718), else just the table.
+ * ponytail: splits on the first dot, so a table whose own name holds a dot in
+ * the first schema is read as schema.table; the Model's name has no other form.
+ */
+function qTable(entity: string): string {
+  const dot = entity.indexOf(".");
+  return dot < 0
+    ? q(entity)
+    : `${q(entity.slice(0, dot))}.${q(entity.slice(dot + 1))}`;
+}
+
 const columnsOf = (terms: SchemaTerm[], entity: string) =>
   terms.filter(
     (t) => t.kind === "property" && t.parentKey === `entity:${entity}`,
@@ -105,7 +118,7 @@ const entitiesOf = (picks: BuilderPicks) => [
 /** The FROM clause: each step joined on the relationship's own columns. */
 function fromOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
   const { start, steps } = picks.path;
-  const parts = ["FROM", q(start), stepAlias(0)];
+  const parts = ["FROM", qTable(start), stepAlias(0)];
   let here = start;
   steps.forEach((step: PathStep, i) => {
     const join = terms
@@ -128,7 +141,7 @@ function fromOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
     const on = join.fromColumns.map(
       (c, k) => `${fromAlias}.${q(c)} = ${toAlias}.${q(join.toColumns![k])}`,
     );
-    parts.push("JOIN", q(step.entity), next, "ON", on.join(" AND "));
+    parts.push("JOIN", qTable(step.entity), next, "ON", on.join(" AND "));
     here = step.entity;
   });
   return parts.join(" ");
