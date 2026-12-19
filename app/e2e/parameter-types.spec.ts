@@ -509,6 +509,75 @@ test.describe("Parameter widget types", () => {
     }
   });
 
+  // #2652: two day clicks in one opening make the range; the first keeps the
+  // calendar open.
+  test("date-range takes both days from one opening of the calendar", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-daterange-clicks ${uid()}`,
+      {
+        widgets: [
+          {
+            id: "p-dr2",
+            chartType: "parameter-select",
+            connectionId: "conn-neo4j-001",
+            query: "",
+            settings: {
+              title: "Range",
+              chartOptions: {
+                parameterType: "date-range",
+                parameterName: "d",
+              },
+            },
+          },
+          {
+            id: "t-dr2",
+            chartType: "table",
+            connectionId: "conn-neo4j-001",
+            query: "RETURN $param_d_from AS from_date, $param_d_to AS to_date",
+            settings: { title: "Picked range" },
+          },
+        ],
+        gridLayout: [
+          { i: "p-dr2", x: 0, y: 0, w: 4, h: 3 },
+          { i: "t-dr2", x: 4, y: 0, w: 6, h: 3 },
+        ],
+      },
+    );
+
+    try {
+      await page.goto(`/${id}`);
+      const trigger = page
+        .getByRole("button")
+        .filter({ hasText: /pick a date range/i })
+        .first();
+      await trigger.waitFor({ state: "visible", timeout: 15_000 });
+      await trigger.click();
+
+      const now = new Date();
+      const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const grid = page.getByRole("grid").first();
+      await grid.getByRole("button", { name: /\b3rd,/ }).click();
+      // Still open after the first click: the presets are visible.
+      await expect(
+        page.getByRole("button", { name: "Today", exact: true }),
+      ).toBeVisible();
+      await grid.getByRole("button", { name: /\b10th,/ }).click();
+      await expect(
+        page.getByRole("button", { name: "Today", exact: true }),
+      ).toBeHidden();
+
+      await expect(page.getByText(`${ym}-03`).first()).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.getByText(`${ym}-10`).first()).toBeVisible();
+    } finally {
+      await cleanup();
+    }
+  });
+
   // ─────────────────────────────────────────────────────────────────────────
   // 5. date-relative — preset key stored, _from/_to resolved at query time
   // ─────────────────────────────────────────────────────────────────────────

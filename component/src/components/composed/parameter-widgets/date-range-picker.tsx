@@ -112,11 +112,21 @@ function DateRangeParameter({
 
   const hasValue = !!(from || to);
 
-  const handleCalendarSelect = (range: DateRange | undefined) => {
-    const newFrom = range?.from ? toIso(range.from) : "";
-    const newTo = range?.to ? toIso(range.to) : "";
-    onChange(newFrom, newTo);
-    if (range?.from && range?.to) setOpen(false);
+  // #2652: the first click only starts a range (the library would hand back a
+  // one-day range at once); the second completes it and writes both bounds.
+  const [anchor, setAnchor] = React.useState<Date | undefined>();
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    setAnchor(undefined);
+  };
+  const handleDayClick = (day: Date) => {
+    if (!anchor) {
+      setAnchor(day);
+      return;
+    }
+    const [a, b] = day < anchor ? [day, anchor] : [anchor, day];
+    onChange(toIso(a), toIso(b));
+    handleOpenChange(false);
   };
 
   // A Month or Year range is two clicks on one grid: From, then To. The step
@@ -140,7 +150,7 @@ function DateRangeParameter({
   const handlePreset = (preset: (typeof DATE_PRESETS)[0]) => {
     const { from: pFrom, to: pTo } = preset.getValue();
     onChange(toIso(pFrom), toIso(pTo));
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   const rangeLabel = isDay
@@ -151,7 +161,7 @@ function DateRangeParameter({
     <div className={cn("space-y-1.5", className)}>
       {!labelledBy && <ParamLabel parameterName={parameterName} id={labelId} />}
       <div className="relative flex items-center">
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={handleOpenChange}>
           <PopoverTrigger asChild>
             <Button
               id={id}
@@ -192,8 +202,8 @@ function DateRangeParameter({
                   autoFocus
                   mode="range"
                   defaultMonth={fromDate}
-                  selected={rangeValue}
-                  onSelect={handleCalendarSelect}
+                  selected={anchor ? { from: anchor } : rangeValue}
+                  onDayClick={handleDayClick}
                   locale={dayPickerLocale(locale)}
                   numberOfMonths={2}
                 />
