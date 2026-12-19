@@ -253,6 +253,11 @@ describe("release workflow: multi-arch build (#2716)", () => {
     expect(IMAGE_JOB).not.toContain("tags:");
   });
 
+  it("keeps the OCI labels on each platform image", () => {
+    expect(IMAGE_JOB).toContain("docker/metadata-action@");
+    expect(IMAGE_JOB).toContain("labels: ${{ steps.meta.outputs.labels }}");
+  });
+
   it("hands each digest to the merge job as an artifact", () => {
     expect(IMAGE_JOB).toContain("actions/upload-artifact@");
     expect(DOCKER).toContain("actions/download-artifact@");
