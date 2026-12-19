@@ -16,6 +16,7 @@ vi.mock("next/dynamic", () => ({
         data-placeholder={String(props.placeholder ?? "")}
         data-show-run={String(props.showRun)}
         data-terms={JSON.stringify(props.terms ?? null)}
+        data-schema={JSON.stringify(props.schema ?? null)}
         data-parameters={JSON.stringify(props.parameters ?? null)}
       >
         {props.toolbar as React.ReactNode}
@@ -70,6 +71,7 @@ let mockTerms: unknown[] | undefined;
 afterEach(() => {
   mockConcepts = undefined;
   mockTerms = undefined;
+  mockSchema = null;
 });
 vi.mock("@/hooks/use-concepts", () => ({
   useConcepts: () => ({ data: mockConcepts }),
@@ -82,8 +84,9 @@ vi.mock("@/hooks/use-ontology", () => ({
     ),
   useOntology: () => ({ data: mockTerms && { terms: mockTerms } }),
 }));
+let mockSchema: unknown = null;
 vi.mock("@/stores/schema-store", () => ({
-  useSchemaStore: () => null,
+  useSchemaStore: () => mockSchema,
 }));
 
 // Mock @neoboard/components with lightweight stubs
@@ -680,6 +683,56 @@ describe("QueryEditorPanel Describe (#2418)", () => {
     expect(screen.getByText("Movie, released")).toBeInTheDocument();
     expect(restore()).not.toBeInTheDocument();
   });
+
+  // #2686: the schema and terms are the connection's default database's.
+  it.each([
+    ["the default database", "", true],
+    ["another database", "other", false],
+  ])(
+    "offers the stored names on %s only when it is the default",
+    (_n, database, offered) => {
+      mockSchema = { labels: ["Movie"] };
+      mockTerms = [
+        {
+          kind: "entity",
+          key: "customers",
+          parentKey: "",
+          displayName: "Clients",
+          hidden: false,
+        },
+        {
+          kind: "property",
+          key: "email",
+          parentKey: "entity:customers",
+          displayName: "",
+          hidden: false,
+        },
+      ];
+      mockConcepts = [
+        {
+          id: "c1",
+          name: "Customer",
+          parameter: "customer",
+          description: "",
+          sides: [
+            {
+              connectionId: "pg",
+              entityKey: "customers",
+              keyPropertyKey: "email",
+            },
+          ],
+        },
+      ];
+      useWidgetEditorStore.getState().setConnectionId("pg");
+      render(<QueryEditorPanel editorLanguage="sql" database={database} />);
+      const el = screen.getByTestId("query-editor");
+      expect(JSON.parse(el.dataset.parameters ?? "[]")).toHaveLength(
+        offered ? 1 : 0,
+      );
+      expect(JSON.parse(el.dataset.schema ?? "null") !== null).toBe(offered);
+      expect(JSON.parse(el.dataset.terms ?? "null") !== null).toBe(offered);
+    },
+  );
 
   it("hands Describe the database the modal says applies, not the stored one (#2665)", () => {
     useWidgetEditorStore.setState({ database: "other" });

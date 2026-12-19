@@ -205,15 +205,23 @@ export function QueryEditorPanel({
   // Prefetch schema for autocompletion. The hook caches for 10 min
   // and also writes to the Zustand store for synchronous reads.
   const { isFetching, refreshSchema } = useConnectionSchema(connectionId);
-  const schema = useSchemaStore((s) => s.getSchema(connectionId));
-  const terms = useEditorTerms(connectionId);
+  // The schema and the terms describe the connection's default database
+  // (#2686): on another one they would offer names that are not there.
+  const onOtherDatabase = !!database;
+  const storedSchema = useSchemaStore((s) => s.getSchema(connectionId));
+  const editorTerms = useEditorTerms(connectionId);
+  const schema = onOtherDatabase ? undefined : storedSchema;
+  const terms = onOtherDatabase ? undefined : editorTerms;
   const { data: concepts } = useConcepts({ live: false });
   // Every term, not the meaningful ones: a side is offered only while its
   // entity and key are among them (#2552).
   const { data: ontology } = useOntology(connectionId);
   const parameters = useMemo(
-    () => parameterCompletions(concepts ?? [], connectionId, ontology?.terms),
-    [concepts, connectionId, ontology],
+    () =>
+      onOtherDatabase
+        ? []
+        : parameterCompletions(concepts ?? [], connectionId, ontology?.terms),
+    [concepts, connectionId, ontology, onOtherDatabase],
   );
   const content = contentFor(editorLanguage);
   const templates = content?.templates ?? [];

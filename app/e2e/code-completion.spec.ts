@@ -234,6 +234,42 @@ test.describe("Code completion — Cypher + SQL", () => {
     expect(await hasCompletionItem(page, /movies/i)).toBe(true);
   });
 
+  // #2686: the schema is the default database's, so a widget on another
+  // database is offered the language's keywords and none of its tables.
+  test("a widget on another database is not offered the default database's tables", async ({
+    page,
+  }) => {
+    await page
+      .getByRole("button", { name: "Add Widget", exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Add Widget",
+      exact: true,
+    });
+    await dialog
+      .getByRole("combobox", { name: "Connection", exact: true })
+      .click();
+    await page.getByRole("option", { name: SEEDED_PG_OPTION }).click();
+    await waitForEditorReady(dialog, page);
+    await waitForSchemaLoaded(dialog, page);
+    await dialog
+      .getByRole("combobox", { name: "Database (optional)", exact: true })
+      .click();
+    await page.getByRole("option", { name: "neoboard", exact: true }).click();
+    await waitForEditorReady(dialog, page);
+
+    await typeInCmEditor(dialog, page, "SEL");
+    await page.keyboard.press("Control+Space");
+    await waitForAutocompletePopup(page);
+    expect(await hasCompletionItem(page, /^select$/i)).toBe(true);
+
+    await typeInCmEditor(dialog, page, "SELECT * FROM m");
+    await page.keyboard.press("Control+Space");
+    await waitForAutocompletePopup(page);
+    expect(await hasCompletionItem(page, /movies/i)).toBe(false);
+  });
+
   // #2415: what the Model page says about a term reaches the editor.
   test("completion shows a described term's description and leaves a hidden one out", async ({
     page,
