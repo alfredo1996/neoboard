@@ -573,10 +573,14 @@ test.describe("Parameter widget types", () => {
         page.getByRole("button", { name: "Today", exact: true }),
       ).toBeHidden();
 
-      await expect(page.getByText(`${ym}-03`).first()).toBeVisible({
+      await expect(
+        page.getByText(`${ym}-03`, { exact: true }).first(),
+      ).toBeVisible({
         timeout: 10_000,
       });
-      await expect(page.getByText(`${ym}-10`).first()).toBeVisible();
+      await expect(
+        page.getByText(`${ym}-10`, { exact: true }).first(),
+      ).toBeVisible();
     } finally {
       await cleanup();
     }
