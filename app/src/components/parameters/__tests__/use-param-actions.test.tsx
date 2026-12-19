@@ -206,6 +206,19 @@ describe("useParamActions", () => {
       expect(entry().label).toBeUndefined();
     });
 
+    it("a click's cell text gives way to the option's label, once; a value no option names keeps it (#2730)", () => {
+      const store = useParameterStore.getState();
+      store.setParameter("geo", "EU", "T", "Name", "text", "click-action", "t");
+      store.setParameterLabel("geo", "EU code");
+      run();
+      expect(entry().label).toBe("Europe");
+
+      store.setParameter("geo", "XX", "T", "Name", "text", "click-action", "t");
+      store.setParameterLabel("geo", "XX code");
+      run();
+      expect(entry().label).toBe("XX code");
+    });
+
     // Two selectors on one parameter (e.g. on different pages, all mounted) whose seeds
     // label the value differently must not overwrite each other forever.
     it("two selectors with conflicting labels settle instead of looping", () => {
