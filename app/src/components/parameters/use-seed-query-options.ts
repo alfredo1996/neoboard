@@ -220,6 +220,8 @@ export function useSeedQueryOptions(
     savedId?: string;
     /** The selector's own parameter (see `bindSeedParams`). */
     parameterName?: string;
+    /** A user is waiting on the options: the chip's label (#2733). */
+    interactive?: boolean;
   } = {},
 ): SeedQueryResult {
   const { parentValue, parentParams, parentOptionalEmpty } =
@@ -302,7 +304,7 @@ export function useSeedQueryOptions(
     seedExtraParams,
     tenantId,
     database,
-    savedRef,
+    { savedRef, interactive: widget.interactive },
   );
 
   // The dashboard's probe re-runs a parked seed (#2167), and a seed with no

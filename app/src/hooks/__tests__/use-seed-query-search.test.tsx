@@ -46,6 +46,7 @@ describe("useSeedQuery — a new search term keeps the options on screen (#1742)
   function renderSeedQuery(
     extraParams: Record<string, unknown>,
     database?: string,
+    interactive?: boolean,
   ) {
     return renderHook<
       ReturnType<typeof useSeedQuery>,
@@ -59,6 +60,7 @@ describe("useSeedQuery — a new search term keeps the options on screen (#1742)
           props.extraParams,
           "tenant-1",
           props.database,
+          { interactive },
         ),
       {
         initialProps: { extraParams, database },
@@ -135,5 +137,14 @@ describe("useSeedQuery — a new search term keeps the options on screen (#1742)
           (init?.headers as Record<string, string>)["x-query-priority"],
       );
     expect(tiers).toEqual(["2", "1"]);
+  });
+
+  it("sends tier 1 from the first load when a user is waiting on the options (#2733)", async () => {
+    const { result } = renderSeedQuery({}, undefined, true);
+    await waitFor(() => expect(result.current.options).toEqual([KEANU]));
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect((init?.headers as Record<string, string>)["x-query-priority"]).toBe(
+      "1",
+    );
   });
 });

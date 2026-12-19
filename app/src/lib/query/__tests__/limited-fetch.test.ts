@@ -49,6 +49,37 @@ describe("limitedFetch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(QUERY_FETCH_LIMIT + 1);
   });
 
+  it("starts a waiting tier 1 request before an earlier tier 2 one (#2733)", async () => {
+    fire(QUERY_FETCH_LIMIT);
+    const at = (tier: string) => ({ headers: { "x-query-priority": tier } });
+    limitedFetch("/api/query?load", at("2")).catch(() => undefined);
+    limitedFetch("/api/query?user", at("1")).catch(() => undefined);
+    await flush();
+    pending[0].resolve(new Response("{}"));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(QUERY_FETCH_LIMIT + 1);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/query?user");
+  });
+
+  it.each([
+    [
+      "a request with no header counts as tier 2, behind tier 1",
+      undefined,
+      "1",
+    ],
+    ["a tier 3 request queued first starts after a tier 2 one", "3", "2"],
+  ])("%s (#2733)", async (_name, first, second) => {
+    fire(QUERY_FETCH_LIMIT);
+    const at = (tier?: string) =>
+      tier ? { headers: { "x-query-priority": tier } } : {};
+    limitedFetch("/api/query?first", at(first)).catch(() => undefined);
+    limitedFetch("/api/query?second", at(second)).catch(() => undefined);
+    await flush();
+    pending[0].resolve(new Response("{}"));
+    await flush();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/query?second");
+  });
+
   it("never fetches a waiter whose signal aborts while it waits, and leaves no dead slot behind", async () => {
     fire(QUERY_FETCH_LIMIT);
     const ac = new AbortController();

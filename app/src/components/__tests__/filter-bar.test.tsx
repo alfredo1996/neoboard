@@ -225,6 +225,8 @@ describe("FilterBar", () => {
     render(bar(grouped));
     set("group", "A", "default");
     expect(line()).toHaveTextContent("Group: Group A");
+    // A chip's label is a user waiting: its seed query runs at the interactive tier (#2733).
+    expect(seedSpy.mock.calls.at(-1)?.[6]).toMatchObject({ interactive: true });
   });
 
   it("runs no seed query for a selector nothing has set a value for", () => {
