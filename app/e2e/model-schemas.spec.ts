@@ -53,8 +53,14 @@ test("the Model lists a table in another schema as schema.table (#2718)", async 
       }),
     ).toBeVisible({ timeout: 30_000 });
   } finally {
-    if (id) await page.request.delete(`/api/connections/${id}?force=true`);
-    await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await db.end();
+    try {
+      if (id) await page.request.delete(`/api/connections/${id}?force=true`);
+    } finally {
+      try {
+        await db.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      } finally {
+        await db.end();
+      }
+    }
   }
 });
