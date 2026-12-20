@@ -72,7 +72,10 @@ export async function register() {
     if (shouldMigrateOnBoot()) {
       try {
         const { applied, total } = await migrateOnBoot();
-        logger.info({ event: "migrations_applied", applied, total });
+        logger.info(
+          { event: "migrations_applied", applied, total },
+          "migrations_applied",
+        );
       } catch (err) {
         process.stderr.write(
           `\n✗ NeoBoard cannot start — database migration failed:\n\n  ${describeMigrationError(

@@ -223,6 +223,7 @@ describe("register — migrate on boot", () => {
         applied: 3,
         total: 11,
       }),
+      expect.any(String),
     );
     info.mockRestore();
   });

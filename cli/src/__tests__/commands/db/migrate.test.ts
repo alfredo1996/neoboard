@@ -160,6 +160,14 @@ describe("runDbMigrate", () => {
     },
   );
 
+  it("shows the count the migrator printed (#2565)", async () => {
+    mockRun.mockReturnValueOnce("Applied 3 migrations (11 in total).");
+    await runDbMigrate({});
+    expect(spinnerInstance.succeed).toHaveBeenCalledWith(
+      "Applied 3 migrations (11 in total).",
+    );
+  });
+
   it("falls back to config-derived DATABASE_URL when .env.local missing", async () => {
     mockExistsSync.mockReturnValue(false);
     await runDbMigrate({});
