@@ -176,11 +176,20 @@ export interface ParameterConfigSectionProps {
  */
 function missingParentHint(
   parentParameterName: string | undefined,
-  cascade: { parentValue: string | undefined; nonScalar: boolean },
+  cascade: {
+    parentValue: string | undefined;
+    nonScalar: boolean;
+    parentOptionalEmpty: boolean;
+  },
   isLabMode: boolean,
   missingParam?: string,
 ): string | undefined {
-  if (parentParameterName && !cascade.parentValue) {
+  // An optional parent left empty is ready, as on the dashboard (#2694).
+  if (
+    parentParameterName &&
+    !cascade.parentValue &&
+    !cascade.parentOptionalEmpty
+  ) {
     if (isLabMode) {
       return `Test Seed Query needs a ${parentParameterName} value, which a dashboard sets`;
     }

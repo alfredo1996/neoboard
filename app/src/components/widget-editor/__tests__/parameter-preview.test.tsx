@@ -309,6 +309,12 @@ describe("ParameterPreview", () => {
 
   // Cascading is a configuration of `select`, not its own branch (#1360).
   describe("cascading configuration of the select branch", () => {
+    afterEach(() => {
+      const store = useParameterStore.getState();
+      store.setOptionalNames(new Map());
+      store.setOptionalEmpties(new Map());
+    });
+
     it("passes the configured parent through to the select preview", () => {
       render(
         <ParameterPreview
@@ -347,6 +353,23 @@ describe("ParameterPreview", () => {
         expect(screen.getByTestId("select-single")).toHaveAttribute(
           "data-parent-value",
           "EU",
+        );
+      });
+
+      it("does not ask for an optional parent that is empty (#2694)", () => {
+        const store = useParameterStore.getState();
+        store.setParameter("region", "", "Region", "region", "select");
+        store.setOptionalNames(new Map([["region", "region"]]));
+        render(
+          <ParameterPreview
+            {...baseProps}
+            paramUIType="select"
+            chartOptions={{ parentParameterName: "region" }}
+          />,
+        );
+        expect(screen.getByTestId("select-single")).toHaveAttribute(
+          "data-parent",
+          "",
         );
       });
 

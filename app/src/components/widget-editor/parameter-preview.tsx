@@ -54,7 +54,7 @@ export function ParameterPreview({
     "day" | "month" | "year" | undefined;
   // The value Test Seed Query binds, so the preview opens exactly when the
   // test can run and shows the options it loaded; none in the library (#1951).
-  const { parentValue } = useCascadeParent(
+  const { parentValue, parentOptionalEmpty } = useCascadeParent(
     isLabMode ? undefined : parentParameterName,
   );
   return (
@@ -122,7 +122,10 @@ export function ParameterPreview({
             // Left undefined when unset so the component can show its own
             // "Select <parent> first…" prompt for a cascading config.
             placeholder={(chartOptions.placeholder as string) || undefined}
-            parentParameterName={parentParameterName}
+            // An optional parent left empty is not waited for (#2694).
+            parentParameterName={
+              parentOptionalEmpty ? undefined : parentParameterName
+            }
             parentValue={parentValue}
           />
         )}

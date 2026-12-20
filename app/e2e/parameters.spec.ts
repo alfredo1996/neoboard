@@ -2167,6 +2167,7 @@ test.describe("Multi-select parameter widget", () => {
 test.describe("Cascading-select parameter widget", () => {
   async function createCascadingSelectDashboard(
     request: import("@playwright/test").APIRequestContext,
+    parentOptional = false,
   ) {
     const res = await request.post("/api/dashboards", {
       data: { name: `Cascading Param ${uid()}` },
@@ -2191,6 +2192,7 @@ test.describe("Cascading-select parameter widget", () => {
                 chartOptions: {
                   parameterType: "select",
                   parameterName: "test_director",
+                  ...(parentOptional && { optional: true }),
                   seedQuery:
                     "MATCH (p:Person)-[:DIRECTED]->(m:Movie) RETURN DISTINCT p.name AS value, p.name AS label ORDER BY p.name",
                 },
@@ -2209,7 +2211,7 @@ test.describe("Cascading-select parameter widget", () => {
                   parameterName: "test_dir_movie",
                   parentParameterName: "test_director",
                   seedQuery:
-                    "MATCH (p:Person)-[:DIRECTED]->(m:Movie) WHERE p.name = $param_test_director RETURN m.title AS value, m.title AS label ORDER BY m.title",
+                    "MATCH (p:Person)-[:DIRECTED]->(m:Movie) WHERE ($param_test_director IS NULL OR p.name = $param_test_director) RETURN m.title AS value, m.title AS label ORDER BY m.title",
                 },
               },
             },
@@ -2360,6 +2362,41 @@ test.describe("Cascading-select parameter widget", () => {
           .getByTestId("param-preview")
           .getByText("Select Test director first…"),
       ).toBeVisible();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("Test Seed Query runs while an optional cascade parent is empty (#2694)", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await createCascadingSelectDashboard(
+      page.request,
+      true,
+    );
+
+    try {
+      await page.goto(`/${id}/edit`);
+      await expect(editingCrumb(page)).toBeVisible();
+      const dialog = await openChildEditor(page);
+      const testSeed = dialog.getByRole("button", {
+        name: "Test Seed Query",
+        exact: true,
+      });
+      await expect(testSeed).toBeEnabled();
+      await testSeed.click();
+      await expect(
+        dialog.getByText(/^\d+ options? loaded — see preview$/),
+      ).toBeVisible({ timeout: 15_000 });
+      // The preview does not wait for the parent either.
+      await expect(
+        dialog
+          .getByTestId("param-preview")
+          .getByText("Select Test director first…", { exact: true }),
+      ).toHaveCount(0);
+      await expect(dialog.locator("p.text-destructive")).toHaveCount(0);
     } finally {
       await cleanup();
     }

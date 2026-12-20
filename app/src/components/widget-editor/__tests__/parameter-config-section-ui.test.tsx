@@ -194,6 +194,8 @@ describe("ParameterConfigSection — Test Seed Query runs on the selector's data
 describe("ParameterConfigSection — Test Seed Query binds the cascade parent (#1951)", () => {
   beforeEach(() => {
     useParameterStore.getState().clearAll();
+    useParameterStore.getState().setOptionalNames(new Map());
+    useParameterStore.getState().setOptionalEmpties(new Map());
   });
 
   function renderSeed(
@@ -276,6 +278,26 @@ describe("ParameterConfigSection — Test Seed Query binds the cascade parent (#
     expect(clickTestSeed(mutate)).toEqual(
       heldBackBy("Pick a country value on the dashboard first"),
     );
+  });
+
+  // An optional parent left empty is ready, as on the dashboard (#2694).
+  it.each([
+    ["null", undefined, null],
+    ["the imported empty value", "" as const, ""],
+  ])("runs with %s when the optional parent is empty", (_, empty, sent) => {
+    const store = useParameterStore.getState();
+    store.setParameter("country", "", "Country", "country", "select");
+    store.setOptionalNames(new Map([["country", "country"]]));
+    if (empty !== undefined) {
+      store.setOptionalEmpties(new Map([["country", empty]]));
+    }
+    const mutate = renderSeed(cascading);
+    expect(clickTestSeed(mutate)).toMatchObject({ disabled: false, ran: true });
+    expect(mutate).toHaveBeenCalledWith({
+      connectionId: "conn-1",
+      query: cascading.seedQuery,
+      params: { param_country: sent },
+    });
   });
 
   // The dashboard holds a cascade back for a list or range parent too, so
