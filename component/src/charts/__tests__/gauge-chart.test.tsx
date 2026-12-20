@@ -102,16 +102,26 @@ describe("GaugeChart", () => {
     ]);
   });
 
-  it("rounds to one decimal and appends the suffix and prepends the prefix", () => {
-    const { unmount } = render(<GaugeChart data={[{ value: 20.05 }]} />);
-    expect(series().detail.formatter(20.05)).toBe("20.1");
-    unmount();
-    mockSetOption.mockClear();
-    render(<GaugeChart data={[{ value: 20.05 }]} suffix="%" />);
+  it.each([
+    [95, undefined, "95"],
+    [62.5, undefined, "62.5"],
+    [3500, undefined, "3,500"],
+    [95, 1, "95.0"],
+  ])("prints %s with decimalPlaces %s as %s (#2712)", (v, dp, text) => {
+    render(<GaugeChart data={[{ value: v }]} decimalPlaces={dp} />);
+    expect(series().detail.formatter(v)).toBe(text);
+  });
+
+  it("appends the suffix and prepends the prefix", () => {
+    const { unmount } = render(
+      <GaugeChart data={[{ value: 20.05 }]} suffix="%" decimalPlaces={1} />,
+    );
     expect(series().detail.formatter(20.05)).toBe("20.1%");
     unmount();
     mockSetOption.mockClear();
-    render(<GaugeChart data={[{ value: 20.05 }]} prefix="$" />);
+    render(
+      <GaugeChart data={[{ value: 20.05 }]} prefix="$" decimalPlaces={1} />,
+    );
     expect(series().detail.formatter(20.05)).toBe("$20.1");
   });
 
@@ -187,7 +197,11 @@ describe("GaugeChart", () => {
 
   it("formats the tooltip and the aria label like the face", () => {
     const { container } = render(
-      <GaugeChart data={[{ value: 20.05, name: "Score" }]} suffix="%" />,
+      <GaugeChart
+        data={[{ value: 20.05, name: "Score" }]}
+        suffix="%"
+        decimalPlaces={1}
+      />,
     );
     const { tooltip } = mockSetOption.mock.calls[0][0];
     expect(tooltip.formatter({ name: "Score", value: 20.05 })).toBe(

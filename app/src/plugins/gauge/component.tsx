@@ -39,6 +39,7 @@ function GaugePluginComponent({
       endAngle={settings.endAngle}
       colorPalette={settings.colorPalette}
       thresholdZones={settings.thresholdZones}
+      decimalPlaces={settings.decimalPlaces}
       prefix={settings.prefix}
       suffix={settings.suffix}
       stylingRules={stylingRules as StylingRule[] | undefined}
