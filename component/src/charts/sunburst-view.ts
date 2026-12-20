@@ -29,7 +29,9 @@ export interface PaintedNode extends SunburstSourceNode {
 function stepToward(depth: number, sibling: number): number {
   if (depth === 1) return 0;
   if (depth === 2) return 0.3 + (sibling % 3) * 0.18;
-  return 0.6 + (sibling % 2) * 0.1;
+  // Starts above ring 2's largest step (0.66), so no grandchild is lighter
+  // toward the card than its parent (#2703).
+  return 0.7 + (sibling % 2) * 0.1;
 }
 
 /**
@@ -46,6 +48,8 @@ export function paintTree(
   // warm hue to brown, so they step toward the light end instead (#2703).
   const dark =
     contrastRatio(card, INK.dark.ink) > contrastRatio(card, INK.light.ink);
+  // ponytail: a hue already lighter than the ink token steps slightly darker;
+  // only near-white palette entries, a few percent. Mix toward white if it shows.
   const toward = dark ? INK.dark.ink : card;
   const paint = (
     nodes: SunburstSourceNode[],
