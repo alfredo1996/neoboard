@@ -1,4 +1,4 @@
-import { type ChartOptionDef } from "./shared";
+import { type ChartOptionDef, tooltipFormatOptions } from "./shared";
 
 export const gaugeOptions: ChartOptionDef[] = [
   {
@@ -53,13 +53,7 @@ export const gaugeOptions: ChartOptionDef[] = [
     description: "Ending angle of the gauge arc in degrees.",
   },
   {
-    key: "decimalPlaces",
-    label: "Decimal Places",
-    type: "number",
-    default: -1,
-    category: "Data labels",
-    auto: -1,
-    help: "0 to 6.",
+    ...tooltipFormatOptions[0],
     description:
       "Fixed number of decimal places (0-6). Leave empty for automatic.",
   },
