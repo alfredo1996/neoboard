@@ -72,6 +72,18 @@ describe("BarChart", () => {
     expect(opts.yAxis.type).toBe("category");
   });
 
+  // #2709: ECharts draws a category y axis bottom-up, so without inverse the
+  // first row of the query is the last bar.
+  it.each([
+    ["horizontal", true],
+    ["vertical", false],
+  ] as const)("%s: category axis inverse is %s", (orientation, inverse) => {
+    const opts = renderBarOptions({ data: sampleData, orientation });
+    const category = orientation === "horizontal" ? opts.yAxis : opts.xAxis;
+    expect(category.type).toBe("category");
+    expect(category.inverse ?? false).toBe(inverse);
+  });
+
   it("supports stacked bars", () => {
     const opts = renderBarOptions({ data: stackedData, stackMode: "stacked" });
     expect(opts.series[0].stack).toBe("total");
