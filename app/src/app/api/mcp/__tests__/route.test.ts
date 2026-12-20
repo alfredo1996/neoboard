@@ -279,7 +279,11 @@ describe("/api/mcp", () => {
       mockGrounding.mockResolvedValue({ version: "v", terms: [] });
       const { data } = await callTool("get_schema", { connectionId: "c1" });
       expect(mockGrounding).toHaveBeenCalledWith(session, "c1");
-      expect(data).toEqual({ version: "v", terms: [] });
+      expect(data).toEqual({
+        version: "v",
+        terms: [],
+        scope: "default database",
+      });
     });
 
     it("answers 'not found' for an unusable connection", async () => {

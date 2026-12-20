@@ -538,7 +538,7 @@ function QueryEditor({
       viewRef.current = new EditorView({ state, parent: containerRef.current });
 
       // If the schema arrived while we were awaiting imports, reconfigure now.
-      if (schemaRef.current && schemaRef.current !== initialSchema) {
+      if (schemaRef.current !== initialSchema) {
         await resolveLanguageExt(languageRef.current, schemaRef.current)
           .then((updatedExts) => {
             if (!abortSignal.aborted && viewRef.current) {
@@ -693,9 +693,14 @@ function QueryEditor({
     containerRef.current?.setAttribute("data-cm-readonly", String(readOnly));
   }, [readOnly]);
 
-  // Schema update: reconfigure language compartment with new schema
+  // Schema update: reconfigure language compartment with new schema. A schema
+  // taken away (#2686) is reconfigured to none, else its names stay offered.
+  const hadSchemaRef = React.useRef(false);
   React.useEffect(() => {
-    if (!schema || !viewRef.current || !languageCompartmentRef.current) return;
+    const hadSchema = hadSchemaRef.current;
+    hadSchemaRef.current = !!schema;
+    if (!viewRef.current || !languageCompartmentRef.current) return;
+    if (!schema && !hadSchema) return;
     let cancelled = false;
     resolveLanguageExt(language, schema)
       .then((exts) => {

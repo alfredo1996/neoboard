@@ -403,6 +403,42 @@ describe("QueryEditor — unified editor init", () => {
     expect(firstCall[1]).toEqual(schema);
   });
 
+  // #2686: a schema taken away must not stay in the editor's completions.
+  it("completes from no schema once the schema prop is taken away", async () => {
+    const schema = {
+      type: "any-tabular-connector",
+      tables: [{ name: "users", columns: [] }],
+    };
+    const { rerender } = render(<QueryEditor language="sql" schema={schema} />);
+    await flushAsync();
+    mockResolveLanguageExt.mockClear();
+
+    rerender(<QueryEditor language="sql" />);
+    await flushAsync();
+
+    const last = mockResolveLanguageExt.mock.calls.at(-1) as unknown[];
+    expect(last[1]).toBeUndefined();
+  });
+
+  it("completes from no schema when the schema goes away while the editor starts", async () => {
+    let release!: (v: object[]) => void;
+    mockResolveLanguageExt.mockImplementationOnce(
+      () => new Promise<object[]>((r) => (release = r)),
+    );
+    const schema = {
+      type: "any-tabular-connector",
+      tables: [{ name: "users", columns: [] }],
+    };
+    const { rerender } = render(<QueryEditor language="sql" schema={schema} />);
+    await flushAsync();
+    rerender(<QueryEditor language="sql" />);
+    await act(async () => release([]));
+    await flushAsync();
+
+    const last = mockResolveLanguageExt.mock.calls.at(-1) as unknown[];
+    expect(last[1]).toBeUndefined();
+  });
+
   it("leaves the terms a creator hid out of the schema it completes from", async () => {
     const schema = {
       type: "any-tabular-connector",

@@ -253,7 +253,7 @@ export function createMcpServer(
     "get_schema",
     {
       description:
-        "A connection's model: its entities, properties, joins and the concepts that span connections.",
+        "A connection's model: its entities, properties, joins and the concepts that span connections. It describes the connection's default database; run_query's `database` may name another, whose names it does not list.",
       inputSchema: { connectionId: connectionIdSchema },
       annotations: readOnly,
     },
@@ -261,7 +261,10 @@ export function createMcpServer(
       audited(request, session, "get_schema", connectionId, async () => {
         const model = await getGroundingModel(session, connectionId);
         if (!model) throw new ToolError(NOT_FOUND);
-        return { value: model };
+        // #2686: say which database the names belong to.
+        return {
+          value: { ...model, scope: "default database" },
+        };
       }),
   );
 
