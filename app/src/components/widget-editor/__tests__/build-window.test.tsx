@@ -570,10 +570,13 @@ describe("the Build window, review round (#2664)", () => {
     expect(Number(props.getAttribute("data-caption-size"))).toBeGreaterThan(1);
   });
 
-  it("edits the measure, the sort and the filters, and builds from each", async () => {
+  const savedWithFilter = () =>
     saved({
       filters: [{ step: 0, field: "released", op: ">=", parameter: "year" }],
     });
+
+  it("edits the measure and the sort, and builds from each", async () => {
+    savedWithFilter();
     const user = userEvent.setup();
     setup();
     await pick(user, "Measure", "Count of Person");
@@ -584,6 +587,12 @@ describe("the Build window, review round (#2664)", () => {
     await waitFor(() =>
       expect(lastPicks()?.sort).toMatchObject({ direction: "asc" }),
     );
+  });
+
+  it("edits a filter's comparison and field, and builds from each", async () => {
+    savedWithFilter();
+    const user = userEvent.setup();
+    setup();
     await pick(user, "Filter 1 comparison", "=");
     await waitFor(() =>
       expect((lastPicks()?.filters as { op: string }[])[0].op).toBe("="),
@@ -595,7 +604,15 @@ describe("the Build window, review round (#2664)", () => {
         { step: 1, field: "name", parameter: "year" },
       ]),
     );
-    await user.click(screen.getByRole("button", { name: "+ Add a filter" }));
+  });
+
+  it("adds a filter and removes both", async () => {
+    savedWithFilter();
+    const user = userEvent.setup();
+    setup();
+    await user.click(
+      await screen.findByRole("button", { name: "+ Add a filter" }),
+    );
     expect(await screen.findByLabelText("Filter 2 field")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove filter 2" }));
     await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
