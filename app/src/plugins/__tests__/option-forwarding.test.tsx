@@ -91,6 +91,15 @@ describe("gauge thresholdZones forwarding (#1397)", () => {
   });
 });
 
+describe("gauge decimalPlaces forwarding (#2712)", () => {
+  it("passes decimalPlaces through to the chart", () => {
+    render(<GaugeComponent data={[]} settings={{ decimalPlaces: 2 }} />);
+    expect(
+      screen.getByTestId("chart").getAttribute("data-decimal-places"),
+    ).toBe("2");
+  });
+});
+
 describe("single-value title (#2287)", () => {
   it("does not hand a stale chartOptions title to the chart", () => {
     render(

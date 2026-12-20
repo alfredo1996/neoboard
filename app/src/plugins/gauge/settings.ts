@@ -11,6 +11,7 @@ export const gaugeSettingsSchema = z
     showDetail: z.boolean().default(true),
     startAngle: z.coerce.number().default(180),
     endAngle: z.coerce.number().default(0),
+    decimalPlaces: z.coerce.number().optional(),
     prefix: z.string().optional(),
     suffix: z.string().optional(),
     colorPalette: z.string().optional(),

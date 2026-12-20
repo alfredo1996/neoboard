@@ -12,6 +12,7 @@ import {
   buildEmptyDataOption,
   escapeHtml,
   formatNumber,
+  normalizeDecimalPlaces,
   resolveItemColor,
   parseGaugeThresholdZones,
 } from "./chart-utils";
@@ -30,16 +31,17 @@ const LABEL_ROOM = 50;
 // than twice this (0.8%) would overlap, so the later tick is skipped.
 const TICK_HALF = 0.004;
 
-/** The value as the face prints it: one decimal, with the author's prefix and suffix. */
+/** The value as the face prints it, as Single Value does: the author's decimals or the value's own. */
 const faceText = (
   v: number,
+  decimalPlaces?: number,
   prefix?: string,
   suffix?: string,
   locale?: string,
 ) =>
   formatNumber(v, {
     numberFormat: "comma",
-    decimalPlaces: 1,
+    decimalPlaces: normalizeDecimalPlaces(decimalPlaces),
     prefix,
     suffix,
     locale,
@@ -82,6 +84,8 @@ export interface GaugeChartProps extends Omit<BaseChartProps, "options"> {
   endAngle?: number;
   /** JSON string of threshold zones: [{ value, color }] */
   thresholdZones?: string;
+  /** Fixed decimal places (0-6); unset prints the value's own */
+  decimalPlaces?: number;
   /** Prefix before the value (e.g. "$") */
   prefix?: string;
   /** Suffix after the value (e.g. "%") */
@@ -128,6 +132,7 @@ function GaugeChart({
   startAngle = 180,
   endAngle = 0,
   thresholdZones: thresholdZonesJson,
+  decimalPlaces,
   prefix,
   suffix,
   stylingRules,
@@ -244,7 +249,8 @@ function GaugeChart({
         fontWeight: 600,
         fontFamily:
           '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        formatter: (v: number) => faceText(v, prefix, suffix, locale),
+        formatter: (v: number) =>
+          faceText(v, decimalPlaces, prefix, suffix, locale),
         offsetCenter: [0, "-22%"],
       },
       title: {
@@ -291,13 +297,14 @@ function GaugeChart({
         formatter: (params) => {
           const p = params as { name?: string; value?: unknown };
           return escapeHtml(
-            `${p.name ?? ""}: ${faceText(Number(p.value), prefix, suffix, locale)}`,
+            `${p.name ?? ""}: ${faceText(Number(p.value), decimalPlaces, prefix, suffix, locale)}`,
           );
         },
       },
       series: [main, ...(hasCustomZones ? [ticksSeries] : [])],
     };
   }, [
+    decimalPlaces,
     measured,
     width,
     height,
@@ -324,7 +331,7 @@ function GaugeChart({
         options={options}
         ariaDescription={
           ariaDescription ??
-          `Gauge showing ${faceText(data[0]?.value ?? 0, prefix, suffix, locale)} of ${min} to ${max}`
+          `Gauge showing ${faceText(data[0]?.value ?? 0, decimalPlaces, prefix, suffix, locale)} of ${min} to ${max}`
         }
         {...rest}
       />
