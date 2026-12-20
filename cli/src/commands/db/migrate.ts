@@ -5,6 +5,7 @@ import { paths, readProjectConfig, getMode } from "../../lib/config.js";
 import { dockerDatabaseUrl } from "../../lib/docker-env.js";
 import {
   info,
+  success,
   warn,
   error as logError,
   createSpinner,
@@ -129,7 +130,10 @@ export async function runDbMigrate(opts: {
   }
 
   // The migrator prints one line: how many it applied, or that none were due.
-  spinner.succeed(summary || "Migrations applied");
+  // On stdout (success), not in the spinner: ora writes to stderr, and a pipe
+  // or a log file would lose it.
+  spinner.succeed("Migrations applied");
+  success(summary || "Database is up to date");
   return true;
 }
 
