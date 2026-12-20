@@ -67,7 +67,7 @@ function MultiSelectField({
   return (
     <div
       className={cn(
-        "relative flex min-h-9 items-center rounded-sm border bg-field text-sm [@media(pointer:coarse)]:text-base text-foreground transition-[color,background-color,border-color] [transition-duration:var(--duration-fast)]",
+        "relative flex min-h-9 items-center rounded-sm border py-1 bg-field text-sm [@media(pointer:coarse)]:text-base text-foreground transition-[color,background-color,border-color] [transition-duration:var(--duration-fast)]",
         "has-[[role=combobox]:focus-visible]:outline-none has-[[role=combobox]:focus-visible]:ring-2 has-[[role=combobox]:focus-visible]:ring-ring has-[[role=combobox]:focus-visible]:ring-offset-background",
         "has-[[role=combobox]:disabled]:cursor-not-allowed has-[[role=combobox]:disabled]:bg-active has-[[role=combobox]:disabled]:opacity-50",
         "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:hover:border-destructive has-[[aria-invalid=true]]:has-[[role=combobox]:focus-visible]:border-destructive has-[[aria-invalid=true]]:has-[[role=combobox]:focus-visible]:ring-destructive",

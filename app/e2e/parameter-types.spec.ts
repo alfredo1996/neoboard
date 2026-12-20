@@ -713,6 +713,79 @@ test.describe("Parameter widget types", () => {
     }
   });
 
+  // #2674 — wrapped chips keep a gap to the field's border.
+  test("a multi-select whose chips wrap keeps a gap to the border (#2674)", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-multi-wrap ${uid()}`,
+      {
+        widgets: [
+          {
+            id: "p-multi",
+            chartType: "parameter-select",
+            connectionId: "conn-neo4j-001",
+            query: "",
+            settings: {
+              title: "Actors",
+              chartOptions: {
+                parameterType: "multi-select",
+                parameterName: "actors",
+                seedQuery:
+                  "MATCH (p:Person)-[:ACTED_IN]->() RETURN DISTINCT p.name AS value ORDER BY value LIMIT 10",
+              },
+            },
+          },
+        ],
+        gridLayout: [{ i: "p-multi", x: 0, y: 0, w: 3, h: 4 }],
+      },
+    );
+
+    try {
+      await page.goto(`/${id}`);
+      const trigger = page.getByRole("combobox").first();
+      await trigger.waitFor({ state: "visible", timeout: 15_000 });
+      const field = trigger.locator("..");
+      // The chips sit in the field's flex-wrap child, which has no box of
+      // its own to compare with: measure the chips against the field.
+      const gaps = () =>
+        field.evaluate((el) => {
+          const f = el.getBoundingClientRect();
+          const chips = [
+            ...(el.querySelector(".flex-wrap")?.children ?? []),
+          ].map((c) => c.getBoundingClientRect());
+          return {
+            height: f.height,
+            top: Math.min(...chips.map((c) => c.top)) - f.top,
+            bottom: f.bottom - Math.max(...chips.map((c) => c.bottom)),
+            rows: new Set(chips.map((c) => Math.round(c.top))).size,
+          };
+        });
+
+      await trigger.click();
+      const options = page.getByRole("option");
+      await expect(options.first()).toBeVisible({ timeout: 10_000 });
+      await options.first().click();
+      await page.keyboard.press("Escape");
+      expect((await gaps()).height).toBe(36);
+
+      // A chip's remove button sits over the trigger: click the chevron end.
+      const box = (await trigger.boundingBox())!;
+      await trigger.click({
+        position: { x: box.width - 8, y: box.height / 2 },
+      });
+      for (const n of [1, 2, 3]) await options.nth(n).click();
+      await page.keyboard.press("Escape");
+      await expect.poll(async () => (await gaps()).rows).toBeGreaterThan(1);
+      const wrapped = await gaps();
+      expect(wrapped.top).toBeGreaterThanOrEqual(4);
+      expect(wrapped.bottom).toBeGreaterThanOrEqual(4);
+    } finally {
+      await cleanup();
+    }
+  });
+
   // #2396 — a click action stores a scalar; 0 and false must show as selected.
   for (const [col, shown] of [
     ["n", "0"],
