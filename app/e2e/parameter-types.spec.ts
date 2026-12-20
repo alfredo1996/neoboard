@@ -757,8 +757,10 @@ test.describe("Parameter widget types", () => {
           ].map((c) => c.getBoundingClientRect());
           return {
             height: f.height,
-            top: Math.min(...chips.map((c) => c.top)) - f.top,
-            bottom: f.bottom - Math.max(...chips.map((c) => c.bottom)),
+            // clientTop is the 1px border: the gap is measured from the padding edge.
+            top: Math.min(...chips.map((c) => c.top)) - f.top - el.clientTop,
+            bottom:
+              f.bottom - Math.max(...chips.map((c) => c.bottom)) - el.clientTop,
             rows: new Set(chips.map((c) => Math.round(c.top))).size,
           };
         });
