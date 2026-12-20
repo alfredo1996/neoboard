@@ -410,7 +410,7 @@ test.describe("Parameter widget types", () => {
       }
     });
 
-    test("All of 2019 passes the bare year and shows all of 2019", async ({
+    test("Tutto il 2019 passes the bare year and shows all of 2019 (#2668)", async ({
       page,
     }) => {
       const { id, cleanup } = await monthDashboard(page.request);
@@ -425,7 +425,7 @@ test.describe("Parameter widget types", () => {
           .getByRole("combobox", { name: "Choose the year", exact: true })
           .selectOption("2019");
         await page
-          .getByRole("button", { name: "All of 2019", exact: true })
+          .getByRole("button", { name: "Tutto il 2019", exact: true })
           .click();
 
         const table = page.locator('[data-widget-id="t-month"]');

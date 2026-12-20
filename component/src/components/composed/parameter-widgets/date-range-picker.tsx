@@ -27,6 +27,7 @@ import { qualifiedName, type ExternalLabelProps } from "./external-label";
 import {
   parseIsoDate,
   formatIsoDate,
+  dateWords,
   dayRangeLabel,
   periodRangeLabel,
   type DateGranularity,
@@ -49,29 +50,29 @@ export interface DateRangeParameterProps extends ExternalLabelProps {
 
 const DATE_PRESETS = [
   {
-    label: "Today",
+    key: "today" as const,
     getValue: (): { from: Date; to: Date } => {
       const today = new Date();
       return { from: today, to: today };
     },
   },
   {
-    label: "Last 7 days",
+    key: "last_7_days" as const,
     getValue: () => ({ from: subDays(new Date(), 6), to: new Date() }),
   },
   {
-    label: "Last 30 days",
+    key: "last_30_days" as const,
     getValue: () => ({ from: subDays(new Date(), 29), to: new Date() }),
   },
   {
-    label: "This month",
+    key: "this_month" as const,
     getValue: () => ({
       from: startOfMonth(new Date()),
       to: endOfMonth(new Date()),
     }),
   },
   {
-    label: "This year",
+    key: "this_year" as const,
     getValue: () => ({
       from: startOfYear(new Date()),
       to: endOfYear(new Date()),
@@ -187,14 +188,14 @@ function DateRangeParameter({
                 <div className="border-r p-2 space-y-1">
                   {DATE_PRESETS.map((preset) => (
                     <Button
-                      key={preset.label}
+                      key={preset.key}
                       type="button"
                       variant="ghost"
                       size="sm"
                       className="w-full justify-start text-sm"
                       onClick={() => handlePreset(preset)}
                     >
-                      {preset.label}
+                      {dateWords(locale).presets[preset.key]}
                     </Button>
                   ))}
                 </div>

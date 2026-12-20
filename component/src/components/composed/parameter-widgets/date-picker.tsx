@@ -22,6 +22,7 @@ import {
   formatDayText,
   formatPeriod,
   type DateGranularity,
+  dateWords,
 } from "../../../lib/date-utils";
 import { useFormatLocale } from "../../../lib/format-locale";
 import { PeriodGrid, dayPickerLocale } from "./period-grid";
@@ -93,7 +94,9 @@ function DatePickerParameter({
               )}
             >
               <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-              <span className="truncate">{text || "Pick a date…"}</span>
+              <span className="truncate">
+                {text || dateWords(locale).pickDate}
+              </span>
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0" align="start" {...nameProps}>

@@ -328,6 +328,17 @@ describe("buildFilterBar chip words (#2628)", () => {
     expect(chip(opts).value).toBe(value);
   });
 
+  it.each([
+    [{ optional: true, parameterType: "date" }, "it-IT", "Qualsiasi data"],
+    [{ optional: true }, "it-IT", "Tutti"],
+    [{ optional: true, parameterType: "date" }, "de-DE", "Any time"],
+  ])(
+    "an empty optional chip %j under %s reads %s (#2668)",
+    (opts, loc, word) => {
+      expect(chip(opts, undefined, loc).value).toBe(word);
+    },
+  );
+
   it("an empty optional chip is no set value: it has no x and is not counted", () => {
     expect(chip({ optional: true }).isDefault).toBe(true);
     expect(chip({}).isDefault).toBeFalsy();
