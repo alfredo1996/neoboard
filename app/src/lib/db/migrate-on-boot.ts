@@ -20,12 +20,15 @@ export function shouldMigrateOnBoot(
  * MIGRATIONS_DIR overrides the journal location — the Docker image sets it
  * to the absolute path the migrations are copied to.
  */
-export async function migrateOnBoot(): Promise<void> {
+export async function migrateOnBoot(): Promise<{
+  applied: number;
+  total: number;
+}> {
   const url = process.env.DATABASE_URL;
   if (!url) {
     throw new Error("DATABASE_URL is required to run migrations on boot");
   }
-  await migrateWithLock(
+  return migrateWithLock(
     url,
     process.env.MIGRATIONS_DIR ?? "drizzle/migrations",
   );

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { MIGRATION_LOCK_ID } from "../migrate.mjs";
+import { MIGRATION_LOCK_ID, migrateWithLock } from "../migrate.mjs";
 
 const MIGRATIONS_FOLDER = path.resolve(
   __dirname,
@@ -513,6 +513,35 @@ describe("Database migrations", () => {
     await client.end();
   }, 90_000);
 
+  // #2565: a run that migrates must be able to say what it did.
+  it("migrateWithLock reports how many migrations it applied (#2565)", async () => {
+    const client = await emptyDatabase("count_2565");
+    const url = urlOf("count_2565");
+    const all = journal.entries.length;
+
+    await migrateWithLock(url, migrationsThrough(all - 2));
+    await expect(migrateWithLock(url, MIGRATIONS_FOLDER)).resolves.toEqual({
+      applied: 2,
+      total: all,
+    });
+    await expect(migrateWithLock(url, MIGRATIONS_FOLDER)).resolves.toEqual({
+      applied: 0,
+      total: all,
+    });
+    await client.end();
+  }, 90_000);
+
+  it("migrateWithLock counts a fresh database from zero (#2565)", async () => {
+    const client = await emptyDatabase("count_fresh_2565");
+    await expect(
+      migrateWithLock(urlOf("count_fresh_2565"), MIGRATIONS_FOLDER),
+    ).resolves.toEqual({
+      applied: journal.entries.length,
+      total: journal.entries.length,
+    });
+    await client.end();
+  }, 90_000);
+
   // `neoboard db migrate` runs this script (#2019). The drizzle-kit binary it
   // ran before exited 1 with nothing on stderr, so the CLI had no text to show.
   describe("scripts/db-migrate.mjs (#2019)", () => {
@@ -548,7 +577,8 @@ describe("Database migrations", () => {
 
       // The fresh run meets `DROP CONSTRAINT IF EXISTS` and its NOTICE, which
       // postgres.js printed to stdout as a raw object (#2058).
-      expect(stdout).toBe("");
+      const all = journal.entries.length;
+      expect(stdout).toBe(`Applied ${all} migrations (${all} in total).\n`);
       expect(stderr).toBe("");
       expect(status).toBe(0);
       const [{ n }] =

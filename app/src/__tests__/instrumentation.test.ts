@@ -161,7 +161,7 @@ describe("register (instrumentation hook)", () => {
 // ─── Migrate-on-boot (#985) ─────────────────────────────────────────────────
 
 describe("register — migrate on boot", () => {
-  const mockMigrateOnBoot = vi.fn(async () => {});
+  const mockMigrateOnBoot = vi.fn(async () => ({ applied: 3, total: 11 }));
 
   const savedMigrate = process.env.MIGRATE_ON_START;
 
@@ -209,6 +209,22 @@ describe("register — migrate on boot", () => {
     expect(mockMigrateOnBoot.mock.invocationCallOrder[0]).toBeLessThan(
       mockBootstrapAdmin.mock.invocationCallOrder[0],
     );
+  });
+
+  it("logs how many migrations it applied (#2565)", async () => {
+    process.env.MIGRATE_ON_START = "1";
+    const register = await loadRegister();
+    const { logger } = await import("@/lib/logger");
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    await register();
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "migrations_applied",
+        applied: 3,
+        total: 11,
+      }),
+    );
+    info.mockRestore();
   });
 
   it("exits the process when migration fails", async () => {
