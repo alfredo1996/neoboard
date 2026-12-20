@@ -111,6 +111,13 @@ describe("dateWords (#2668)", () => {
     expect(dateWords("IT-it").anyTime).toBe("Qualsiasi data");
   });
 
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty-x"])(
+    "reads English for %s, never an inherited property",
+    (tag) => {
+      expect(dateWords(tag).presets.last_7_days).toBe("Last 7 days");
+    },
+  );
+
   it("names the presets in the locale's language", () => {
     expect(dateWords("it-IT").presets.last_7_days).toBe("Ultimi 7 giorni");
     expect(dateWords(undefined).presets.last_7_days).toBe("Last 7 days");

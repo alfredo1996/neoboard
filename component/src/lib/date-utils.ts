@@ -175,10 +175,11 @@ const WORDS_BY_LANGUAGE: Record<string, DateWords> = {
 };
 
 export function dateWords(locale: string | undefined): DateWords {
-  return (
-    WORDS_BY_LANGUAGE[locale?.split("-")[0].toLowerCase() ?? ""] ??
-    ENGLISH_WORDS
-  );
+  const language = locale?.split("-")[0].toLowerCase() ?? "";
+  // Own keys only: "constructor" or "__proto__" must not reach Object's.
+  return Object.hasOwn(WORDS_BY_LANGUAGE, language)
+    ? WORDS_BY_LANGUAGE[language]
+    : ENGLISH_WORDS;
 }
 
 /** The field's own text for a range, shared with the filter bar chips (#2628). */
