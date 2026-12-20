@@ -19,6 +19,8 @@ export function colorLabel(node: GraphNode): string | undefined {
   return node.labels?.[node.labels.length - 1];
 }
 
+const NODE_FALLBACK = "\0no-label"; // never a real label
+
 /**
  * Builds a map of node label → palette color.
  * Labels are sorted so the same set of labels always yields the same colors.
@@ -35,7 +37,11 @@ export function buildLabelColorMap(
     }
   }
   const sorted = Array.from(labels).sort((a, b) => a.localeCompare(b));
-  const map = new Map<string, string>();
+  // A node with no rule, colour or label would get NVL's own yellow: the
+  // theme's neutral grey rides in the map, which every caller already has.
+  const map = new Map<string, string>([
+    [NODE_FALLBACK, dark ? "#7d8596" : "#9aa3b2"],
+  ]);
   sorted.forEach((lbl, i) => {
     // NVL only renders hex; the citrine palette is authored in hsl() (#1157).
     map.set(lbl, toNvlColor(palette[i % palette.length]));
@@ -99,9 +105,7 @@ export function nodeColor(
       : undefined;
   const label = colorLabel(node);
   const raw =
-    ruleColor ??
-    node.color ??
-    (label === undefined ? undefined : labelColorMap.get(label));
+    ruleColor ?? node.color ?? labelColorMap.get(label ?? NODE_FALLBACK);
   return raw === undefined ? undefined : toNvlColor(raw);
 }
 
