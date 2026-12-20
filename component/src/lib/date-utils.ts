@@ -125,7 +125,15 @@ export function yearMenuWindow(
 }
 
 /** The date selectors' own words (#2668), picked by the locale's language. */
+export type DatePresetKey =
+  | "today"
+  | "yesterday"
+  | "last_7_days"
+  | "last_30_days"
+  | "this_month"
+  | "this_year";
 interface DateWords {
+  presets: Record<DatePresetKey, string>;
   anyTime: string;
   all: string;
   pickDate: string;
@@ -133,6 +141,14 @@ interface DateWords {
   allOf: (year: string) => string;
 }
 const ENGLISH_WORDS: DateWords = {
+  presets: {
+    today: "Today",
+    yesterday: "Yesterday",
+    last_7_days: "Last 7 days",
+    last_30_days: "Last 30 days",
+    this_month: "This month",
+    this_year: "This year",
+  },
   anyTime: "Any time",
   all: "All",
   pickDate: "Pick a date…",
@@ -142,6 +158,14 @@ const ENGLISH_WORDS: DateWords = {
 // ponytail: one row per language; add a row when a dashboard asks for it.
 const WORDS_BY_LANGUAGE: Record<string, DateWords> = {
   it: {
+    presets: {
+      today: "Oggi",
+      yesterday: "Ieri",
+      last_7_days: "Ultimi 7 giorni",
+      last_30_days: "Ultimi 30 giorni",
+      this_month: "Questo mese",
+      this_year: "Quest'anno",
+    },
     anyTime: "Qualsiasi data",
     all: "Tutti",
     pickDate: "Scegli una data…",
@@ -151,7 +175,10 @@ const WORDS_BY_LANGUAGE: Record<string, DateWords> = {
 };
 
 export function dateWords(locale: string | undefined): DateWords {
-  return WORDS_BY_LANGUAGE[locale?.split("-")[0] ?? ""] ?? ENGLISH_WORDS;
+  return (
+    WORDS_BY_LANGUAGE[locale?.split("-")[0].toLowerCase() ?? ""] ??
+    ENGLISH_WORDS
+  );
 }
 
 /** The field's own text for a range, shared with the filter bar chips (#2628). */

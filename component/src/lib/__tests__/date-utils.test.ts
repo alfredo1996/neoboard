@@ -107,6 +107,15 @@ describe("dateWords (#2668)", () => {
     ]);
   });
 
+  it("matches the language case-insensitively", () => {
+    expect(dateWords("IT-it").anyTime).toBe("Qualsiasi data");
+  });
+
+  it("names the presets in the locale's language", () => {
+    expect(dateWords("it-IT").presets.last_7_days).toBe("Ultimi 7 giorni");
+    expect(dateWords(undefined).presets.last_7_days).toBe("Last 7 days");
+  });
+
   it.each([undefined, "en-US", "de-DE", "zz"])("%s reads English", (tag) => {
     const w = dateWords(tag);
     expect([

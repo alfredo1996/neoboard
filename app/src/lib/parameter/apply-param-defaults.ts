@@ -107,7 +107,7 @@ export function extractOptionalNames(
   for (const opts of selectors) {
     const name = opts.parameterName;
     if (opts.optional !== true || typeof name !== "string") continue;
-    const word = emptyChipWord(opts.parameterType);
+    const word = emptyChipWord(opts.parameterType, layout.settings?.locale);
     for (const n of filterClearNames(name)) {
       if (!required.has(n) && (n === name || !defined.has(n)))
         names.set(n, word);

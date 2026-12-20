@@ -49,7 +49,6 @@ const GRID = [
   { i: "w-box", x: 0, y: 0, w: 4, h: 3 },
   { i: "w-line", x: 4, y: 0, w: 8, h: 5 },
   { i: "w-gantt", x: 0, y: 5, w: 12, h: 6 },
-  { i: "p-dr", x: 0, y: 11, w: 6, h: 2 },
 ];
 
 /** What the browser's own Intl writes for a number, so the page and the test agree on ICU. */
@@ -69,6 +68,7 @@ async function seed(
   page: Page,
   settings?: Record<string, unknown>,
   extraWidgets: unknown[] = [],
+  extraGrid: unknown[] = [],
 ) {
   const { id, cleanup } = await createTestDashboard(
     page.request,
@@ -83,7 +83,7 @@ async function seed(
             id: "p1",
             title: "Main",
             widgets: [...WIDGETS, ...extraWidgets],
-            gridLayout: GRID,
+            gridLayout: [...GRID, ...extraGrid],
           },
         ],
         ...(settings ? { settings } : {}),
@@ -186,23 +186,28 @@ test.describe("Dashboard locale (#2483)", () => {
     page,
   }) => {
     await authPage.login(ALICE.email, ALICE.password);
-    const { id, cleanup } = await seed(page, { locale: "it-IT" }, [
-      {
-        id: "p-dr",
-        chartType: "parameter-select",
-        connectionId: PG,
-        query: "",
-        settings: {
-          title: "Period",
-          chartOptions: {
-            parameterType: "date-range",
-            parameterName: "d",
-            granularity: "month",
-            optional: true,
+    const { id, cleanup } = await seed(
+      page,
+      { locale: "it-IT" },
+      [
+        {
+          id: "p-dr",
+          chartType: "parameter-select",
+          connectionId: PG,
+          query: "",
+          settings: {
+            title: "Period",
+            chartOptions: {
+              parameterType: "date-range",
+              parameterName: "d",
+              granularity: "month",
+              optional: true,
+            },
           },
         },
-      },
-    ]);
+      ],
+      [{ i: "p-dr", x: 0, y: 11, w: 6, h: 2 }],
+    );
     try {
       await page.goto(`/${id}`);
       await expect(
@@ -212,6 +217,10 @@ test.describe("Dashboard locale (#2483)", () => {
       await page.getByRole("button", { name: "D", exact: true }).click();
       await expect(
         page.getByRole("button", { name: /^Tutto il \d{4}$/ }),
+      ).toBeVisible();
+      // The month names stay Italian beside the Italian words.
+      await expect(
+        page.getByRole("button", { name: /^gennaio \d{4}$/ }),
       ).toBeVisible();
     } finally {
       await cleanup();

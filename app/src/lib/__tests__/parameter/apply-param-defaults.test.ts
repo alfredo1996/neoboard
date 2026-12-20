@@ -470,6 +470,21 @@ describe("extractOptionalNames (#2628)", () => {
     });
   });
 
+  it("reads the chip word in the layout's locale (the widget titles use it)", () => {
+    const l = (locale?: string) =>
+      ({
+        settings: { locale },
+        pages: [
+          {
+            id: "p",
+            widgets: [widget({ parameterName: "d", optional: true })],
+          },
+        ],
+      }) as never;
+    expect(extractOptionalNames(l("it-IT")).get("d")).toBe("Tutti");
+    expect(extractOptionalNames(l()).get("d")).toBe("All");
+  });
+
   it("a companion name a required selector defines itself stays required", () => {
     const names = extractOptionalNames(
       layout(

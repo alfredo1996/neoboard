@@ -3,6 +3,8 @@
 import { ParamLabel, useTitledName } from "./param-label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
+import { dateWords } from "../../../lib/date-utils";
+import { useFormatLocale } from "../../../lib/format-locale";
 import type { ExternalLabelProps } from "./external-label";
 
 export type RelativeDatePreset =
@@ -51,6 +53,7 @@ function DateRelativePicker({
 }: DateRelativePickerProps) {
   const labelId = labelledBy ?? `param-daterel-label-${parameterName}`;
   const { nameProps } = useTitledName(parameterName, labelledBy, labelId);
+  const words = dateWords(useFormatLocale());
 
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -59,9 +62,9 @@ function DateRelativePicker({
         id={id}
         {...nameProps}
         aria-describedby={describedBy}
-        options={RELATIVE_DATE_PRESETS.map(({ key, label }) => ({
+        options={RELATIVE_DATE_PRESETS.map(({ key }) => ({
           value: key,
-          label,
+          label: words.presets[key],
         }))}
         value={value}
         onValueChange={(next) => onChange(next as RelativeDatePreset)}

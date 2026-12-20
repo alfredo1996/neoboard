@@ -1,7 +1,11 @@
 import * as React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
-import { DatePickerParameter, DateRangeParameter } from "../parameter-widgets";
+import {
+  DatePickerParameter,
+  DateRangeParameter,
+  DateRelativePicker,
+} from "../parameter-widgets";
 import { FormatLocaleProvider } from "../../../lib/format-locale";
 
 // #2629: Granularity (Month, Year) and dates in the dashboard's locale.
@@ -193,6 +197,26 @@ describe("date selectors' text follows the dashboard locale (#2629)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Tutto il 2019" }),
+    ).toBeInTheDocument();
+  });
+
+  it("it-IT day range presets and relative presets read Italian", () => {
+    withLocale(
+      "it-IT",
+      <>
+        <DateRangeParameter
+          parameterName="r"
+          from=""
+          to=""
+          onChange={vi.fn()}
+        />
+        <DateRelativePicker parameterName="rel" value="" onChange={vi.fn()} />
+      </>,
+    );
+    expect(screen.getByRole("radio", { name: "Ieri" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Scegli un intervallo…"));
+    expect(
+      screen.getByRole("button", { name: "Ultimi 7 giorni" }),
     ).toBeInTheDocument();
   });
 
