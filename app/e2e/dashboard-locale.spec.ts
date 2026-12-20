@@ -49,6 +49,7 @@ const GRID = [
   { i: "w-box", x: 0, y: 0, w: 4, h: 3 },
   { i: "w-line", x: 4, y: 0, w: 8, h: 5 },
   { i: "w-gantt", x: 0, y: 5, w: 12, h: 6 },
+  { i: "p-dr", x: 0, y: 11, w: 6, h: 2 },
 ];
 
 /** What the browser's own Intl writes for a number, so the page and the test agree on ICU. */
@@ -64,7 +65,11 @@ const read = (page: Page, tag: string) =>
     };
   }, tag);
 
-async function seed(page: Page, settings?: Record<string, unknown>) {
+async function seed(
+  page: Page,
+  settings?: Record<string, unknown>,
+  extraWidgets: unknown[] = [],
+) {
   const { id, cleanup } = await createTestDashboard(
     page.request,
     `Locale ${uid()}`,
@@ -74,7 +79,12 @@ async function seed(page: Page, settings?: Record<string, unknown>) {
       layoutJson: {
         version: 2,
         pages: [
-          { id: "p1", title: "Main", widgets: WIDGETS, gridLayout: GRID },
+          {
+            id: "p1",
+            title: "Main",
+            widgets: [...WIDGETS, ...extraWidgets],
+            gridLayout: GRID,
+          },
         ],
         ...(settings ? { settings } : {}),
       },
@@ -166,6 +176,43 @@ test.describe("Dashboard locale (#2483)", () => {
       } finally {
         await context.close();
       }
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test("the date selectors' words follow the locale (#2668)", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await seed(page, { locale: "it-IT" }, [
+      {
+        id: "p-dr",
+        chartType: "parameter-select",
+        connectionId: PG,
+        query: "",
+        settings: {
+          title: "Period",
+          chartOptions: {
+            parameterType: "date-range",
+            parameterName: "d",
+            granularity: "month",
+            optional: true,
+          },
+        },
+      },
+    ]);
+    try {
+      await page.goto(`/${id}`);
+      await expect(
+        page.getByText("Period: Qualsiasi data", { exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+      await page.getByText("Period: Qualsiasi data", { exact: true }).click();
+      await page.getByRole("button", { name: "D", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: /^Tutto il \d{4}$/ }),
+      ).toBeVisible();
     } finally {
       await cleanup();
     }

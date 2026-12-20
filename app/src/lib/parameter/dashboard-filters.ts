@@ -145,7 +145,7 @@ function withChipWords(
   if (f.value !== undefined || opts.optional !== true) return f;
   return {
     ...f,
-    value: emptyChipWord(opts.parameterType),
+    value: emptyChipWord(opts.parameterType, locale),
     isDefault: true,
     noFilter: true,
   };

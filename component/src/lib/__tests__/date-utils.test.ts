@@ -5,6 +5,8 @@ import {
   yearMenuWindow,
   YEARS_BACK,
   YEARS_AHEAD,
+  dateWords,
+  dayRangeLabel,
 } from "../date-utils";
 
 describe("parseIsoDate", () => {
@@ -84,5 +86,45 @@ describe("yearMenuWindow", () => {
     const w = yearMenuWindow([new Date(1980, 5, 1), new Date("x"), 7], today);
     expect(w.startMonth.getFullYear()).toBe(1980);
     expect(w.endMonth.getFullYear()).toBe(2031);
+  });
+});
+
+describe("dateWords (#2668)", () => {
+  it.each(["it-IT", "it"])("%s reads Italian", (tag) => {
+    const w = dateWords(tag);
+    expect([
+      w.anyTime,
+      w.all,
+      w.pickDate,
+      w.pickRange,
+      w.allOf("2019"),
+    ]).toEqual([
+      "Qualsiasi data",
+      "Tutti",
+      "Scegli una data…",
+      "Scegli un intervallo…",
+      "Tutto il 2019",
+    ]);
+  });
+
+  it.each([undefined, "en-US", "de-DE", "zz"])("%s reads English", (tag) => {
+    const w = dateWords(tag);
+    expect([
+      w.anyTime,
+      w.all,
+      w.pickDate,
+      w.pickRange,
+      w.allOf("2019"),
+    ]).toEqual([
+      "Any time",
+      "All",
+      "Pick a date…",
+      "Pick a date range…",
+      "All of 2019",
+    ]);
+  });
+
+  it("an empty day range under it-IT reads the Italian placeholder", () => {
+    expect(dayRangeLabel("", "", "it-IT")).toBe("Scegli un intervallo…");
   });
 });

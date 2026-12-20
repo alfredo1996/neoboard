@@ -21,6 +21,7 @@ import {
   periodValue,
   yearMenuWindow,
   type DateGranularity,
+  dateWords,
 } from "../../../lib/date-utils";
 
 // ponytail: covers the dashboard's Numbers and dates select (en-US, en-GB,
@@ -251,7 +252,7 @@ export function PeriodGrid({
         )}
         onClick={() => onPickWhole(periodValue(year))}
       >
-        All of {year}
+        {dateWords(locale).allOf(String(year))}
       </Button>
       <div className="grid grid-cols-3 gap-1.5">
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) =>

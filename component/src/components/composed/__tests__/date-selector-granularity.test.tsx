@@ -192,8 +192,29 @@ describe("date selectors' text follows the dashboard locale (#2629)", () => {
       screen.getByRole("button", { name: "marzo 2019" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "All of 2019" }),
+      screen.getByRole("button", { name: "Tutto il 2019" }),
     ).toBeInTheDocument();
+  });
+
+  it("it-IT empty pickers read Italian placeholders, English without a locale", () => {
+    const ui = (
+      <>
+        <DatePickerParameter parameterName="d" value="" onChange={vi.fn()} />
+        <DateRangeParameter
+          parameterName="r"
+          from=""
+          to=""
+          onChange={vi.fn()}
+        />
+      </>
+    );
+    const { unmount } = withLocale("it-IT", ui);
+    expect(screen.getByText("Scegli una data…")).toBeInTheDocument();
+    expect(screen.getByText("Scegli un intervallo…")).toBeInTheDocument();
+    unmount();
+    withLocale(undefined, ui);
+    expect(screen.getByText("Pick a date…")).toBeInTheDocument();
+    expect(screen.getByText("Pick a date range…")).toBeInTheDocument();
   });
 
   it("it-IT day calendar has Italian month names", () => {

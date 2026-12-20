@@ -124,7 +124,35 @@ export function yearMenuWindow(
   };
 }
 
-export const DATE_RANGE_PLACEHOLDER = "Pick a date range…";
+/** The date selectors' own words (#2668), picked by the locale's language. */
+interface DateWords {
+  anyTime: string;
+  all: string;
+  pickDate: string;
+  pickRange: string;
+  allOf: (year: string) => string;
+}
+const ENGLISH_WORDS: DateWords = {
+  anyTime: "Any time",
+  all: "All",
+  pickDate: "Pick a date…",
+  pickRange: "Pick a date range…",
+  allOf: (year) => `All of ${year}`,
+};
+// ponytail: one row per language; add a row when a dashboard asks for it.
+const WORDS_BY_LANGUAGE: Record<string, DateWords> = {
+  it: {
+    anyTime: "Qualsiasi data",
+    all: "Tutti",
+    pickDate: "Scegli una data…",
+    pickRange: "Scegli un intervallo…",
+    allOf: (year) => `Tutto il ${year}`,
+  },
+};
+
+export function dateWords(locale: string | undefined): DateWords {
+  return WORDS_BY_LANGUAGE[locale?.split("-")[0] ?? ""] ?? ENGLISH_WORDS;
+}
 
 /** The field's own text for a range, shared with the filter bar chips (#2628). */
 // A bound that is no day (an old shape from a link) is shown as given (#2159).
@@ -138,7 +166,7 @@ export function dayRangeLabel(
   to: string,
   locale: string | undefined,
 ): string {
-  if (!from) return to ? dayBound(to, locale) : DATE_RANGE_PLACEHOLDER;
+  if (!from) return to ? dayBound(to, locale) : dateWords(locale).pickRange;
   const start = dayBound(from, locale);
   return to ? `${start} – ${dayBound(to, locale)}` : start;
 }
@@ -152,7 +180,7 @@ export function periodRangeLabel(
   if (!from)
     return to
       ? formatPeriod(to, granularity, locale, "short")
-      : DATE_RANGE_PLACEHOLDER;
+      : dateWords(locale).pickRange;
   const start = formatPeriod(from, granularity, locale, "short");
   if (!to || to === from) return start;
   return `${start} – ${formatPeriod(to, granularity, locale, "short")}`;
