@@ -3,24 +3,26 @@
 # GitHub acts on `Closes #N` only for the default branch (dev), so every
 # release/* merge left its issues open and they were closed by hand.
 #
-# pull_request_target runs with this repository's token, so PRs from forks are
-# handled too. That is safe only because the job runs no code from the
-# repository or the PR:
+# The trigger is pull_request (#2642). pull_request_target is blocked on public
+# repositories by default, so the run ended in startup_failure with no job.
+# A pull_request run for a merged PR is a ref of the branch it merged into, so
+# GitHub loads this file from that release/* branch itself: no forward merge to
+# dev is needed, and a later PR cannot change what runs on an earlier merge.
+# For a PR from a fork the token is read-only whatever `permissions` says, so
+# the close fails there and the issues are closed by hand. PRs into dev never
+# reach the job (see `if`).
+# The job runs no code from the repository or the PR:
 #   - nothing is checked out. After the merge the base branch contains the PR's
 #     own changes, so a checked-out script could be one the PR rewrote (#1858);
 #   - the parser is the inline block below, fed the PR body through an env var;
 #   - the shell loops only over the integers that parser prints;
 #   - nothing is installed.
-# GitHub loads a pull_request_target workflow from the DEFAULT branch (dev), and
-# runs it only if the file exists there. So this does nothing until it reaches
-# dev, and a PR into release/* cannot change what runs on its own merge. PRs into
-# dev never reach the job (see `if`).
 # scripts/__tests__/close-issues-workflow.test.mjs pins these rules, and
 # scripts/__tests__/closing-refs.test.mjs runs the inline parser.
 name: Close referenced issues
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
