@@ -36,6 +36,34 @@ describe("paintTree", () => {
     );
   });
 
+  it("never makes a child darker than its parent in dark, at any ring (#2703)", () => {
+    const lum = (c: string) => contrastRatio(c, "#000000");
+    const leaf = (name: string) => ({ name, value: 1 });
+    const deep = [
+      {
+        name: "Top",
+        children: [0, 1, 2].map((i) => ({
+          name: `Mid${i}`,
+          children: [leaf(`a${i}`), leaf(`b${i}`)],
+        })),
+      },
+    ];
+    const pairs: [string, string][] = [];
+    const collect = (nodes: ReturnType<typeof paintTree>, parent: string) => {
+      for (const n of nodes) {
+        pairs.push([parent, n.itemStyle.color]);
+        if (n.children) collect(n.children, n.itemStyle.color);
+      }
+    };
+    for (const top of paintTree(deep, HASTINGS_DARK, SURFACE_COLOR.dark)) {
+      collect(top.children!, top.itemStyle.color);
+    }
+    expect(pairs).toHaveLength(9);
+    for (const [parent, child] of pairs) {
+      expect(lum(child)).toBeGreaterThanOrEqual(lum(parent));
+    }
+  });
+
   it("separates segments with a gap in the card colour", () => {
     expect(painted[0].itemStyle.borderColor).toBe(card);
   });
