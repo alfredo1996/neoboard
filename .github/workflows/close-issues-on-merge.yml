@@ -8,8 +8,10 @@
 # A pull_request run for a merged PR is a ref of the branch it merged into, so
 # GitHub loads this file from that release/* branch itself: no forward merge to
 # dev is needed. The file is read as of the merge commit, so a PR's own edit to
-# it runs on its own merge; what keeps that safe is that fork and Dependabot
-# PRs get a read-only token, not where the file is loaded from.
+# it runs on its own merge. That is safe because only someone who can already
+# push here can open a same-repo PR that edits it, and a fork's token is
+# read-only. A Dependabot PR's token does get the `permissions` below, but
+# Dependabot targets dev, which the `if` skips.
 # For a PR from a fork the token is read-only whatever `permissions` says, so
 # the close fails there and the issues are closed by hand. PRs into dev never
 # reach the job (see `if`).
