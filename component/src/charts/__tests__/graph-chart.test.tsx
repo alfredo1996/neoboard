@@ -1416,8 +1416,8 @@ describe("GraphChart look (#2229)", () => {
   });
 
   it.each([
-    ["light", false, "#9aa3b2"],
-    ["dark", true, "#7d8596"],
+    ["light", false, "#9AA3B0"],
+    ["dark", true, "#6B7480"],
   ])(
     "paints a node with no label, colour or rule in a neutral %s grey (#2711)",
     (_n, dark, grey) => {

@@ -3,7 +3,7 @@
 import type { GraphNode, GraphEdge } from "./types";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
-import { HASTINGS_LIGHT, HASTINGS_DARK } from "./theme";
+import { HASTINGS_LIGHT, HASTINGS_DARK, FLOW_COLOR } from "./theme";
 import { toNvlColor } from "./nvl-color";
 
 /**
@@ -40,7 +40,7 @@ export function buildLabelColorMap(
   // A node with no rule, colour or label would get NVL's own yellow: the
   // theme's neutral grey rides in the map, which every caller already has.
   const map = new Map<string, string>([
-    [NODE_FALLBACK, dark ? "#7d8596" : "#9aa3b2"],
+    [NODE_FALLBACK, FLOW_COLOR[dark ? "dark" : "light"]],
   ]);
   sorted.forEach((lbl, i) => {
     // NVL only renders hex; the citrine palette is authored in hsl() (#1157).
@@ -90,7 +90,7 @@ export function resolveCaption(
 
 /**
  * The colour a node is painted: styling rule > explicit node.color > label
- * palette, as hex (NVL doesn't render hsl(), whatever the source, #1157).
+ * palette > the theme's neutral grey, as hex (NVL doesn't render hsl(), whatever the source, #1157).
  * The legend reads this too, so its swatches match the canvas.
  */
 export function nodeColor(
