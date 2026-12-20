@@ -164,7 +164,9 @@ describe("runDbMigrate", () => {
     mockRun.mockReturnValueOnce("Applied 3 migrations (11 in total).");
     await runDbMigrate({});
     // ora writes the spinner to stderr; success() is console.log (stdout).
-    expect(spinnerInstance.succeed).toHaveBeenCalledWith("Migrations applied");
+    expect(spinnerInstance.succeed).toHaveBeenCalledWith(
+      "Migration check complete",
+    );
     expect(vi.mocked(success)).toHaveBeenCalledWith(
       "Applied 3 migrations (11 in total).",
     );

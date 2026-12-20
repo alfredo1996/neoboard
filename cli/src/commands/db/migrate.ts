@@ -132,7 +132,8 @@ export async function runDbMigrate(opts: {
   // The migrator prints one line: how many it applied, or that none were due.
   // On stdout (success), not in the spinner: ora writes to stderr, and a pipe
   // or a log file would lose it.
-  spinner.succeed("Migrations applied");
+  // Neutral: the line below says whether any were applied.
+  spinner.succeed("Migration check complete");
   success(summary || "Database is up to date");
   return true;
 }
