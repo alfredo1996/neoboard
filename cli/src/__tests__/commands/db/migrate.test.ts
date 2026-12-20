@@ -61,7 +61,7 @@ vi.mock("node:fs", () => ({
 }));
 
 import { run } from "../../../lib/exec.js";
-import { info, warn, error as logError } from "../../../lib/output.js";
+import { info, warn, error as logError, success } from "../../../lib/output.js";
 import { existsSync, readFileSync } from "node:fs";
 import { getMode } from "../../../lib/config.js";
 import {
@@ -159,6 +159,18 @@ describe("runDbMigrate", () => {
       });
     },
   );
+
+  it("prints the count the migrator printed on stdout, where a pipe keeps it (#2565)", async () => {
+    mockRun.mockReturnValueOnce("Applied 3 migrations (11 in total).");
+    await runDbMigrate({});
+    // ora writes the spinner to stderr; success() is console.log (stdout).
+    expect(spinnerInstance.succeed).toHaveBeenCalledWith(
+      "Migration check complete",
+    );
+    expect(vi.mocked(success)).toHaveBeenCalledWith(
+      "Applied 3 migrations (11 in total).",
+    );
+  });
 
   it("falls back to config-derived DATABASE_URL when .env.local missing", async () => {
     mockExistsSync.mockReturnValue(false);

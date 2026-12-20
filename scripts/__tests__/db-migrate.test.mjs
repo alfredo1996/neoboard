@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { databaseUrl } from "../db-migrate.mjs";
+import { databaseUrl, migrationSummary } from "../db-migrate.mjs";
 
 // fileURLToPath, not .pathname: a checkout path with a space stays encoded.
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -96,5 +96,15 @@ describe("scripts/db-migrate.mjs as a command (#2041)", () => {
     // being skipped, which exits 0 in silence.
     if (r.status === 0) throw new Error("the script did not run: " + r.stderr);
     expect(r.stderr).toMatch(/ECONNREFUSED/);
+  });
+});
+
+describe("migrationSummary (#2565)", () => {
+  it.each([
+    [{ applied: 3, total: 11 }, "Applied 3 migrations (11 in total)."],
+    [{ applied: 1, total: 11 }, "Applied 1 migration (11 in total)."],
+    [{ applied: 0, total: 11 }, "Database up to date (11 migrations)."],
+  ])("%j prints %s", (result, line) => {
+    expect(migrationSummary(result)).toBe(line);
   });
 });

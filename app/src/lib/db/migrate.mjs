@@ -27,6 +27,20 @@ function onnotice(notice) {
 }
 
 /**
+ * Rows in drizzle's bookkeeping table; 0 before the first migration creates it.
+ *
+ * @param {import("postgres").Sql} client
+ */
+async function countMigrations(client) {
+  const [found] =
+    await client`select to_regclass('drizzle.__drizzle_migrations') as t`;
+  if (!found?.t) return 0;
+  const [row] =
+    await client`select count(*)::int as n from drizzle.__drizzle_migrations`;
+  return row.n;
+}
+
+/**
  * Apply pending schema migrations using drizzle's programmatic migrator,
  * serialized across replicas via a Postgres advisory lock.
  *
@@ -39,7 +53,11 @@ function onnotice(notice) {
  * @param {string} url
  * @param {string} migrationsFolder
  * @param {{ lockTimeoutMs?: number }} [options]
- * @returns {Promise<void>}
+ * Resolves with how many migrations this run applied and how many the
+ * database has now (#2565): drizzle's migrate() returns nothing, so the count
+ * is read from its bookkeeping table, inside the lock, before and after.
+ *
+ * @returns {Promise<{ applied: number, total: number }>}
  */
 export async function migrateWithLock(url, migrationsFolder, options = {}) {
   const { lockTimeoutMs } = options;
@@ -55,7 +73,10 @@ export async function migrateWithLock(url, migrationsFolder, options = {}) {
       await client`reset lock_timeout`;
     }
     try {
+      const before = await countMigrations(client);
       await migrate(drizzle(client), { migrationsFolder });
+      const total = await countMigrations(client);
+      return { applied: total - before, total };
     } finally {
       await client`select pg_advisory_unlock(${MIGRATION_LOCK_ID})`;
     }

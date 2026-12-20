@@ -116,8 +116,9 @@ export async function runDbMigrate(opts: {
   // The app's own migrator, the one the server runs at boot: same advisory
   // lock, and it prints the database's error, where the drizzle-kit binary
   // exited 1 with nothing on stderr (#2019).
+  let summary: string;
   try {
-    run("node scripts/db-migrate.mjs", {
+    summary = run("node scripts/db-migrate.mjs", {
       cwd: paths.root,
       env: { ...process.env, DATABASE_URL: dbUrl },
     });
@@ -128,8 +129,12 @@ export async function runDbMigrate(opts: {
     return false;
   }
 
-  spinner.succeed("Migrations applied");
-  success("Database is up to date");
+  // The migrator prints one line: how many it applied, or that none were due.
+  // On stdout (success), not in the spinner: ora writes to stderr, and a pipe
+  // or a log file would lose it.
+  // Neutral: the line below says whether any were applied.
+  spinner.succeed("Migration check complete");
+  success(summary || "Database is up to date");
   return true;
 }
 

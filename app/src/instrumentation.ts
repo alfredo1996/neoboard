@@ -64,13 +64,18 @@ export async function register() {
   // (admin bootstrap below needs the tables to exist). Opt-in via
   // MIGRATE_ON_START — set by the production Docker image, which has no
   // other way to migrate. A failed migration must not serve traffic.
+  const { logger, authLogger } = await import("@/lib/logger");
   {
     const { shouldMigrateOnBoot, migrateOnBoot } =
       await import("@/lib/db/migrate-on-boot");
     const { describeMigrationError } = await import("@/lib/db/migrate.mjs");
     if (shouldMigrateOnBoot()) {
       try {
-        await migrateOnBoot();
+        const { applied, total } = await migrateOnBoot();
+        logger.info(
+          { event: "migrations_applied", applied, total },
+          "migrations_applied",
+        );
       } catch (err) {
         process.stderr.write(
           `\n✗ NeoBoard cannot start — database migration failed:\n\n  ${describeMigrationError(
@@ -81,8 +86,6 @@ export async function register() {
       }
     }
   }
-
-  const { logger, authLogger } = await import("@/lib/logger");
 
   await startSettings(logger);
 

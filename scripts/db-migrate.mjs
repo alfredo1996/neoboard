@@ -30,6 +30,12 @@ export function databaseUrl(env, envLocalPath) {
     : value;
 }
 
+/** The one line an operator greps for after a run (#2565). */
+export function migrationSummary({ applied, total }) {
+  if (applied === 0) return `Database up to date (${total} migrations).`;
+  return `Applied ${applied} ${applied === 1 ? "migration" : "migrations"} (${total} in total).`;
+}
+
 async function main() {
   const url = databaseUrl(
     process.env,
@@ -43,7 +49,7 @@ async function main() {
   }
 
   try {
-    await migrateWithLock(
+    const result = await migrateWithLock(
       url,
       process.env.MIGRATIONS_DIR ??
         fileURLToPath(new URL("../app/drizzle/migrations", import.meta.url)),
@@ -53,6 +59,7 @@ async function main() {
         lockTimeoutMs: Number(process.env.MIGRATION_LOCK_TIMEOUT_MS) || 60_000,
       },
     );
+    process.stdout.write(`${migrationSummary(result)}\n`);
   } catch (err) {
     process.stderr.write(`${describeMigrationError(err)}\n`);
     process.exit(1);
