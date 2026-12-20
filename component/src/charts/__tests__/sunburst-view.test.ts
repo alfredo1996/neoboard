@@ -36,6 +36,22 @@ describe("paintTree", () => {
     );
   });
 
+  it("never makes a child darker than its parent in dark, and keeps light as before (#2703)", () => {
+    const lum = (c: string) => contrastRatio(c, "#000000");
+    const dark = paintTree(tree, HASTINGS_DARK, SURFACE_COLOR.dark);
+    for (const top of dark) {
+      for (const child of top.children!) {
+        expect(lum(child.itemStyle.color)).toBeGreaterThanOrEqual(
+          lum(top.itemStyle.color),
+        );
+      }
+    }
+    // Light keeps the mix toward the card.
+    expect(painted[0].children![0].itemStyle.color).toBe(
+      mixColors("#C47C08", card, 0.3),
+    );
+  });
+
   it("separates segments with a gap in the card colour", () => {
     expect(painted[0].itemStyle.borderColor).toBe(card);
   });

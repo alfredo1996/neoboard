@@ -5,7 +5,13 @@
  * A drill path is the names from the top down to the node that is the centre
  * of the view; `[]` is the overview.
  */
-import { labelColorOn, legibleFill, mixColors } from "./chart-utils";
+import {
+  contrastRatio,
+  labelColorOn,
+  legibleFill,
+  mixColors,
+} from "./chart-utils";
+import { INK } from "./theme";
 
 export interface SunburstSourceNode {
   name: string;
@@ -36,6 +42,11 @@ export function paintTree(
   bases: string[],
   card: string,
 ): PaintedNode[] {
+  // Children step toward the card on a light one. On a dark card that darkens a
+  // warm hue to brown, so they step toward the light end instead (#2703).
+  const dark =
+    contrastRatio(card, INK.dark.ink) > contrastRatio(card, INK.light.ink);
+  const toward = dark ? INK.dark.ink : card;
   const paint = (
     nodes: SunburstSourceNode[],
     base: string | undefined,
@@ -45,10 +56,10 @@ export function paintTree(
       const hue = base ?? bases[i % bases.length];
       // A palette hue or an author's rule colour is nudged toward the card
       // until a label reads on it, keeping its hue (#2231).
-      const fill = legibleFill(
-        depth > 1 ? mixColors(hue, card, stepToward(depth, i)) : hue,
-        card,
-      );
+      const fill =
+        depth > 1
+          ? legibleFill(mixColors(hue, toward, stepToward(depth, i)), toward)
+          : legibleFill(hue, card);
       return {
         ...node,
         itemStyle: { color: fill, borderColor: card, borderWidth: 1.5 },

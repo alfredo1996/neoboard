@@ -316,13 +316,13 @@ export const LABEL_MIN_CONTRAST = 4.5;
 /**
  * A fill a label can be read on. A mid-tone fill has no ink or white that
  * reaches 4.5:1 (the best of the two bottoms out near 4.2), so such a fill
- * is moved toward the card, in small steps, until one of them does.
+ * is moved toward `toward` (the card), in small steps, until one of them does.
  */
-export function legibleFill(fill: string, card: string): string {
+export function legibleFill(fill: string, toward: string): string {
   let out = fill;
   for (let i = 0; i < 20; i++) {
     if (contrastRatio(out, labelColorOn(out)) >= LABEL_MIN_CONTRAST) return out;
-    out = mixColors(out, card, 0.05);
+    out = mixColors(out, toward, 0.05);
   }
   return out;
 }
