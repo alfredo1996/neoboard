@@ -149,6 +149,8 @@ function BarChart({
       data: categoryLabels,
       axisLabel: axisLabelConfig,
       axisPointer: { type: "shadow" as const },
+      // A category y axis draws bottom-up; inverse puts the first row on top (#2709).
+      ...(isHorizontal ? { inverse: true } : {}),
       name: compact ? undefined : isHorizontal ? yAxisLabel : xAxisLabel,
       nameLocation: "middle" as const,
       nameGap: axisLabelConfig.rotate > 0 ? 50 : 30,
