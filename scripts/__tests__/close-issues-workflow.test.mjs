@@ -17,6 +17,11 @@ import { join } from "node:path";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const PATH = ".github/workflows/close-issues-on-merge.yml";
 const wf = () => readFileSync(join(ROOT, PATH), "utf8");
+const stripComments = (t) =>
+  t
+    .split("\n")
+    .filter((l) => !/^\s*#/.test(l))
+    .join("\n");
 
 describe("close-issues-on-merge workflow (#1853)", () => {
   it("exists", () => {
@@ -36,9 +41,9 @@ describe("close-issues-on-merge workflow (#1853)", () => {
 
   it("acts only on merges into a non-default branch", () => {
     // GitHub already handles the default branch; doing it twice would comment twice.
-    expect(wf()).toContain("github.event.pull_request.merged == true");
-    expect(wf()).toContain(
-      "github.event.pull_request.base.ref != github.event.repository.default_branch",
+    // On the comment-stripped code: a commented-out `if` must not pass.
+    expect(stripComments(wf())).toMatch(
+      /^\s+if:\s*github\.event\.pull_request\.merged == true && github\.event\.pull_request\.base\.ref != github\.event\.repository\.default_branch\s*$/m,
     );
   });
 
@@ -51,6 +56,8 @@ describe("close-issues-on-merge workflow (#1853)", () => {
         .split("\n")
         .map((l) => l.trim()),
     ).toEqual(["issues: write"]);
+    // A job-level block would override the top-level one.
+    expect(stripComments(wf()).match(/^\s*permissions:/gm)).toHaveLength(1);
   });
 
   it("checks nothing out and runs no repository script", () => {
@@ -62,6 +69,11 @@ describe("close-issues-on-merge workflow (#1853)", () => {
       .filter((l) => !/^\s*#/.test(l))
       .join("\n");
     expect(code).not.toMatch(/actions\/checkout/);
+    // No third-party action and no clone: either runs foreign code with the token.
+    expect(code).not.toMatch(/^\s*-?\s*uses:/m);
+    expect(code).not.toMatch(
+      /\bgit\s+(clone|checkout|fetch)\b|\bgh\s+repo\s+clone\b/,
+    );
     expect(code).not.toMatch(/\bnode\s+(?!-\s)\S/);
     expect(code).not.toMatch(/scripts\//);
     // The inline parser is the only code that runs.
