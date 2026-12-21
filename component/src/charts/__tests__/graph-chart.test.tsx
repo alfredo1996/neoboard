@@ -325,13 +325,6 @@ describe("GraphChart", () => {
     expect(nvlNodes[0].color).toBe("#custom");
   });
 
-  it("nodes without labels have no color assigned from palette", () => {
-    const nodes = [{ id: "x1", label: "Unlabeled" }];
-    render(<GraphChart nodes={nodes} edges={[]} />);
-    const nvlNodes = capturedProps.nodes as NvlNode[];
-    expect(nvlNodes[0].color).toBeUndefined();
-  });
-
   // --- Node size ---
 
   it("maps node value to NVL node size within [20, 60] range", () => {
@@ -1421,6 +1414,18 @@ describe("GraphChart look (#2229)", () => {
     expect(colorOf("m1")).toBe(pal[0]);
     expect(colorOf("p1")).toBe(pal[1]);
   });
+
+  it.each([
+    ["light", false, "#9AA3B0"],
+    ["dark", true, "#6B7480"],
+  ])(
+    "paints a node with no label, colour or rule in a neutral %s grey (#2711)",
+    (_n, dark, grey) => {
+      if (dark) document.documentElement.classList.add("dark");
+      render(<GraphChart nodes={[{ id: "n1", properties: {} }]} edges={[]} />);
+      expect(colorOf("n1")).toBe(grey);
+    },
+  );
 
   it("legend names each label with its node count and follows the theme", async () => {
     render(<GraphChart nodes={movies} edges={rels} />);

@@ -236,7 +236,7 @@ function pickDefaultCaptionProp(propKeys: string[]): string {
 
 /**
  * Maps our internal GraphNode type to an NVL Node.
- * Color priority: explicit node.color > last-label color from palette > undefined.
+ * Color priority: styling rule > explicit node.color > last-label color from palette > the theme's neutral grey.
  */
 function toNvlNode(
   node: GraphNode,
