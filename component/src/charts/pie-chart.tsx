@@ -16,7 +16,7 @@ import {
   highlight,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
-import { LABEL_MUTED } from "./theme";
+import { INK, LABEL_MUTED } from "./theme";
 
 /** Up to this many slices every label fits, so the legend stays off. */
 const MAX_LABELLED_SLICES = 6;
@@ -239,14 +239,14 @@ function PieChart({
                   text: centreText,
                   align: "center",
                   fontSize: 20,
-                  fontWeight: "bold",
-                  // Theme foreground (matches the registered ECharts themes).
-                  fill: dark ? "#f3f4f6" : "#14161a",
+                  fontWeight: 600,
+                  fill: INK[dark ? "dark" : "light"].ink,
                   rich: {
                     a: { fontSize: 22, fontWeight: 600, lineHeight: 26 },
                     b: {
                       fontSize: 12,
                       fontWeight: "normal",
+                      align: "center",
                       fill: dark ? LABEL_MUTED.dark : LABEL_MUTED.light,
                     },
                   },
