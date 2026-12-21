@@ -1,7 +1,7 @@
 import { render, screen, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PieChart } from "../pie-chart";
-import { INK, LABEL_MUTED } from "../theme";
+import { CHART_FONT_FAMILY, INK, LABEL_MUTED } from "../theme";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
@@ -212,6 +212,13 @@ describe("PieChart", () => {
       expect(style.fill).toBe(INK[mode].ink);
       expect(style.fontWeight).toBe(600);
       expect(style.rich.b.align).toBe("center");
+      expect(style.rich.a.align).toBe("center");
+      for (const f of [
+        style.fontFamily,
+        style.rich.a.fontFamily,
+        style.rich.b.fontFamily,
+      ])
+        expect(f).toBe(CHART_FONT_FAMILY);
     },
   );
 
