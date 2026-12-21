@@ -14,12 +14,13 @@ import { MUTED_FILL } from "./theme";
 
 /**
  * The citrine sequential ramp (#2230), one per theme, from the approved chart
- * mock: pale to deep in light mode, deep to bright in dark so the highest value
+ * mock (the dark stops were re-spaced evenly in OKLCH lightness from a lowest
+ * stop that clears the no-data fill by 2 : 1, #2710): pale to deep in light mode, deep to bright in dark so the highest value
  * is always the most prominent against the canvas (#1402).
  */
 export const CHOROPLETH_SEQ = {
   light: ["#FBEBD0", "#F3C980", "#E0A13A", "#B57A12", "#7A520C"],
-  dark: ["#7A5414", "#8F6317", "#A8751A", "#D9922A", "#F5C46E"],
+  dark: ["#7A5414", "#986E2B", "#B68A41", "#D5A657", "#F5C46E"],
 } as const;
 
 /**

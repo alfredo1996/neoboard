@@ -194,6 +194,13 @@ describe("rampFor custom ends in dark mode (#2315)", () => {
     expect(wcagContrast(ramp[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(2);
   });
 
+  it("keeps every dark default band at least 1.35 : 1 from its neighbour (#2710)", () => {
+    const ramp = CHOROPLETH_SEQ.dark;
+    for (let i = 1; i < ramp.length; i++) {
+      expect(wcagContrast(ramp[i], ramp[i - 1])).toBeGreaterThanOrEqual(1.35);
+    }
+  });
+
   it("paints the lowest stop lighter than the no-data fill by 2 : 1", () => {
     expect(luminance(greens[0])).toBeGreaterThan(luminance(MUTED_FILL.dark));
     expect(wcagContrast(greens[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(2);

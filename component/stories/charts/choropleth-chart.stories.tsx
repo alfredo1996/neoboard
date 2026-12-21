@@ -67,10 +67,10 @@ const DEFAULT_RAMP = [
 ] as const;
 /** The dark citrine ramp: deep at the low end, bright at the high end. */
 const DARK_DEFAULT_RAMP = [
-  "#3a2a10",
-  "#6b4a12",
-  "#a06d15",
-  "#d9922a",
+  "#7a5414",
+  "#986e2b",
+  "#b68a41",
+  "#d5a657",
   "#f5c46e",
 ] as const;
 const GREEN_RAMP = [
@@ -88,10 +88,10 @@ const GREEN_RAMP = [
  * `expectProminenceRises` and the floor with `expectLighterThanNoData`.
  */
 const DARK_GREEN_RAMP = [
-  "#2f4834",
-  "#3d5f44",
-  "#4c7654",
-  "#5a8c64",
+  "#415a45",
+  "#4b6c51",
+  "#557f5d",
+  "#5e9168",
   "#68a374",
 ] as const;
 
@@ -167,7 +167,7 @@ async function expectProminenceRises(
 
 /**
  * In dark the lowest stop must not read as "missing" (#2315): lighter than the
- * no-data fill, by `ratio` (1.5 for a custom ramp; the designed default ramp
+ * no-data fill, by `ratio` (2 for a custom ramp; the designed default ramp
  * only has to clear it).
  */
 function expectLighterThanNoData(lowest: string, ratio: number) {
@@ -415,7 +415,7 @@ export const CustomColors: Story = {
       GREEN_RAMP[GREEN_RAMP.length - 1],
     ]);
     await expectProminenceRises(canvasElement, greenRamp());
-    expectLighterThanNoData(greenRamp()[0], 1.5);
+    expectLighterThanNoData(greenRamp()[0], 2);
     expectNoRenderError(canvasElement);
   },
 };
