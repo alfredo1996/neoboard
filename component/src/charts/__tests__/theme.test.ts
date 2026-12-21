@@ -89,5 +89,25 @@ describe("chart theme", () => {
       expect(darkTheme.categoryAxis).toBeDefined();
       expect(darkTheme.valueAxis).toBeDefined();
     });
+
+    it.each([THEME_LIGHT, THEME_DARK])(
+      "%s axis titles match the tick label ink, 12px regular (#2706)",
+      (name) => {
+        const mockRegister = vi.fn();
+        registerNeoboardThemes(mockRegister);
+        const theme = mockRegister.mock.calls.find(
+          (c: unknown[]) => c[0] === name,
+        )![1];
+        for (const axis of ["categoryAxis", "timeAxis", "valueAxis"]) {
+          expect(theme[axis].nameTextStyle).toEqual(
+            expect.objectContaining({
+              color: theme[axis].axisLabel.color,
+              fontSize: 12,
+              fontWeight: "normal",
+            }),
+          );
+        }
+      },
+    );
   });
 });
