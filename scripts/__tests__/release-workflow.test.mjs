@@ -1075,6 +1075,19 @@ describe("release workflow: the one-line installer (#1314)", () => {
     ]);
   });
 
+  it("gives the darwin legs 60 minutes to wait for a runner and keeps linux at 15 (#2724)", () => {
+    expect(BIN).toContain("timeout-minutes: ${{ matrix.timeout }}");
+    const legs = [...BIN.matchAll(/\{ os: (\w+),.*?timeout: (\d+) \}/g)].map(
+      (m) => [m[1], Number(m[2])],
+    );
+    expect(legs).toEqual([
+      ["linux", 15],
+      ["linux", 15],
+      ["darwin", 60],
+      ["darwin", 60],
+    ]);
+  });
+
   it("gives a tag the installer cannot pin no binaries, and a pinnable one its version", () => {
     const out = (tag) => {
       const cwd = mkdtempSync(join(tmpdir(), "release-semver-"));
