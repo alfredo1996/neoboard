@@ -1065,7 +1065,7 @@ describe("release workflow: the one-line installer (#1314)", () => {
 
   it("builds on one native runner per platform, with pinned labels", () => {
     const legs = [
-      ...BIN.matchAll(/\{ os: (\w+), arch: (\w+), runner: ([\w.-]+) \}/g),
+      ...BIN.matchAll(/\{ os: (\w+), arch: (\w+), runner: ([\w.-]+),/g),
     ].map((m) => m.slice(1, 4).join(" "));
     expect(legs).toEqual([
       "linux x64 ubuntu-24.04",
