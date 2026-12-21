@@ -100,7 +100,7 @@ describe("ChoroplethChart", () => {
 
 // The approved mock's citrine sequential ramps (#2230), one per theme.
 const LIGHT_RAMP = ["#FBEBD0", "#F3C980", "#E0A13A", "#B57A12", "#7A520C"];
-const DARK_RAMP = ["#3A2A10", "#6B4A12", "#A06D15", "#D9922A", "#F5C46E"];
+const DARK_RAMP = ["#7A5414", "#8F6317", "#A8751A", "#D9922A", "#F5C46E"];
 
 describe("ChoroplethChart legend and theme (#1402)", () => {
   beforeEach(() => vi.clearAllMocks());

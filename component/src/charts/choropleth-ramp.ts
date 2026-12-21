@@ -19,7 +19,7 @@ import { MUTED_FILL } from "./theme";
  */
 export const CHOROPLETH_SEQ = {
   light: ["#FBEBD0", "#F3C980", "#E0A13A", "#B57A12", "#7A520C"],
-  dark: ["#3A2A10", "#6B4A12", "#A06D15", "#D9922A", "#F5C46E"],
+  dark: ["#7A5414", "#8F6317", "#A8751A", "#D9922A", "#F5C46E"],
 } as const;
 
 /**
@@ -121,10 +121,10 @@ const contrastOf = (a: string, b: string) => {
 };
 
 // Owner decision (#2315): colourless below this OKLCH chroma; the carried hue
-// gets min(0.045, half the other end's chroma); the floor is 1.5 : 1.
+// gets min(0.045, half the other end's chroma); the floor is 2 : 1.
 const COLOURLESS = 0.03;
 const CARRIED_CHROMA = 0.045;
-const FLOOR_CONTRAST = 1.5;
+const FLOOR_CONTRAST = 2;
 // The floor stops this far short of the other end's lightness, so a pair too
 // close to separate keeps its order instead of crossing.
 const FLOOR_GAP = 0.02;
