@@ -1065,13 +1065,26 @@ describe("release workflow: the one-line installer (#1314)", () => {
 
   it("builds on one native runner per platform, with pinned labels", () => {
     const legs = [
-      ...BIN.matchAll(/\{ os: (\w+), arch: (\w+), runner: ([\w.-]+) \}/g),
+      ...BIN.matchAll(/\{ os: (\w+), arch: (\w+), runner: ([\w.-]+),/g),
     ].map((m) => m.slice(1, 4).join(" "));
     expect(legs).toEqual([
       "linux x64 ubuntu-24.04",
       "linux arm64 ubuntu-24.04-arm",
       "darwin x64 macos-15-intel",
       "darwin arm64 macos-15",
+    ]);
+  });
+
+  it("gives the darwin legs 60 minutes to wait for a runner and keeps linux at 15 (#2724)", () => {
+    expect(BIN).toContain("timeout-minutes: ${{ matrix.timeout }}");
+    const legs = [...BIN.matchAll(/\{ os: (\w+),.*?timeout: (\d+) \}/g)].map(
+      (m) => [m[1], Number(m[2])],
+    );
+    expect(legs).toEqual([
+      ["linux", 15],
+      ["linux", 15],
+      ["darwin", 60],
+      ["darwin", 60],
     ]);
   });
 

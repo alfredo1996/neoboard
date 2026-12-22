@@ -35,15 +35,16 @@ jobs:
   binary:
     name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    # Queue time counts toward the limit: macOS runners are scarce (#2724).
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: linux, arch: x64, runner: ubuntu-24.04 }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: darwin, arch: x64, runner: macos-15-intel }
-          - { os: darwin, arch: arm64, runner: macos-15 }
+          - { os: linux, arch: x64, runner: ubuntu-24.04, timeout: 15 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, timeout: 15 }
+          - { os: darwin, arch: x64, runner: macos-15-intel, timeout: 60 }
+          - { os: darwin, arch: arm64, runner: macos-15, timeout: 60 }
     steps:
       - name: Checkout
         uses: actions/checkout@v7
