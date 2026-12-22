@@ -13,11 +13,14 @@
  *   node scripts/shoot-stories.mjs --out /tmp/before      # choose output dir
  *   node scripts/shoot-stories.mjs --id composed-datagrid--default
  *   node scripts/shoot-stories.mjs --docs                 # refresh the chart-page images (#1745)
+ *   node scripts/shoot-stories.mjs --all Charts/          # every story under a title prefix (#2726)
+ *                                                         # (--all alone: every story)
  *
  * Capture a "before" set, make the change, capture an "after" set, compare.
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
+import { selectStories, folderName, rootClip } from "./lib/shoot-stories.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -36,6 +39,13 @@ const only = flag("id", null);
 // those three images (and the whole set) before committing a refresh.
 // The story root is captured whole, so a story's own height never crops it.
 const docs = args.includes("--docs");
+// --all [prefix]: every story whose title starts with the prefix, read from
+// Storybook's index.json, one folder per title: <out>/<Title>/<story>-<theme>.png
+const allAt = args.indexOf("--all");
+const all = allAt !== -1;
+const prefix =
+  all && args[allAt + 1]?.startsWith("--") === false ? args[allAt + 1] : "";
+const CONCURRENCY = 4;
 
 /**
  * Default set: the surfaces that carry the most visual weight. AppShell first
@@ -76,43 +86,88 @@ const DOCS_SHOTS = Object.entries({
   table: "composed-datagrid--default",
 }).map(([name, id]) => ({ id, name, w: 720, h: 1400 }));
 
-const shots = docs
-  ? DOCS_SHOTS
-  : only
-    ? [{ id: only, name: only, h: 700 }]
-    : SHOTS;
+const allShots = all
+  ? selectStories(
+      await (await fetch(new URL("index.json", BASE))).json(),
+      prefix,
+    ).map(({ id, title }) => ({
+      id,
+      name: id.split("--")[1],
+      dir: folderName(title),
+      h: 700,
+    }))
+  : [];
+
+const shots = all
+  ? allShots
+  : docs
+    ? DOCS_SHOTS
+    : only
+      ? [{ id: only, name: only, h: 700 }]
+      : SHOTS;
 
 const outDir = docs ? flag("out", "docs/public/charts") : OUT;
 mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch();
 
-for (const { id, name, h, w = 1280 } of shots) {
-  for (const theme of ["light", "dark"]) {
-    const page = await browser.newPage({
-      viewport: { width: w, height: h },
-      deviceScaleFactor: 2,
-      colorScheme: theme,
-    });
-    await page.goto(`${BASE}?id=${id}&viewMode=story&globals=theme:${theme}`, {
-      waitUntil: "networkidle",
-    });
-    // ECharts finishes its first paint after networkidle resolves. Docs mode
-    // waits longer: the gauge animates for 1000 ms and the stories expose no
-    // chart instance to await a "finished" event on.
-    await page.waitForTimeout(docs ? 3000 : 1200);
-    const path = `${outDir}/${name}-${theme}.png`;
-    if (docs) {
-      const root = page.locator("#storybook-root");
-      const tall = await root.evaluate((el, max) => el.scrollHeight > max, h);
-      if (tall) throw new Error(`${name}: story is taller than ${h}px`);
-      await root.screenshot({ path });
-    } else {
-      await page.screenshot({ path });
-    }
-    await page.close();
-    console.log(`captured ${name}-${theme}`);
-  }
+async function rootBox(root) {
+  const box = await root.boundingBox();
+  const [sw, sh] = await root.evaluate((el) => [
+    el.scrollWidth,
+    el.scrollHeight,
+  ]);
+  return rootClip(box, sw, sh);
 }
+
+async function capture({ id, name, h, w = 1280, dir }, theme) {
+  const page = await browser.newPage({
+    viewport: { width: w, height: h },
+    deviceScaleFactor: 2,
+    colorScheme: theme,
+  });
+  await page.goto(`${BASE}?id=${id}&viewMode=story&globals=theme:${theme}`, {
+    waitUntil: "networkidle",
+  });
+  // ECharts finishes its first paint after networkidle resolves. Docs mode
+  // waits longer: the gauge animates for 1000 ms and the stories expose no
+  // chart instance to await a "finished" event on.
+  await page.waitForTimeout(docs ? 3000 : 1200);
+  const folder = dir ? `${outDir}/${dir}` : outDir;
+  mkdirSync(folder, { recursive: true });
+  const path = `${folder}/${name}-${theme}.png`;
+  // Every mode captures the story root, never the viewport, so a story taller
+  // than the window is not cropped (#2726). --docs keeps its fixed picture
+  // size and throws; the others grow the viewport to the story and recapture.
+  const root = page.locator("#storybook-root");
+  const scrollHeight = await root.evaluate((el) => el.scrollHeight);
+  if (scrollHeight > h) {
+    if (docs) throw new Error(`${name}: story is taller than ${h}px`);
+    await page.setViewportSize({
+      width: w,
+      height: scrollHeight,
+    });
+    await page.waitForTimeout(500);
+  }
+  // Radix dialogs portal under <body>, outside the root: the root's box would
+  // be only the trigger, so capture the whole page when one is open.
+  const portalled = await page
+    .locator(
+      "body > :not(#storybook-root) :is([role=dialog], [role=alertdialog])",
+    )
+    .count();
+  await (portalled
+    ? page.screenshot({ path, fullPage: true })
+    : page.screenshot({ path, fullPage: true, clip: await rootBox(root) }));
+  await page.close();
+  console.log(`captured ${dir ? `${dir}/` : ""}${name}-${theme}`);
+}
+
+const jobs = shots.flatMap((shot) => ["light", "dark"].map((t) => [shot, t]));
+await Promise.all(
+  Array.from({ length: CONCURRENCY }, async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) await capture(...job);
+  }),
+);
 
 await browser.close();
 console.log(`\nwrote ${shots.length * 2} screenshots to ${outDir}`);
