@@ -1,3 +1,4 @@
+import { INK } from "../theme";
 import { render, screen, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as echartsCore from "echarts/core";
@@ -102,6 +103,21 @@ describe("BaseChart", () => {
   it("shows loading state", () => {
     render(<BaseChart options={{}} loading />);
     expect(mockShowLoading).toHaveBeenCalled();
+  });
+
+  it("masks loading with the card surface and a neutral spinner (#2704)", () => {
+    render(<BaseChart options={{}} loading />);
+    const opts = mockShowLoading.mock.calls.at(-1)?.[1] as {
+      maskColor: string;
+      color: string;
+    };
+    expect(opts.maskColor.toLowerCase()).toMatch(/^#ffffff/);
+    expect(opts.color).toBe(INK.light.ink3);
+  });
+
+  it("draws the error card on the card colour, not a destructive wash (#2704)", () => {
+    render(<BaseChart options={{}} error={new Error("boom")} />);
+    expect(screen.getByRole("alert").className).not.toContain("bg-destructive");
   });
 
   it("hides loading when loading prop is false", () => {

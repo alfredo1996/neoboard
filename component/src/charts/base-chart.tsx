@@ -32,6 +32,8 @@ import {
   HASTINGS_DARK,
   CHART_FONT_FAMILY,
 } from "./theme";
+import { ChartErrorCard } from "./chart-error-card";
+import { INK, SURFACE_COLOR } from "./theme";
 import { getPaletteColors } from "./palettes";
 import { useFormatLocale } from "../lib/format-locale";
 import {
@@ -274,10 +276,13 @@ function BaseChart({
   useEffect(() => {
     const instance = chartRef.current;
     if (!instance) return;
+    const theme = dark ? "dark" : "light";
     if (loading) {
       instance.showLoading("default", {
         text: "",
-        maskColor: dark ? "rgba(10, 15, 30, 0.6)" : "rgba(255, 255, 255, 0.6)",
+        // Card colour at 60%, spinner in the muted ink: no navy, no ECharts blue.
+        maskColor: SURFACE_COLOR[theme] + "99",
+        color: INK[theme].ink3,
         zlevel: 0,
       });
     } else {
@@ -322,15 +327,7 @@ function BaseChart({
 
   if (error) {
     return (
-      <div
-        className={cn(
-          "flex h-full w-full items-center justify-center rounded-md border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive",
-          className,
-        )}
-        role="alert"
-      >
-        {error.message}
-      </div>
+      <ChartErrorCard className={className}>{error.message}</ChartErrorCard>
     );
   }
 
@@ -353,13 +350,10 @@ function BaseChart({
         tabIndex={0}
       />
       {renderError && (
-        <div
-          className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-4 text-center text-sm text-destructive"
-          role="alert"
-        >
+        <ChartErrorCard className="absolute inset-0 h-auto w-auto">
           <span className="font-medium">Chart failed to render</span>
           <span className="text-xs">{renderError.message}</span>
-        </div>
+        </ChartErrorCard>
       )}
     </div>
   );

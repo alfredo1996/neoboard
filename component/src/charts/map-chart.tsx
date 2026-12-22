@@ -7,6 +7,7 @@ import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { cn } from "@/lib/utils";
 import { MAP_CLUSTER } from "./theme";
+import { ChartErrorCard } from "./chart-error-card";
 import { useDarkMode } from "./use-dark-mode";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
@@ -439,15 +440,7 @@ function MapChart({
 
   if (error) {
     return (
-      <div
-        className={cn(
-          "flex h-full w-full items-center justify-center rounded-md border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive",
-          className,
-        )}
-        role="alert"
-      >
-        {error.message}
-      </div>
+      <ChartErrorCard className={className}>{error.message}</ChartErrorCard>
     );
   }
 
@@ -470,9 +463,14 @@ function MapChart({
           {skippedCount} rows skipped (invalid coordinates)
         </div>
       )}
+      {!loading && markers.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 z-[1000] flex items-center justify-center text-sm font-normal text-muted-foreground">
+          No data
+        </div>
+      )}
       {loading && (
         <div className="absolute inset-0 flex items-center justify-center bg-background/60 z-[1000]">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
         </div>
       )}
     </div>

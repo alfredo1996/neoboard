@@ -15,4 +15,13 @@ describe("buildEmptyDataOption", () => {
     expect(opt.title.text).toBe("No data");
     expect(opt.title.textStyle.color).toBe(color);
   });
+
+  // ECharts draws a title bold unless told otherwise; every other chart's
+  // "No data" is regular weight (#2704).
+  it("draws the message at normal weight", () => {
+    const opt = buildEmptyDataOption(false) as {
+      title: { textStyle: { fontWeight: unknown } };
+    };
+    expect(opt.title.textStyle.fontWeight).toBe("normal");
+  });
 });

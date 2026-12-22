@@ -860,7 +860,11 @@ export function buildEmptyDataOption(dark: boolean): EChartsOption {
       text: "No data",
       left: "center",
       top: "center",
-      textStyle: { color: dark ? "#959BA6" : "#686E7A", fontSize: 14 },
+      textStyle: {
+        color: dark ? "#959BA6" : "#686E7A",
+        fontSize: 14,
+        fontWeight: "normal",
+      },
     },
   };
 }

@@ -136,6 +136,16 @@ describe("MapChart", () => {
     expect(screen.queryByTestId("map-chart")).not.toBeInTheDocument();
   });
 
+  it("says No data when there are no rows (#2704)", () => {
+    render(<MapChart markers={[]} />);
+    expect(screen.getByText("No data")).toBeInTheDocument();
+  });
+
+  it("does not say No data while loading", () => {
+    render(<MapChart markers={[]} loading />);
+    expect(screen.queryByText("No data")).not.toBeInTheDocument();
+  });
+
   it("renders loading overlay when loading", () => {
     const { container } = render(<MapChart loading />);
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
