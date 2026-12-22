@@ -71,7 +71,7 @@ export function ShareRow({
         </div>
       </div>
       {note && (
-        <p className="text-[11px] text-amber-600 dark:text-amber-500">{note}</p>
+        <p className="text-[11px] text-amber-700 dark:text-amber-400">{note}</p>
       )}
     </div>
   );
