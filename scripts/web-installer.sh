@@ -81,11 +81,11 @@ else
   die "need sha256sum or shasum to verify the download, and neither is installed."
 fi
 
-# ---- 1. Docker and Compose v2: the app is containers
+# ---- 1. Docker and Compose 2.3: the app is containers
 if [ "$os" = darwin ]; then
   hint_install="Install Docker Desktop (https://docs.docker.com/desktop/setup/install/mac-install/ or: brew install --cask docker), then open it."
   hint_start="Open Docker Desktop and wait until it says it is running."
-  hint_compose="Update Docker Desktop: Compose v2 ships with it."
+  hint_compose="Update Docker Desktop: Compose 2.3 or later ships with it."
 else
   hint_install="Install Docker Engine: https://docs.docker.com/engine/install/"
   hint_start="Start it: sudo systemctl start docker"
@@ -98,7 +98,24 @@ if ! docker_info=$(docker info 2>&1); then
     *) die "The Docker daemon is not reachable. $hint_start" ;;
   esac
 fi
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing. $hint_compose"
+# 2.3 is the first Compose that reads a file's top-level `name:` (#2601); doctor
+# enforces it too, but by then the binary is installed. An unreadable version stops too.
+compose_v=$(docker compose version --short 2>/dev/null) || compose_v=""
+compose_v=${compose_v#v}
+case "$compose_v" in
+  [0-9]*.[0-9]*) ;;
+  *) die "Docker Compose 2.3 or later is required, and its version could not be read. $hint_compose" ;;
+esac
+compose_major=${compose_v%%.*}
+case "$compose_major" in
+  *[!0-9]*) die "Docker Compose 2.3 or later is required, and its version could not be read. $hint_compose" ;;
+esac
+compose_minor=${compose_v#*.}
+compose_minor=${compose_minor%%.*}
+compose_minor=${compose_minor%%[!0-9]*}
+if [ "$compose_major" -lt 2 ] || { [ "$compose_major" -eq 2 ] && [ "${compose_minor:-0}" -lt 3 ]; }; then
+  die "Docker Compose 2.3 or later is required (found $compose_v). $hint_compose"
+fi
 
 # ---- 2. Which release
 asked_version="${NEOBOARD_VERSION:-}"

@@ -99,7 +99,7 @@ function makePath(withDocker, { without = [], stubs = {} } = {}) {
     if (which.startsWith("/") && !existsSync(join(dir, t)))
       symlinkSync(which, join(dir, t));
   }
-  if (withDocker) stubs = { docker: "exit 0", ...stubs };
+  if (withDocker) stubs = { docker: "echo 2.30.0", ...stubs };
   for (const [name, body] of Object.entries(stubs)) {
     rmSync(join(dir, name), { force: true }); // a symlink to the real tool
     writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
@@ -184,6 +184,44 @@ describe("web installer: failing closed", () => {
     expect(r.stderr).toMatch(/Docker is not installed\. Install Docker/);
     expect(requests).toEqual([]);
   });
+
+  it.each([["2.2.3"], ["2.0.0"], ["1.29.2"], ["nonsense"], [""], ["2x.3"], ["2oops.2.0"]])(
+    "stops before downloading when Compose reports %j, naming 2.3",
+    async (v) => {
+      release(VERSION);
+      const r = await install(
+        {},
+        { pathOpts: { stubs: { docker: `[ "$1" = info ] || echo "${v}"` } } },
+      );
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/Compose 2\.3 or later/);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("stops before downloading when docker compose exits non-zero", async () => {
+    release(VERSION);
+    const r = await install(
+      {},
+      { pathOpts: { stubs: { docker: '[ "$1" = info ] || exit 1' } } },
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/Compose 2\.3 or later/);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([["2.3.0"], ["v2.3.1"], ["2.10.0"], ["5.0.1"]])(
+    "accepts Compose %s",
+    async (v) => {
+      release(VERSION);
+      const r = await install(
+        {},
+        { pathOpts: { stubs: { docker: `[ "$1" = info ] || echo "${v}"` } } },
+      );
+      expect(r.stderr).not.toMatch(/Compose 2\.3 or later/);
+      expect(requests).not.toEqual([]);
+    },
+  );
 
   it("refuses to download over plain http from anywhere but loopback", async () => {
     const r = await install({
