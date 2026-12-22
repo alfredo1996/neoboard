@@ -189,31 +189,6 @@ function darkEnds(minColor: string, maxColor: string): [string, string] {
   return [lowHex, oklchToHex(hi)];
 }
 
-const LIGHT_FLOOR_CONTRAST = 1.2;
-
-/**
- * The low end of a custom light ramp (#2713): a pale end that sits on the
- * no-data fill (a light blue or grey) is lightened, hue and chroma kept, until
- * it is `LIGHT_FLOOR_CONTRAST` from it. An end darker than the fill is left
- * alone: lightening it would cross the fill.
- */
-function lightLow(minColor: string): string {
-  const fill = NO_DATA_FILL.light;
-  if (
-    luminanceOf(minColor) < luminanceOf(fill) ||
-    contrastOf(minColor, fill) >= LIGHT_FLOOR_CONTRAST
-  ) {
-    return minColor;
-  }
-  const lch = hexToOklch(minColor);
-  let hex = minColor;
-  while (contrastOf(hex, fill) < LIGHT_FLOOR_CONTRAST && lch[0] < 1) {
-    lch[0] = Math.min(1, lch[0] + STEP);
-    hex = oklchToHex(lch);
-  }
-  return hex;
-}
-
 // Ends that earlier versions saved into widgets as the "default": YlOrBr (the
 // editor default before #2230) and ColorBrewer Blues (the demo seeds).
 const LEGACY_DEFAULT_ENDS = [
@@ -246,12 +221,7 @@ export function rampFor(
     return [...CHOROPLETH_SEQ[dark ? "dark" : "light"]];
   }
   if (dark) return buildSequentialRamp(...darkEnds(minColor, maxColor), 5);
-  // identical ends are a deliberate constant ramp: do not split them
-  const low =
-    minColor.toLowerCase() === maxColor.toLowerCase()
-      ? minColor
-      : lightLow(minColor);
-  return buildSequentialRamp(low, maxColor, 5);
+  return buildSequentialRamp(minColor, maxColor, 5);
 }
 
 /**

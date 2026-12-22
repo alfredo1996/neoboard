@@ -319,20 +319,8 @@ describe("choropleth no-data fill in light (#2713)", () => {
   it.each([
     ["#c6dbef", "#08306b"],
     ["#d9d9d9", "#252525"],
-    ["#dddddd", "#08306b"],
-  ])("a custom light low end %s is lifted off the no-data fill", (lo, hi) => {
-    const ramp = rampFor(false, lo, hi);
-    expect(wcagContrast(ramp[0], NO_DATA_FILL.light)).toBeGreaterThanOrEqual(
-      1.2,
-    );
-    expect(ramp[4]).toBe(hi);
-  });
-
-  it("keeps a constant ramp constant when both ends are the same colour", () => {
-    expect(new Set(rampFor(false, "#dddddd", "#DDDDDD")).size).toBe(1);
-  });
-
-  it("leaves a low end that already clears the fill alone", () => {
-    expect(rampFor(false, "#ffffff", "#08306b")[0]).toBe("#ffffff");
+    ["#dddddd", "#dddddd"],
+  ])("a custom light ramp %s to %s is used exactly as set", (lo, hi) => {
+    expect(rampFor(false, lo, hi)).toEqual(buildSequentialRamp(lo, hi, 5));
   });
 });
