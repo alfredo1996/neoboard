@@ -79,6 +79,18 @@ describe("LineChart", () => {
     expect(optionsCall.series[0].areaStyle.opacity).toBeLessThanOrEqual(0.15);
   });
 
+  it.each([
+    ["two series, area unset", multiSeriesData, undefined, [false, false]],
+    ["one series, area unset", sampleData, undefined, [true]],
+    ["two series, area on", multiSeriesData, true, [true, true]],
+  ])("area fill: %s (#2702)", (_n, data, area, expected) => {
+    render(<LineChart data={data} area={area} />);
+    const series = mockSetOption.mock.calls[0][0].series;
+    expect(series.map((s: { areaStyle?: unknown }) => !!s.areaStyle)).toEqual(
+      expected,
+    );
+  });
+
   it("can disable smoothing and area fill explicitly", () => {
     render(<LineChart data={sampleData} smooth={false} area={false} />);
     const optionsCall = mockSetOption.mock.calls[0][0];
