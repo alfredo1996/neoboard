@@ -139,6 +139,17 @@ export const MUTED_FILL = {
 } as const;
 
 /**
+ * Choropleth no-data fill (#2713). Light is one step darker than MUTED_FILL so
+ * unmeasured regions do not blend into the card; MUTED_FILL itself is shared
+ * (treemap, zoom track) and stays put. Dark keeps MUTED_FILL, which the dark
+ * ramp floor (#2710) is measured against.
+ */
+export const NO_DATA_FILL = {
+  light: "#d4d7de",
+  dark: MUTED_FILL.dark,
+} as const;
+
+/**
  * The gantt's "today" marker. A reference line, not a status — it was drawing
  * in the destructive red, which reads as "something is wrong today" (#1273).
  * Muted-foreground mirrors: present without competing with the bars.

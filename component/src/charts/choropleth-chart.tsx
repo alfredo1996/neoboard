@@ -18,7 +18,7 @@ import {
   formatNumber,
   readableLabelColor,
 } from "./chart-utils";
-import { MUTED_FILL, SURFACE_COLOR } from "./theme";
+import { NO_DATA_FILL, SURFACE_COLOR } from "./theme";
 import { equalEarth } from "./equal-earth";
 import {
   buildRegionIndex,
@@ -283,7 +283,7 @@ function ChoroplethChart({
             borderColor: SURFACE_COLOR[dark ? "dark" : "light"],
             borderWidth: 0.5,
             // No-data fill, the theme's muted surface.
-            areaColor: MUTED_FILL[dark ? "dark" : "light"],
+            areaColor: NO_DATA_FILL[dark ? "dark" : "light"],
           },
           data: seriesData,
         },
