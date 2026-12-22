@@ -117,6 +117,19 @@ function nodeLabel(
   return `${name} {v|${value}}`;
 }
 
+/** Links coloured by the styling rules, or as given when there are none. */
+function styledLinks<L extends { value: number }>(
+  links: L[],
+  rules: Parameters<typeof resolveItemColor>[1] | undefined,
+  params: Parameters<typeof resolveItemColor>[2],
+): L[] {
+  if (!rules?.length) return links;
+  return links.map((link) => {
+    const color = resolveItemColor(link.value, rules, params);
+    return { ...link, lineStyle: color ? { color } : {} };
+  });
+}
+
 /** Room a middle-column label has before the next column (#2708). */
 function middleColumnGap(
   links: { source: string; target: string }[],
@@ -254,19 +267,7 @@ function SankeyChart({
             ...n,
             itemStyle: { color: palette[i % palette.length] },
           })),
-          links: stylingRules?.length
-            ? data.links.map((link) => {
-                const resolvedColor = resolveItemColor(
-                  link.value,
-                  stylingRules,
-                  paramValues,
-                );
-                return {
-                  ...link,
-                  lineStyle: resolvedColor ? { color: resolvedColor } : {},
-                };
-              })
-            : data.links,
+          links: styledLinks(data.links, stylingRules, paramValues),
           nodeWidth: compact ? Math.max(nodeWidth - 4, 10) : nodeWidth,
           nodeGap: compact ? Math.max(nodeGap - 2, 4) : nodeGap,
           itemStyle: { borderWidth: 0 },
