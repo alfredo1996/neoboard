@@ -101,8 +101,8 @@ function edgeMargins(
 }
 
 /**
- * A node's "name value" label cut to `limit` px, or empty when not even one
- * character and the value fit (#2708).
+ * A node's "name value" label cut to `limit` px, or empty when even the
+ * shortest cut does not fit, measured as drawn (#2708).
  */
 function nodeLabel(
   p: { name: string; value?: unknown },
@@ -110,8 +110,9 @@ function nodeLabel(
   limit: number,
 ): string {
   const value = formatNumber(p.value as number, { context: "label", locale });
-  if (limit < measureTextWidth(`X… ${value}`, 12)) return "";
-  return `${fitName(p.name, value, limit)} {v|${value}}`;
+  const name = fitName(p.name, value, limit);
+  if (measureTextWidth(`${name} ${value}`, 12) > limit) return "";
+  return `${name} {v|${value}}`;
 }
 
 /** Room a middle-column label has before the next column (#2708). */

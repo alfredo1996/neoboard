@@ -323,7 +323,7 @@ describe("SankeyChart", () => {
     it("drops a middle-column label when the gap cannot hold one character (#2708)", () => {
       // Seven columns on 400px leave ~22px between them.
       measured.width = 400;
-      const names = ["A", "B", "C", "D", "E", "F", "G"];
+      const names = ["A", "Bb", "Cc", "Dd", "Ee", "Ff", "G"];
       render(
         <SankeyChart
           data={{
@@ -335,10 +335,28 @@ describe("SankeyChart", () => {
         />,
       );
       const formatter = series().label.formatter;
-      expect(formatter({ name: "C", value: 5 })).toBe("");
+      expect(formatter({ name: "Cc", value: 5 })).toBe("");
       // The first and last columns keep theirs.
       expect(formatter({ name: "A", value: 5 })).toBe("A {v|5}");
       expect(formatter({ name: "G", value: 5 })).toBe("G {v|5}");
+    });
+
+    it("keeps a short middle label that fits the gap whole (#2708)", () => {
+      // The same ~22px gap holds "C 5" uncut, though not "C… 5": the check
+      // measures the label as drawn, not a one-character-plus-ellipsis guess.
+      measured.width = 400;
+      const names = ["A", "B", "C", "D", "E", "F", "G"];
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      expect(series().label.formatter({ name: "C", value: 5 })).toBe("C {v|5}");
     });
 
     it("leaves room for the labels that stick out of the plot", () => {
