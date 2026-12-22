@@ -15,6 +15,7 @@ import { useContainerSize } from "@/hooks/useContainerSize";
 import {
   buildEmptyDataOption,
   formatNumber,
+  measureTextWidth,
   resolveItemColor,
 } from "./chart-utils";
 import { INK, SURFACE_COLOR } from "./theme";
@@ -132,6 +133,62 @@ function ringLevels(
   return levels;
 }
 
+/**
+ * Gives each labelled node the room its own arc leaves for a horizontal
+ * label: the arc length at the ring's mid radius, and across the ring only
+ * where the node sits near 3 or 9 o'clock (thickness / |sin|), as the pie
+ * does. Under one character the label is hidden. Siblings are laid out the
+ * way ECharts will draw them: sorted, clockwise from 12 o'clock (#2708).
+ */
+function fitNodeLabels(
+  nodes: PaintedNode[],
+  o: {
+    edges: string[];
+    outerPx: number;
+    labelDepth: number;
+    sort: "desc" | "asc" | undefined;
+  },
+  depth = 1,
+  start = 0,
+  span = 1,
+): PaintedNode[] {
+  if (depth > o.labelDepth || depth >= o.edges.length) return nodes;
+  const value = (n: PaintedNode) => sumValue([n]);
+  const total = nodes.reduce((s, n) => s + value(n), 0);
+  if (!total) return nodes;
+  const ordered = o.sort
+    ? [...nodes].sort(
+        (a, b) => (o.sort === "asc" ? 1 : -1) * (value(a) - value(b)),
+      )
+    : nodes;
+  const inner = (Number.parseFloat(o.edges[depth - 1]) / 100) * o.outerPx;
+  const outer = (Number.parseFloat(o.edges[depth]) / 100) * o.outerPx;
+  const oneChar = measureTextWidth("M…", depth === 1 ? 12 : 10.5);
+  let before = start;
+  const fitted = new Map<PaintedNode, PaintedNode>();
+  for (const n of ordered) {
+    const share = (span * value(n)) / total;
+    const sin = Math.abs(Math.sin(2 * Math.PI * (before + share / 2)));
+    const arc = 2 * Math.PI * ((inner + outer) / 2) * share;
+    const room = Math.floor(
+      sin > 1e-6 ? Math.min(arc, (outer - inner) / sin) : arc,
+    );
+    const children = n.children?.length
+      ? fitNodeLabels(n.children, o, depth + 1, before, share)
+      : n.children;
+    fitted.set(n, {
+      ...n,
+      children,
+      label:
+        room < oneChar
+          ? { ...n.label, show: false }
+          : { ...n.label, width: room, overflow: "truncate", ellipsis: "…" },
+    });
+    before += share;
+  }
+  return nodes.map((n) => fitted.get(n) ?? n);
+}
+
 function depthOf(nodes: PaintedNode[]): number {
   return nodes.length
     ? 1 + Math.max(0, ...nodes.map((n) => depthOf(n.children ?? [])))
@@ -242,6 +299,17 @@ function SunburstChart({
       Math.min(width, height) / 2,
     );
 
+    const outerPx = Math.min(width, height) / 2;
+    const labelled =
+      showLabels && !compact && outerPx > 0
+        ? fitNodeLabels(view, {
+            edges,
+            outerPx,
+            labelDepth,
+            sort: sortFn,
+          })
+        : view;
+
     const total = formatNumber(
       sumValue(viewOf(painted, effective, undefined)),
       { context: "label", locale },
@@ -326,7 +394,7 @@ function SunburstChart({
           // Drilling is ours (see handleClick); ECharts' own drill would
           // fight a configured click action (#1596) and the two-ring view.
           nodeClick: false as const,
-          data: view,
+          data: labelled,
           center: ["50%", "50%"],
           radius: [`${hole}%`, "92%"],
           sort: sortFn,

@@ -375,6 +375,24 @@ describe("SunburstChart", () => {
       expect(label.width).toBeLessThanOrEqual(64);
     });
 
+    it("cuts a label to its own arc where the text runs along it, at 6 o'clock (#2708)", () => {
+      // 10 equal first-ring segments at 400px: the arc at ring 1's mid radius
+      // (72px) is 2*PI*72/10 = 45px, under the 64px ring thickness.
+      measured.width = 400;
+      measured.height = 400;
+      const ten = Array.from({ length: 10 }, (_, i) => ({
+        name: `Segment ${i}`,
+        value: 10,
+        children: [{ name: `Leaf ${i}`, value: 10 }],
+      }));
+      render(<SunburstChart data={ten} />);
+      const { data } = lastOption().series[0];
+      // Segments 4 and 5 straddle 6 o'clock; 2 sits near 3 o'clock.
+      expect(data[4].label.width).toBeLessThanOrEqual(45);
+      expect(data[5].label.width).toBeLessThanOrEqual(45);
+      expect(data[4].label.width).toBeGreaterThan(0);
+    });
+
     it("gives each segment ink or white by contrast, never the shared white", () => {
       render(<SunburstChart data={catalogue} />);
       const [home] = lastOption().series[0].data;
