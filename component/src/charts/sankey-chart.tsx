@@ -62,6 +62,36 @@ function columnCount(links: { source: string; target: string }[]): number {
 
 echarts.use([ESankeyChart, TitleComponent, TooltipComponent, CanvasRenderer]);
 
+/** The widest "name value" label among the nodes `pick` gives a value for. */
+function widestLabel(
+  nodes: { name: string }[],
+  pick: (name: string) => number | undefined,
+  locale: string | undefined,
+): number {
+  let max = 0;
+  for (const n of nodes) {
+    const v = pick(n.name);
+    if (v === undefined) continue;
+    const w = measureTextWidth(
+      `${n.name} ${formatNumber(v, { context: "label", locale })}`,
+      12,
+    );
+    if (w > max) max = w;
+  }
+  return max;
+}
+
+/** Room a middle-column label has before the next column (#2708). */
+function middleColumnGap(
+  links: { source: string; target: string }[],
+  plotWidth: number,
+  nodeWidth: number,
+): number {
+  const columns = columnCount(links);
+  if (columns <= 2) return Number.POSITIVE_INFINITY;
+  return (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8;
+}
+
 export interface SankeyNode {
   name: string;
 }
@@ -150,18 +180,7 @@ function SankeyChart({
       inTotal.set(l.target, (inTotal.get(l.target) ?? 0) + l.value);
     }
     const widest = (pick: (name: string) => number | undefined) =>
-      Math.max(
-        0,
-        ...nodes.map((n) => {
-          const v = pick(n.name);
-          return v === undefined
-            ? 0
-            : measureTextWidth(
-                `${n.name} ${formatNumber(v, { context: "label", locale })}`,
-                12,
-              );
-        }),
-      );
+      widestLabel(nodes, pick, locale);
     const cap = width > 0 ? width * 0.3 : Number.POSITIVE_INFINITY;
     // Past the cap a label is cut to it, so a long edge name cannot leave the
     // canvas or squeeze the plot.
@@ -188,13 +207,14 @@ function SankeyChart({
     // A middle label sits on the flows to its right: cut it to the gap between
     // columns, or drop it when not even one character fits (#2708). Columns are
     // the longest path from a source, as ECharts lays them out.
-    let columnGap = Number.POSITIVE_INFINITY;
-    if (horizontal && !compact && showLabels && width > 0) {
-      const columns = columnCount(data.links);
-      const plotWidth = width - (margins.left ?? 0) - (margins.right ?? 0);
-      if (columns > 2)
-        columnGap = (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8;
-    }
+    const columnGap =
+      horizontal && !compact && showLabels && width > 0
+        ? middleColumnGap(
+            data.links,
+            width - (margins.left ?? 0) - (margins.right ?? 0),
+            nodeWidth,
+          )
+        : Number.POSITIVE_INFINITY;
     const isMiddle = (name: string) => inTotal.has(name) && outTotal.has(name);
 
     return {

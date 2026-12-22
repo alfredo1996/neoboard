@@ -87,7 +87,9 @@ function ringEdges(rings: number, hole: number): string[] {
 
 /** Degrees of arc one 12px label line needs at the first ring's mid radius. */
 function firstRingMinAngle(edges: string[], outerPx: number): number {
-  const mid = ((parseFloat(edges[0]) + parseFloat(edges[1])) / 200) * outerPx;
+  const mid =
+    ((Number.parseFloat(edges[0]) + Number.parseFloat(edges[1])) / 200) *
+    outerPx;
   if (!mid) return 12;
   return Math.max(12, Math.ceil((12 * 1.4 * 360) / (2 * Math.PI * mid)));
 }

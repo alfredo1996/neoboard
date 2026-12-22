@@ -425,6 +425,8 @@ describe("Equal Earth keeps its shape in any box (#2230)", () => {
 });
 
 describe("label collisions (#2330)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it("keeps a margin between neighbouring names (#2708)", async () => {
     render(<ChoroplethChart data={[{ name: "FR", value: 4 }]} showLabels />);
     await waitFor(
@@ -435,8 +437,6 @@ describe("label collisions (#2330)", () => {
       { timeout: 15_000 },
     );
   });
-
-  beforeEach(() => vi.clearAllMocks());
 
   it.each([
     { showLabels: true, layout: { hideOverlap: true } },
