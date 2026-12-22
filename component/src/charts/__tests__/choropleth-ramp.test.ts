@@ -6,7 +6,7 @@ import {
   CHOROPLETH_DEFAULT_MIN_COLOR,
   CHOROPLETH_DEFAULT_MAX_COLOR,
 } from "../choropleth-ramp";
-import { MUTED_FILL, SURFACE_COLOR } from "../theme";
+import { MUTED_FILL, NO_DATA_FILL, SURFACE_COLOR } from "../theme";
 
 /**
  * #1404 — the choropleth's colour scale was not a scale.
@@ -289,5 +289,38 @@ describe("rampFor (#2230)", () => {
     expect(rampFor(false, "#fff7d6", "#ff0000")).toEqual(
       buildSequentialRamp("#fff7d6", "#ff0000", 5),
     );
+  });
+});
+
+/** #2713 — the light no-data fill must read against the card, not blend in. */
+describe("choropleth no-data fill in light (#2713)", () => {
+  it("reaches 1.4 : 1 against the light card", () => {
+    expect(
+      wcagContrast(NO_DATA_FILL.light, SURFACE_COLOR.light),
+    ).toBeGreaterThanOrEqual(1.4);
+  });
+
+  it("keeps the dark fill and the shared MUTED_FILL unchanged", () => {
+    expect(NO_DATA_FILL.dark).toBe(MUTED_FILL.dark);
+    expect(MUTED_FILL).toEqual({ light: "#eeeff2", dark: "#21252b" });
+  });
+
+  it("the default light ramp's lowest band stays 1.2 : 1 from no-data", () => {
+    const ramp = rampFor(
+      false,
+      CHOROPLETH_DEFAULT_MIN_COLOR,
+      CHOROPLETH_DEFAULT_MAX_COLOR,
+    );
+    expect(wcagContrast(ramp[0], NO_DATA_FILL.light)).toBeGreaterThanOrEqual(
+      1.2,
+    );
+  });
+
+  it.each([
+    ["#c6dbef", "#08306b"],
+    ["#d9d9d9", "#252525"],
+    ["#dddddd", "#08306b"],
+  ])("a custom light ramp %s to %s is used exactly as set", (lo, hi) => {
+    expect(rampFor(false, lo, hi)).toEqual(buildSequentialRamp(lo, hi, 5));
   });
 });

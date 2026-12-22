@@ -209,7 +209,7 @@ describe("Natural Earth, Equal Earth and unmatched rows (#2230)", () => {
       () => {
         const series = lastOptionWith("series").series[0];
         expect(series.data).toMatchObject([{ name: "France", value: 4 }]);
-        expect(series.itemStyle.areaColor).toBe("#eeeff2");
+        expect(series.itemStyle.areaColor).toBe("#d4d7de");
         expect(series.projection.project([0, 0])).toEqual([0, -0]);
       },
       { timeout: 15_000 },

@@ -1,5 +1,5 @@
 import { interpolateColor, parseHex, toHex } from "./styling-rule";
-import { MUTED_FILL } from "./theme";
+import { NO_DATA_FILL } from "./theme";
 
 /**
  * Choropleth colour-ramp construction, kept in its own module rather than in
@@ -159,8 +159,8 @@ function darkEnds(minColor: string, maxColor: string): [string, string] {
   }
   let lowHex = oklchToHex(lo);
   const clears = (hex: string) =>
-    luminanceOf(hex) > luminanceOf(MUTED_FILL.dark) &&
-    contrastOf(hex, MUTED_FILL.dark) >= FLOOR_CONTRAST;
+    luminanceOf(hex) > luminanceOf(NO_DATA_FILL.dark) &&
+    contrastOf(hex, NO_DATA_FILL.dark) >= FLOOR_CONTRAST;
   // A reversed pair (lo above hi) is left alone. Otherwise raise the low end
   // alone, up to FLOOR_GAP below the high end. If it still cannot clear the
   // floor (a light-on-light pair), start again from the flipped ends and lift
@@ -220,9 +220,8 @@ export function rampFor(
   if (isDefaultEnds(minColor, maxColor)) {
     return [...CHOROPLETH_SEQ[dark ? "dark" : "light"]];
   }
-  return dark
-    ? buildSequentialRamp(...darkEnds(minColor, maxColor), 5)
-    : buildSequentialRamp(minColor, maxColor, 5);
+  if (dark) return buildSequentialRamp(...darkEnds(minColor, maxColor), 5);
+  return buildSequentialRamp(minColor, maxColor, 5);
 }
 
 /**
