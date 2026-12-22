@@ -81,6 +81,25 @@ function widestLabel(
   return max;
 }
 
+/**
+ * Left and right margins for the first and last columns' labels: the widest
+ * source label and the widest sink label, capped, plus 16px of air.
+ */
+function edgeMargins(
+  nodes: { name: string }[],
+  inTotal: Map<string, number>,
+  outTotal: Map<string, number>,
+  cap: number,
+  locale: string | undefined,
+): { left: number; right: number } {
+  const sources = (n: string) => (inTotal.has(n) ? undefined : outTotal.get(n));
+  const sinks = (n: string) => (outTotal.has(n) ? undefined : inTotal.get(n));
+  return {
+    left: Math.ceil(Math.min(cap, widestLabel(nodes, sources, locale)) + 16),
+    right: Math.ceil(Math.min(cap, widestLabel(nodes, sinks, locale)) + 16),
+  };
+}
+
 /** Room a middle-column label has before the next column (#2708). */
 function middleColumnGap(
   links: { source: string; target: string }[],
@@ -179,29 +198,14 @@ function SankeyChart({
       outTotal.set(l.source, (outTotal.get(l.source) ?? 0) + l.value);
       inTotal.set(l.target, (inTotal.get(l.target) ?? 0) + l.value);
     }
-    const widest = (pick: (name: string) => number | undefined) =>
-      widestLabel(nodes, pick, locale);
     const cap = width > 0 ? width * 0.3 : Number.POSITIVE_INFINITY;
     // Past the cap a label is cut to it, so a long edge name cannot leave the
     // canvas or squeeze the plot.
     const labelLimit =
       horizontal && !compact && width > 0 ? cap - 16 : Number.POSITIVE_INFINITY;
-    const margins =
+    const margins: { left?: number; right?: number } =
       horizontal && !compact
-        ? {
-            left: Math.ceil(
-              Math.min(
-                cap,
-                widest((n) => (inTotal.has(n) ? undefined : outTotal.get(n))),
-              ) + 16,
-            ),
-            right: Math.ceil(
-              Math.min(
-                cap,
-                widest((n) => (outTotal.has(n) ? undefined : inTotal.get(n))),
-              ) + 16,
-            ),
-          }
+        ? edgeMargins(nodes, inTotal, outTotal, cap, locale)
         : {};
 
     // A middle label sits on the flows to its right: cut it to the gap between
