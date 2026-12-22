@@ -110,6 +110,8 @@ function nodeLabel(
   limit: number,
 ): string {
   const value = formatNumber(p.value as number, { context: "label", locale });
+  // Any cut starts with the first character: no room for it, no loop.
+  if (measureTextWidth(`${p.name.slice(0, 1)} ${value}`, 12) > limit) return "";
   const name = fitName(p.name, value, limit);
   if (measureTextWidth(`${name} ${value}`, 12) > limit) return "";
   return `${name} {v|${value}}`;

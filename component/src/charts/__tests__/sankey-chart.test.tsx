@@ -10,6 +10,12 @@ import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 const mockSetOption = vi.fn();
 const measured = { width: 800, height: 400 };
 
+// Spied, not replaced: a test counts the measurements a label costs.
+vi.mock("../chart-utils", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../chart-utils")>();
+  return { ...real, measureTextWidth: vi.fn(real.measureTextWidth) };
+});
+
 vi.mock("@/hooks/useContainerSize", () => ({
   useContainerSize: () => ({
     width: measured.width,
@@ -339,6 +345,30 @@ describe("SankeyChart", () => {
       // The first and last columns keep theirs.
       expect(formatter({ name: "A", value: 5 })).toBe("A {v|5}");
       expect(formatter({ name: "G", value: 5 })).toBe("G {v|5}");
+    });
+
+    it("rejects a label with no room before measuring its name (#2708)", () => {
+      // Fifteen columns on 300px leave a negative gap; a 2,000-character
+      // name must not be cut one character at a time to find that out.
+      measured.width = 300;
+      const long = "C".repeat(2000);
+      const names = Array.from({ length: 15 }, (_, i) =>
+        i === 2 ? long : `N${i}`,
+      );
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      const formatter = series().label.formatter;
+      vi.mocked(measureTextWidth).mockClear();
+      expect(formatter({ name: long, value: 5 })).toBe("");
+      expect(vi.mocked(measureTextWidth).mock.calls.length).toBeLessThan(5);
     });
 
     it("keeps a short middle label that fits the gap whole (#2708)", () => {
