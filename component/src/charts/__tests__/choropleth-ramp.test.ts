@@ -164,7 +164,7 @@ function wcagContrast(a: string, b: string): number {
 /**
  * #2315 — a custom ramp in dark mode keeps its hue, and its lowest stop stays
  * visibly lighter than the no-data fill (owner decision: OKLCH flip, hue
- * carried, floor 1.5 : 1).
+ * carried, floor 2 : 1).
  */
 describe("rampFor custom ends in dark mode (#2315)", () => {
   // Hues of green in OKLCH: yellowgreen #9acd32 sits at ~128 degrees, the
@@ -185,11 +185,25 @@ describe("rampFor custom ends in dark mode (#2315)", () => {
     for (let i = 1; i < 5; i++) expect(ls[i]).toBeGreaterThan(ls[i - 1]);
   });
 
-  it("paints the lowest stop lighter than the no-data fill by 1.5 : 1", () => {
-    expect(luminance(greens[0])).toBeGreaterThan(luminance(MUTED_FILL.dark));
-    expect(wcagContrast(greens[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(
-      1.5,
+  it("the default ramp's lowest dark band clears no-data by 2 : 1 (#2710)", () => {
+    const ramp = rampFor(
+      true,
+      CHOROPLETH_DEFAULT_MIN_COLOR,
+      CHOROPLETH_DEFAULT_MAX_COLOR,
     );
+    expect(wcagContrast(ramp[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps every dark default band at least 1.35 : 1 from its neighbour (#2710)", () => {
+    const ramp = CHOROPLETH_SEQ.dark;
+    for (let i = 1; i < ramp.length; i++) {
+      expect(wcagContrast(ramp[i], ramp[i - 1])).toBeGreaterThanOrEqual(1.35);
+    }
+  });
+
+  it("paints the lowest stop lighter than the no-data fill by 2 : 1", () => {
+    expect(luminance(greens[0])).toBeGreaterThan(luminance(MUTED_FILL.dark));
+    expect(wcagContrast(greens[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(2);
     expect(luminance(greens[0])).toBeGreaterThan(luminance(SURFACE_COLOR.dark));
   });
 
@@ -223,9 +237,9 @@ describe("rampFor custom ends in dark mode (#2315)", () => {
     ["pale greens", "#e0ece0", "#d0dcd0"],
     ["white to red", "#ffffff", "#ff0000"],
     ["identical", "#f0f8f0", "#f0f8f0"],
-  ])("%s: stop 1 clears the no-data fill by 1.5 : 1", (_n, min, max) => {
+  ])("%s: stop 1 clears the no-data fill by 2 : 1", (_n, min, max) => {
     const ramp = rampFor(true, min, max);
-    expect(wcagContrast(ramp[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(1.5);
+    expect(wcagContrast(ramp[0], MUTED_FILL.dark)).toBeGreaterThanOrEqual(2);
     expect(luminance(ramp[0])).toBeGreaterThan(luminance(MUTED_FILL.dark));
   });
 
