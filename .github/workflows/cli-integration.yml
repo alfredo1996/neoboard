@@ -14,6 +14,11 @@ on:
       # unguarded prepare there fails the image build outright (#1356), and
       # this is the only job that builds the image outside a release.
       - "connector-sdk/package.json"
+      - "install.sh"
+      - "scripts/postinstall.sh"
+      - "scripts/setup-local-demo.sh"
+      - "package.json"
+      - "package-lock.json"
       - "scripts/web-installer.sh"
       - "scripts/assemble-installer-assets.sh"
       - ".github/workflows/cli-integration.yml"
@@ -26,6 +31,11 @@ on:
       - "scripts/demo/**"
       - "Dockerfile"
       - "connector-sdk/package.json"
+      - "install.sh"
+      - "scripts/postinstall.sh"
+      - "scripts/setup-local-demo.sh"
+      - "package.json"
+      - "package-lock.json"
       - "scripts/web-installer.sh"
       - "scripts/assemble-installer-assets.sh"
       - ".github/workflows/cli-integration.yml"

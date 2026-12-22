@@ -11,8 +11,9 @@ CLI_BIN="$ROOT_DIR/cli/dist/index.js"
 # Bootstrap: build the CLI if it hasn't been compiled yet
 if [ ! -f "$CLI_BIN" ]; then
   echo "==> Bootstrapping NeoBoard CLI..."
-  npm install --prefix "$ROOT_DIR"
-  npm -w cli run build --prefix "$ROOT_DIR"
+  # npm ci never rewrites package-lock.json; a subshell cd, not --prefix, which
+  # leaks into the postinstall's `npm link` as the global prefix (#1309, #2614).
+  (cd "$ROOT_DIR" && npm ci && npm -w cli run build)
   echo ""
 fi
 
