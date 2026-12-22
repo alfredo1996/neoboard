@@ -173,9 +173,10 @@ function LineChart({
   yAxisLabel,
   // v1.1 defaults (#822): a subtle area fill makes
   // charts look deliberately styled out of the box. Lines are unsmoothed
-  // unless the author asks (#2226).
+  // unless the author asks (#2226). The area fill defaults on for a single
+  // series only: several overlapping fills turn muddy (#2702).
   smooth = false,
-  area = true,
+  area,
   showLegend,
   decimalPlaces,
   showPoints = false,
@@ -284,9 +285,10 @@ function LineChart({
         showSymbol: showPoints || !!markPoints,
         // Flat 10% fill in both themes (#2227), tinted by a styling rule when
         // one resolved a colour; otherwise ECharts uses the series colour.
-        areaStyle: area
-          ? { opacity: 0.1, ...(seriesColor ? { color: seriesColor } : {}) }
-          : undefined,
+        areaStyle:
+          (area ?? seriesKeys.length === 1)
+            ? { opacity: 0.1, ...(seriesColor ? { color: seriesColor } : {}) }
+            : undefined,
         emphasis: seriesKeys.length > 1 ? { focus: "series" as const } : {},
         // LTTB downsampling for large datasets
         ...(useSampling
