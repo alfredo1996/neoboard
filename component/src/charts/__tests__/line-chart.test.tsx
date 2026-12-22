@@ -387,6 +387,20 @@ describe("LineChart", () => {
     expect(optionsCall.series[0].data[0]).toEqual(["2024-01-15", 100]);
   });
 
+  it("skips a time-axis label that would overlap its neighbour (#2705)", () => {
+    render(
+      <LineChart
+        data={[
+          { x: "2024-09-29", y: 1 },
+          { x: "2024-10-03", y: 2 },
+        ]}
+      />,
+    );
+    expect(mockSetOption.mock.calls[0][0].xAxis.axisLabel.hideOverlap).toBe(
+      true,
+    );
+  });
+
   it("uses category axis for non-date strings", () => {
     render(<LineChart data={sampleData} />);
     const optionsCall = mockSetOption.mock.calls[0][0];
