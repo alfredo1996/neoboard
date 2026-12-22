@@ -1,8 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { composePs, isPgReady, isNeo4jReady } from "../lib/docker.js";
-import { paths, getMode, readProjectConfig } from "../lib/config.js";
+import {
+  paths,
+  getMode,
+  isStandalone,
+  readProjectConfig,
+} from "../lib/config.js";
 import { info } from "../lib/output.js";
 import { runOrNull } from "../lib/exec.js";
+import { BUILT_IN_VERSION } from "../lib/version.js";
 
 /**
  * `errors` out of a /api/health body, tolerating the `{data:{...}}` envelope
@@ -59,6 +65,8 @@ function getMigrationStatus(): string {
 }
 
 function getVersion(): string {
+  // The single-file binary has no cli/package.json; it knows its release (#2617).
+  if (BUILT_IN_VERSION) return BUILT_IN_VERSION;
   try {
     const pkg = JSON.parse(
       readFileSync(`${paths.root}/cli/package.json`, "utf-8"),
@@ -96,6 +104,9 @@ export async function runStatus(): Promise<void> {
     `Neo4j        ${neo4jHealthy ? "healthy" : "stopped"} (localhost:${config.ports.neo4j_bolt})`,
   );
   info(`App          ${appHealth} (http://localhost:${config.ports.app})`);
-  info("");
-  info(`Migrations:  ${getMigrationStatus()}`);
+  // The journal is bundled with a checkout, not with a one-line install (#2617).
+  if (!isStandalone()) {
+    info("");
+    info(`Migrations:  ${getMigrationStatus()}`);
+  }
 }

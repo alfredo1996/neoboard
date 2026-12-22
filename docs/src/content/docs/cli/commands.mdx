@@ -102,7 +102,7 @@ neoboard dev
 
 ## status
 
-Show the health of PostgreSQL, Neo4j, and the NeoBoard app. Displays mode, version, container count, and the migrations bundled with this install. The `Migrations:` line counts the entries in the local migration journal (`app/drizzle/migrations/meta/_journal.json`). It does not query the database, so it can say "N applied" against an empty or out-of-date schema. When there is no checkout, as with a standalone `npx` install, it prints `no journal found`. To see what the database has actually applied, open `/api/health` while signed in as an admin and read `data.migrations` (`applied`, `expected`, `upToDate`).
+Show the health of PostgreSQL, Neo4j, and the NeoBoard app. Displays mode, version, container count, and the migrations bundled with this install. The `Migrations:` line counts the entries in the local migration journal (`app/drizzle/migrations/meta/_journal.json`). It does not query the database, so it can say "N applied" against an empty or out-of-date schema. On a standalone install (no checkout) the line is left out: there is no bundled journal to count. To see what the database has actually applied, open `/api/health` while signed in as an admin and read `data.migrations` (`applied`, `expected`, `upToDate`).
 
 ```bash
 neoboard status

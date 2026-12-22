@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../../lib/docker.js", () => ({
   composePs: vi.fn(() => [
@@ -20,6 +20,7 @@ vi.mock("../../lib/config.js", () => ({
     root: "/project",
   },
   getMode: vi.fn(() => "docker"),
+  isStandalone: vi.fn(() => false),
   readProjectConfig: vi.fn(() => ({
     ports: { app: 3000, postgres: 5432, neo4j_http: 7474, neo4j_bolt: 7687 },
   })),
@@ -27,6 +28,14 @@ vi.mock("../../lib/config.js", () => ({
 
 vi.mock("../../lib/output.js", () => ({
   info: vi.fn(),
+}));
+
+// The binary's own release; null unbundled (a checkout).
+const version = vi.hoisted(() => ({ built: null as string | null }));
+vi.mock("../../lib/version.js", () => ({
+  get BUILT_IN_VERSION() {
+    return version.built;
+  },
 }));
 
 vi.mock("node:fs", () => ({
@@ -45,7 +54,9 @@ vi.mock("node:fs", () => ({
 }));
 
 import { composePs, isPgReady, isNeo4jReady } from "../../lib/docker.js";
+import { existsSync } from "node:fs";
 import { runOrNull } from "../../lib/exec.js";
+import { isStandalone } from "../../lib/config.js";
 import { info } from "../../lib/output.js";
 import { runStatus } from "../../commands/status.js";
 
@@ -114,6 +125,27 @@ describe("runStatus", () => {
     expect(info).toHaveBeenCalledWith(
       expect.stringContaining("Neo4j        stopped"),
     );
+  });
+
+  // #2617: a one-line install has no checkout package.json and no journal.
+  describe("on a standalone install", () => {
+    beforeEach(() => {
+      vi.mocked(isStandalone).mockReturnValue(true);
+      version.built = "1.9.2";
+      vi.mocked(existsSync).mockReturnValue(false);
+    });
+    afterEach(() => {
+      vi.mocked(isStandalone).mockReturnValue(false);
+      version.built = null;
+      vi.mocked(existsSync).mockReturnValue(true);
+    });
+
+    it("shows the binary's version and no migrations line", async () => {
+      await runStatus();
+      const lines = vi.mocked(info).mock.calls.map((c) => String(c[0]));
+      expect(lines).toContain("Version:     1.9.2");
+      expect(lines.some((l) => l.startsWith("Migrations:"))).toBe(false);
+    });
   });
 
   it("shows migration status", async () => {
