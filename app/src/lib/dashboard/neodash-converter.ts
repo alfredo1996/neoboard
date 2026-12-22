@@ -181,10 +181,13 @@ function withPageTargets(
     }
     if (c !== "set page") return [rule];
     const value = typeof rule.value === "string" ? rule.value : "";
-    const wanted = value.slice(value.indexOf("/") + 1);
+    // As NeoDash: a unique name match wins, else the exact "<number>/<name>".
+    const wanted = value.split("/")[1];
+    const byName = pages.filter((p) => p.name.split("/")[0] === wanted);
     const page =
-      pages.find((p) => p.name === wanted) ??
-      pages.find((p) => `${p.number}/${p.name}` === value);
+      byName.length === 1
+        ? byName[0]
+        : pages.find((p) => `${p.number}/${p.name}` === value);
     if (!page) {
       notes?.push(
         `"${name}": dropped a "set page" action — page "${value}" not found`,

@@ -1440,7 +1440,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
     const ca = (
       exp.layout.pages[0].widgets[0].settings as Record<string, unknown>
     ).clickAction as { rules?: Record<string, unknown>[] } | undefined;
-    return { rules: ca?.rules, clickAction: ca, notes };
+    return { rules: ca?.rules, clickAction: ca, notes, exp };
   };
 
   it("imports every rule of the report and notes nothing dropped", () => {
@@ -1487,7 +1487,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
   });
 
   it("a navigate rule on a column imports beside a parameter rule (#2649)", () => {
-    const { rules, notes, clickAction } = rulesOf(
+    const { rules, notes, clickAction, exp } = rulesOf(
       tableWith([
         {
           field: "Name",
@@ -1503,7 +1503,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
       ["navigate-to-page", "Name"],
       ["set-parameter", "Select"],
     ]);
-    expect(rules?.[0].targetPageId).toEqual(expect.any(String));
+    expect(rules?.[0].targetPageId).toBe(exp.layout.pages[1].id);
     expect(notes.some((n) => /dropped/.test(n))).toBe(false);
   });
 
@@ -2078,6 +2078,8 @@ describe("convertNeoDashWithNotes — set page actions (#2637)", () => {
       { field: "name", customization: { type: "navigate", pageId: "p2" } },
       /navigate/,
     ],
+    ["a value with no slash", setPage("Detail"), /"set page".*"Detail"/],
+    ["an empty value", setPage(""), /"set page"/],
   ])("%s is dropped with one note", (_n, rule, pattern) => {
     const { clickAction, notes } = run("bar", rule);
     expect(clickAction).toBeUndefined();
@@ -2086,5 +2088,15 @@ describe("convertNeoDashWithNotes — set page actions (#2637)", () => {
     expect(notes.filter((n) => /could not be converted/.test(n))).toHaveLength(
       0,
     );
+  });
+
+  it("two pages of one title: the number picks, as in NeoDash", () => {
+    const nd = twoPages("bar", setPage("2/Detail"));
+    nd.pages.push({ title: "Detail", reports: [] });
+    const { export: exp } = convertNeoDashWithNotes(nd);
+    const ca = (
+      exp.layout.pages[0].widgets[0].settings as Record<string, unknown>
+    ).clickAction as Record<string, unknown>;
+    expect(ca.targetPageId).toBe(exp.layout.pages[2].id);
   });
 });
