@@ -328,6 +328,10 @@ describe("choropleth no-data fill in light (#2713)", () => {
     expect(ramp[4]).toBe(hi);
   });
 
+  it("keeps a constant ramp constant when both ends are the same colour", () => {
+    expect(new Set(rampFor(false, "#dddddd", "#DDDDDD")).size).toBe(1);
+  });
+
   it("leaves a low end that already clears the fill alone", () => {
     expect(rampFor(false, "#ffffff", "#08306b")[0]).toBe("#ffffff");
   });

@@ -247,7 +247,14 @@ export function rampFor(
   }
   return dark
     ? buildSequentialRamp(...darkEnds(minColor, maxColor), 5)
-    : buildSequentialRamp(lightLow(minColor), maxColor, 5);
+    : buildSequentialRamp(
+        // identical ends are a deliberate constant ramp: do not split them
+        minColor.toLowerCase() === maxColor.toLowerCase()
+          ? minColor
+          : lightLow(minColor),
+        maxColor,
+        5,
+      );
 }
 
 /**
