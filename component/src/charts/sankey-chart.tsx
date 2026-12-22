@@ -163,6 +163,25 @@ function SankeyChart({
           }
         : {};
 
+    // A middle label sits on the flows to its right: cut it to the gap between
+    // columns, or drop it when the gap is too small to read (#2708). Columns
+    // are the longest path from a source, as ECharts lays them out.
+    const depth = new Map<string, number>();
+    for (let pass = 0; pass < nodes.length; pass++) {
+      for (const l of data.links) {
+        const d = (depth.get(l.source) ?? 0) + 1;
+        if (d > (depth.get(l.target) ?? 0) && d < nodes.length)
+          depth.set(l.target, d);
+      }
+    }
+    const columns = Math.max(0, ...depth.values()) + 1;
+    const plotWidth = width - (margins.left ?? 0) - (margins.right ?? 0);
+    const columnGap =
+      horizontal && !compact && width > 0 && columns > 2
+        ? (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8
+        : Number.POSITIVE_INFINITY;
+    const isMiddle = (name: string) => inTotal.has(name) && outTotal.has(name);
+
     return {
       tooltip: {
         trigger: "item",
@@ -207,7 +226,10 @@ function SankeyChart({
                 context: "label",
                 locale,
               });
-              return `${fitName(p.name, value, labelLimit)} {v|${value}}`;
+              const limit = isMiddle(p.name)
+                ? Math.min(labelLimit, columnGap)
+                : labelLimit;
+              return `${fitName(p.name, value, limit)} {v|${value}}`;
             },
             rich: { v: { color: INK[theme].ink3, fontSize: 12 } },
           },

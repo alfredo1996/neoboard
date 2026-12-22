@@ -101,7 +101,7 @@ function ringLevels(
         fontSize: i === 1 ? 12 : 10.5,
         fontWeight: i === 1 ? 600 : 400,
         // Hidden where the arc is too narrow to hold the name.
-        ...(i === 1 ? {} : { minAngle: 12 }),
+        minAngle: i === 1 ? 8 : 12,
       };
     }
     levels.push({ r0: edges[i - 1], r: edges[i], label });

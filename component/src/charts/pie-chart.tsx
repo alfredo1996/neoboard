@@ -13,6 +13,7 @@ import {
   formatOneDecimal,
   normalizeDecimalPlaces,
   escapeHtml,
+  measureTextWidth,
   highlight,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
@@ -150,6 +151,20 @@ function PieChart({
         ? `${p.name} ${fmtPercent(p.percent)}`
         : `${p.name} ${fmtValue(p.value, "label")}`;
 
+    // An inside label wider than its slice's arc crosses the slice edge, so
+    // it is dropped (the tooltip has the name) (#2708). Radius and arc are
+    // estimated from the container; unmeasured, nothing is dropped.
+    const dataTotal = sortedData.reduce((s, d) => s + d.value, 0);
+    const midRadius = (Math.min(width, height) / 2) * (donut ? 0.57 : 0.35);
+    const fitsArc = (d: PieChartDataPoint) => {
+      if (labelPosition !== "inside" || !midRadius || !dataTotal) return true;
+      const pct = (d.value / dataTotal) * 100;
+      const arc = 2 * Math.PI * midRadius * (d.value / dataTotal);
+      return (
+        measureTextWidth(labelFormatter({ ...d, percent: pct }), 12) <= arc
+      );
+    };
+
     // The centre is the total, with the author's donutCenterText under it as
     // its label; the text is user copy and is left exactly as given (#1248,
     // #2227).
@@ -194,7 +209,9 @@ function PieChart({
           roseType: roseMode ? ("radius" as const) : undefined,
           radius: donut ? ["48%", "66%"] : "70%",
           center: ["50%", effectiveShowLegend ? "45%" : "50%"],
-          data: coloredData,
+          data: coloredData.map((d) =>
+            fitsArc(d) ? d : { ...d, label: { show: false } },
+          ),
           label: {
             show: effectiveShowLabel,
             position: labelPosition,
@@ -266,6 +283,8 @@ function PieChart({
     };
   }, [
     data,
+    width,
+    height,
     donut,
     showLabel,
     showLegend,

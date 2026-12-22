@@ -292,6 +292,28 @@ describe("SankeyChart", () => {
       expect(series().label.formatter({ name: "B", value: 1 })).toBe("B {v|1}");
     });
 
+    it("cuts a middle-column label to the gap between columns (#2708)", () => {
+      // Five columns on 800px: the gap (~150px) is under the 30% cap (240px).
+      measured.width = 800;
+      const mid = "A fairly long middle column name";
+      render(
+        <SankeyChart
+          data={{
+            nodes: ["A", mid, "C", "D", "E"].map((name) => ({ name })),
+            links: [
+              { source: "A", target: mid, value: 5 },
+              { source: mid, target: "C", value: 5 },
+              { source: "C", target: "D", value: 5 },
+              { source: "D", target: "E", value: 5 },
+            ],
+          }}
+        />,
+      );
+      const label = series().label.formatter({ name: mid, value: 5 });
+      expect(label).toMatch(/…/);
+      expect(label.length).toBeLessThan(mid.length);
+    });
+
     it("leaves room for the labels that stick out of the plot", () => {
       // sampleData: source "A" sits on the left, sink "C" on the right.
       render(<SankeyChart data={sampleData} />);

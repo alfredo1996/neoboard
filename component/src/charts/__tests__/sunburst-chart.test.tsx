@@ -344,6 +344,13 @@ describe("SunburstChart", () => {
       expect(levels[2].label.minAngle).toBeGreaterThan(0);
     });
 
+    it("drops first-ring labels on arcs too thin for them (#2708)", () => {
+      render(<SunburstChart data={catalogue} />);
+      expect(lastOption().series[0].levels[1].label.minAngle).toBeGreaterThan(
+        0,
+      );
+    });
+
     it("gives each segment ink or white by contrast, never the shared white", () => {
       render(<SunburstChart data={catalogue} />);
       const [home] = lastOption().series[0].data;

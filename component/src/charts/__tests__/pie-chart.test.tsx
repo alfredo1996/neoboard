@@ -23,6 +23,11 @@ vi.mock("echarts/core", () => {
   return { use, init, registerTheme, default: { use, init, registerTheme } };
 });
 
+const measured = { width: 0, height: 0 };
+vi.mock("@/hooks/useContainerSize", () => ({
+  useContainerSize: () => ({ ...measured, containerRef: vi.fn() }),
+}));
+
 const sampleData = [
   { name: "Desktop", value: 60 },
   { name: "Mobile", value: 30 },
@@ -56,6 +61,25 @@ describe("PieChart", () => {
     render(<PieChart data={sampleData} donut />);
     const optionsCall = mockSetOption.mock.calls[0][0];
     expect(optionsCall.series[0].radius).toEqual(["48%", "66%"]);
+  });
+
+  it("hides an inside label wider than its slice's arc (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    render(
+      <PieChart
+        data={[
+          { name: "Large slice", value: 97 },
+          { name: "Tiny slice name", value: 3 },
+        ]}
+        labelPosition="inside"
+      />,
+    );
+    const [big, tiny] = mockSetOption.mock.calls[0][0].series[0].data;
+    expect(big.label).toBeUndefined();
+    expect(tiny.label).toEqual({ show: false });
+    measured.width = 0;
+    measured.height = 0;
   });
 
   it("hides labels when showLabel is false", () => {
