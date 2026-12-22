@@ -20,7 +20,7 @@
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
-import { selectStories, folderName } from "./lib/shoot-stories.mjs";
+import { selectStories, folderName, rootClip } from "./lib/shoot-stories.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -110,6 +110,15 @@ const outDir = docs ? flag("out", "docs/public/charts") : OUT;
 mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch();
 
+async function rootBox(root) {
+  const box = await root.boundingBox();
+  const [sw, sh] = await root.evaluate((el) => [
+    el.scrollWidth,
+    el.scrollHeight,
+  ]);
+  return rootClip(box, sw, sh);
+}
+
 async function capture({ id, name, h, w = 1280, dir }, theme) {
   const page = await browser.newPage({
     viewport: { width: w, height: h },
@@ -148,7 +157,7 @@ async function capture({ id, name, h, w = 1280, dir }, theme) {
     .count();
   await (portalled
     ? page.screenshot({ path, fullPage: true })
-    : root.screenshot({ path }));
+    : page.screenshot({ path, fullPage: true, clip: await rootBox(root) }));
   await page.close();
   console.log(`captured ${dir ? `${dir}/` : ""}${name}-${theme}`);
 }

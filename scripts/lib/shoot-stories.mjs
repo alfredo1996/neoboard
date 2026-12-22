@@ -8,3 +8,14 @@ export const selectStories = (index, prefix = "") =>
 
 /** "Charts/BarChart" -> "Charts-BarChart": one folder per title. */
 export const folderName = (title) => title.replaceAll("/", "-");
+
+// The root's own box can be shorter than its content (a child taller than the
+// root, #2726): clip to whichever is larger so nothing is cropped.
+export function rootClip(box, scrollWidth, scrollHeight) {
+  return {
+    x: box.x,
+    y: box.y,
+    width: Math.max(box.width, scrollWidth),
+    height: Math.max(box.height, scrollHeight),
+  };
+}

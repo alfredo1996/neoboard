@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { selectStories, folderName } from "../lib/shoot-stories.mjs";
+import { selectStories, folderName, rootClip } from "../lib/shoot-stories.mjs";
 
 /** #2726 — --all reads Storybook's index.json; a story is never cropped. */
 const index = {
@@ -50,5 +50,18 @@ describe("selectStories", () => {
 describe("folderName", () => {
   it("turns a title with slashes into one safe folder", () => {
     expect(folderName("Charts/BarChart")).toBe("Charts-BarChart");
+  });
+});
+
+describe("rootClip", () => {
+  it("grows the box to the root's scroll size, never shrinks it", () => {
+    const box = { x: 0, y: 8, width: 1280, height: 400 };
+    expect(rootClip(box, 1280, 650)).toEqual({
+      x: 0,
+      y: 8,
+      width: 1280,
+      height: 650,
+    });
+    expect(rootClip(box, 900, 300)).toEqual(box);
   });
 });
