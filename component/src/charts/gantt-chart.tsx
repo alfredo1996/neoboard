@@ -357,6 +357,7 @@ function GanttChart({
         // which reads as a count rather than a date (#1289).
         axisLabel: {
           ...(weekly ? { customValues: weekTicks } : {}),
+          hideOverlap: true,
           // Weekly ticks all name their day: a plain string skips ECharts'
           // per-tick template, which printed a tick on Jan 1 as "2027" and
           // one off midnight as "09:00".

@@ -333,6 +333,9 @@ function LineChart({
             nameGap: 30,
             axisLabel: {
               show: true,
+              // A wider boundary label ("Oct 2024") must not run into the day
+              // labels beside it; the crowded one is skipped (#2705).
+              hideOverlap: true,
               formatter: buildTimeAxisLabelFormatter(locale),
             },
           }
