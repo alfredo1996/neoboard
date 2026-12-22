@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { composePs, isPgReady, isNeo4jReady } from "../lib/docker.js";
-import { paths, getMode, isStandalone, readProjectConfig } from "../lib/config.js";
+import {
+  paths,
+  getMode,
+  isStandalone,
+  readProjectConfig,
+} from "../lib/config.js";
 import { info } from "../lib/output.js";
 import { runOrNull } from "../lib/exec.js";
 import { BUILT_IN_VERSION } from "../lib/version.js";
