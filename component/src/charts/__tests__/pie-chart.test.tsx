@@ -104,6 +104,21 @@ describe("PieChart", () => {
     ]);
   });
 
+  it("keeps the legend when fitting drops slice labels, and honours showLegend={false} (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    const two = [
+      { name: "Desktop", value: 50 },
+      { name: "Mobile", value: 50 },
+    ];
+    render(<PieChart data={two} donut labelPosition="inside" />);
+    expect(mockSetOption.mock.calls[0][0].legend).toBeDefined();
+    render(
+      <PieChart data={two} donut labelPosition="inside" showLegend={false} />,
+    );
+    expect(mockSetOption.mock.calls[1][0].legend).toBeUndefined();
+  });
+
   it("measures a rose slice by its own radius (#2708)", () => {
     // "S 20.0%" fits a 20% arc at the full radius (~88px) but not in rose
     // mode, where this slice's radius shrinks to a quarter (~22px).

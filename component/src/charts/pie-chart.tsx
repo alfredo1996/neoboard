@@ -133,13 +133,6 @@ function PieChart({
     // Labels name every slice up to 6, so the legend is redundant there; past
     // that labelLayout.hideOverlap drops some and the legend takes over. An
     // author who turned the legend off keeps it off (#2227).
-    const labelsNameSlices =
-      effectiveShowLabel &&
-      labelPosition !== "center" &&
-      sortedData.length <= MAX_LABELLED_SLICES;
-    const effectiveShowLegend = hideLegend
-      ? false
-      : showLegend && !labelsNameSlices;
 
     const coloredData = highlight(
       sortedData.map((d) => {
@@ -199,6 +192,18 @@ function PieChart({
       );
     };
 
+    // The legend stands in for labels that do not name every slice: too many
+    // slices, or fitting dropped some (#2708).
+    const fits = coloredData.map(fitsSlice);
+    const labelsNameSlices =
+      effectiveShowLabel &&
+      labelPosition !== "center" &&
+      sortedData.length <= MAX_LABELLED_SLICES &&
+      fits.every(Boolean);
+    const effectiveShowLegend = hideLegend
+      ? false
+      : showLegend && !labelsNameSlices;
+
     // The centre is the total, with the author's donutCenterText under it as
     // its label; the text is user copy and is left exactly as given (#1248,
     // #2227).
@@ -243,8 +248,8 @@ function PieChart({
           roseType: roseMode ? ("radius" as const) : undefined,
           radius: donut ? ["48%", "66%"] : "70%",
           center: ["50%", effectiveShowLegend ? "45%" : "50%"],
-          data: coloredData.map((d) =>
-            fitsSlice(d) ? d : { ...d, label: { show: false } },
+          data: coloredData.map((d, i) =>
+            fits[i] ? d : { ...d, label: { show: false } },
           ),
           label: {
             show: effectiveShowLabel,
