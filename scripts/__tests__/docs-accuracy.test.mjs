@@ -513,9 +513,10 @@ describe("the site's chart counts match the registry (#1687, #1782)", () => {
   // Prettier may fold the Set onto one line, so read every quoted id after `new Set(`.
   const disabled = [
     ...(
-      readFileSync(join(ROOT, "app/src/plugins/disabled-chart-types.ts"), "utf8").split(
-        "new Set(",
-      )[1] ?? ""
+      readFileSync(
+        join(ROOT, "app/src/plugins/disabled-chart-types.ts"),
+        "utf8",
+      ).split("new Set(")[1] ?? ""
     ).matchAll(/"([\w-]+)"/g),
   ].map((m) => m[1]);
   const selectable = registered.filter((t) => !disabled.includes(t));
@@ -2310,6 +2311,61 @@ describe("the install wording promises what the installer does (#2609)", () => {
     expect(sentences.length).toBeGreaterThan(0);
     for (const s of sentences) {
       expect(s).toMatch(/\b(?:from|needs|in) an? (?:clone|checkout)\b/i);
+    }
+  });
+
+  const NEEDS_CLONE = /\b(?:from|needs|in) an? (?:clone|checkout)\b/i;
+
+  // The list comes from the code: every assertCheckout("<command>") caller
+  // under cli/src/commands. demo runs db seed, so it is refused the same way.
+  const checkoutOnly = () => {
+    const dir = join(ROOT, "cli/src/commands");
+    const called = new Set(["demo"]);
+    for (const f of readdirSync(dir, { recursive: true })) {
+      if (!f.endsWith(".ts") || f.includes("__tests__")) continue;
+      const src = readFileSync(join(dir, f), "utf8");
+      for (const m of src.matchAll(/assertCheckout\("([^"]+)"\)/g))
+        called.add(m[1]);
+    }
+    return called;
+  };
+
+  it("tour.mdx says every `neoboard demo` step needs a clone (#2619)", () => {
+    const text = read("docs/src/content/docs/start-here/tour.mdx");
+    const description = /^description: (.*)$/m.exec(text)[1];
+    const sentences = [
+      ...text
+        .split(/(?<=[.!?])\s/)
+        .filter((s) => s.includes("`neoboard demo`")),
+      description,
+    ];
+    expect(sentences.length).toBeGreaterThan(1);
+    for (const s of sentences) expect(s).toMatch(NEEDS_CLONE);
+  });
+
+  it("commands.mdx marks every command that calls assertCheckout (#2619)", () => {
+    const called = checkoutOnly();
+    expect(called.size).toBeGreaterThan(3);
+    const sections = read("docs/src/content/docs/cli/commands.mdx")
+      .split(/^## /m)
+      .slice(1);
+    for (const cmd of called) {
+      const mine = sections.filter((sec) => {
+        const heading = sec.split("\n")[0].trim();
+        return heading === cmd || heading.startsWith(`${cmd} `);
+      });
+      expect(mine.length, cmd).toBeGreaterThan(0);
+      for (const sec of mine) expect(sec, cmd).toMatch(NEEDS_CLONE);
+    }
+  });
+
+  it("cli/index.mdx marks the checkout-only top-level commands (#2619)", () => {
+    const lines = read("docs/src/content/docs/cli/index.mdx").split("\n");
+    // plugin has no row in this table.
+    for (const cmd of [...checkoutOnly()].filter((c) => c !== "plugin")) {
+      const rows = lines.filter((l) => l.startsWith(`| \`neoboard ${cmd}\``));
+      expect(rows.length, cmd).toBeGreaterThan(0);
+      for (const r of rows) expect(r, cmd).toMatch(NEEDS_CLONE);
     }
   });
 

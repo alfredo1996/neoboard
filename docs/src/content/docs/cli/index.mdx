@@ -34,10 +34,10 @@ The NeoBoard CLI handles project setup, database management, and service lifecyc
 | `neoboard init` | Initialize config and install dependencies. |
 | `neoboard start` | Start services, run migrations, verify health. |
 | `neoboard stop` | Stop Docker containers. |
-| `neoboard dev` | Start Next.js dev server with hot reload (local mode). |
+| `neoboard dev` | Start Next.js dev server with hot reload (local mode). Needs a checkout. |
 | `neoboard status` | Show health of PostgreSQL, Neo4j, and the app. |
 | `neoboard doctor` | Check prerequisites: Docker, Node.js, ports, env file. |
-| `neoboard demo` | Full setup + seed demo data and sample dashboards. |
+| `neoboard demo` | Full setup + seed demo data and sample dashboards. Needs a checkout. |
 | `neoboard env` | Generate or validate `app/.env.local`. |
 | `neoboard logs` | Tail the PostgreSQL and Neo4j container logs. |
 
@@ -54,7 +54,7 @@ The NeoBoard CLI handles project setup, database management, and service lifecyc
 | Command | Description |
 |---------|-------------|
 | `neoboard db migrate` | Run Drizzle migrations. |
-| `neoboard db seed` | Seed database with sample data. |
+| `neoboard db seed` | Seed database with sample data. Needs a checkout. |
 | `neoboard db reset` | Drop and recreate the database, replay migrations. |
 | `neoboard db dump` | Export PostgreSQL database to a SQL file. |
 | `neoboard db restore` | Restore a dump, with preflight checks and a post-restore verification. |

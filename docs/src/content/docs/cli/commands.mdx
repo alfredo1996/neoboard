@@ -88,7 +88,7 @@ neoboard stop --volumes
 
 ## dev
 
-Start the Next.js dev server with hot reload. Only works in local mode. If databases are not running, attempts to start them via Docker Compose automatically.
+Start the Next.js dev server with hot reload. Needs a checkout (a standalone install stops with an error). Only works in local mode. If databases are not running, attempts to start them via Docker Compose automatically.
 
 ```bash
 neoboard dev
@@ -137,7 +137,7 @@ neoboard doctor
 
 ## demo
 
-Set up a full demo environment with sample data. Runs `setup`, then seeds Neo4j with the movie graph (skipped if the graph already has nodes) and PostgreSQL with demo `creator` and `reader` users (plus an `admin` user if the database has no users yet), four demo connections, the `neoboard_demo_public` e-commerce schema, the Movies model (names, descriptions, hidden columns and the Person and Movie concepts) and the showcase dashboards.
+Set up a full demo environment with sample data. Needs a checkout, because it runs `db seed`. Runs `setup`, then seeds Neo4j with the movie graph (skipped if the graph already has nodes) and PostgreSQL with demo `creator` and `reader` users (plus an `admin` user if the database has no users yet), four demo connections, the `neoboard_demo_public` e-commerce schema, the Movies model (names, descriptions, hidden columns and the Person and Movie concepts) and the showcase dashboards.
 
 `demo` checks that `ENCRYPTION_KEY` decrypts the stored credentials after seeding rather than after migrations, because the seed re-encrypts the demo connections with the current key. That repairs a re-run on old volumes after `docker/.env` was regenerated. If a credential the seed does not own still fails to decrypt, Docker mode stops before the credentials box; `neoboard stop --volumes` followed by `neoboard demo` gives a fresh demo.
 
@@ -236,7 +236,7 @@ neoboard config set postgres.database mydb
 
 ## plugin add
 
-Install an external chart or connector plugin from npm, validate it, and register it in the appropriate manifest. The CLI auto-detects whether the package is a chart plugin (has `transform`) or connector plugin (has `createModule`).
+Install an external chart or connector plugin from npm (needs a checkout), validate it, and register it in the appropriate manifest. The CLI auto-detects whether the package is a chart plugin (has `transform`) or connector plugin (has `createModule`).
 
 :::caution[Connectors: not yet]
 `plugin add` does not work for a connector built on `@neoboard/connector-sdk` yet (#1697). The CLI validates the package with a plain Node `import()`, and Node cannot load the SDK's build, so the import throws and the add is rolled back. Install the package and list it in `neoboard-connectors.json` by hand, as [Creating a Connector Plugin](/extend/new-connector-plugin#8-load-it-into-neoboard) shows.
@@ -280,7 +280,7 @@ neoboard plugin add some-random-package
 
 ## plugin list
 
-Show all registered plugins — both built-in and external. The built-in connectors are the ones in the checkout's `connection` package. Each external plugin shows its `type`, then its package; the type is `?` when the package cannot be imported, which is every connector built on the SDK until Node can load the SDK's build (#1697).
+Show all registered plugins — both built-in and external. Needs a checkout. The built-in connectors are the ones in the checkout's `connection` package. Each external plugin shows its `type`, then its package; the type is `?` when the package cannot be imported, which is every connector built on the SDK until Node can load the SDK's build (#1697).
 
 ```bash
 neoboard plugin list
@@ -303,7 +303,7 @@ neoboard plugin list
 
 ## plugin remove
 
-Unregister an external plugin and uninstall its npm package. Cannot remove built-in plugins.
+Unregister an external plugin and uninstall its npm package. Needs a checkout. Cannot remove built-in plugins.
 
 ```bash
 neoboard plugin remove <package>
@@ -371,7 +371,7 @@ neoboard db migrate --dry-run
 
 ## db seed
 
-Seed databases with sample data. Seeds both Neo4j and PostgreSQL by default.
+Seed databases with sample data. Needs a checkout (a standalone install stops with an error). Seeds both Neo4j and PostgreSQL by default.
 
 ```bash
 neoboard db seed [--neo4j] [--demo]
