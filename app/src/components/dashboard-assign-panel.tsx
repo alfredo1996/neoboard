@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { UserPlus, Trash2 } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import {
   useDashboardShares,
   useAssignDashboard,
@@ -9,7 +9,6 @@ import {
 } from "@/hooks/use-dashboards";
 import { isEditorShareNoOp } from "@/lib/dashboard/share-role";
 import {
-  Button,
   Input,
   Label,
   Select,
@@ -23,6 +22,7 @@ import {
   Switch,
   Separator,
   Field,
+  ShareRow,
 } from "@neoboard/components";
 
 interface DashboardAssignPanelProps {
@@ -134,61 +134,24 @@ export function DashboardAssignPanel({
           </p>
         )}
         {shares?.map((share) => (
-          <div
+          <ShareRow
             key={share.id}
-            className="space-y-1 rounded border px-3 py-2 text-sm"
-          >
-            <div className="flex items-center justify-between">
-              <div className="min-w-0">
-                <span className="font-medium">
-                  {share.userName ?? share.userEmail}
-                </span>
-                {share.userName && (
-                  <span className="ml-1 text-xs text-muted-foreground">
-                    ({share.userEmail})
-                  </span>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {/* Inline role change reuses the assign upsert (#1056). */}
-                <Select
-                  value={share.role}
-                  onValueChange={(v) => {
-                    if (share.userEmail) {
-                      assign.mutate({
-                        email: share.userEmail,
-                        role: v as "viewer" | "editor",
-                      });
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    className="h-7 w-24 text-xs"
-                    aria-label={`Role for ${share.userEmail}`}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="viewer">Viewer</SelectItem>
-                    <SelectItem value="editor">Editor</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="danger"
-                  size="icon-sm"
-                  onClick={() => removeShare.mutate(share.id)}
-                  aria-label={`Remove ${share.userEmail}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-            {isEditorShareNoOp(share.userRole, share.role) && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-500">
-                Editor has no effect — this user’s Reader role blocks writes.
-              </p>
-            )}
-          </div>
+            name={share.userName}
+            email={share.userEmail}
+            role={share.role}
+            note={
+              isEditorShareNoOp(share.userRole, share.role)
+                ? "Editor has no effect — this user’s Reader role blocks writes."
+                : undefined
+            }
+            onRoleChange={(role) => {
+              // Inline role change reuses the assign upsert (#1056).
+              if (share.userEmail) {
+                assign.mutate({ email: share.userEmail, role });
+              }
+            }}
+            onRemove={() => removeShare.mutate(share.id)}
+          />
         ))}
       </div>
     </div>
