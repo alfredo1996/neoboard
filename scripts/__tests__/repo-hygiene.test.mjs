@@ -324,3 +324,14 @@ describe("the root listing is what a visitor should see (#1885)", () => {
     expect(fromFile).toBeGreaterThan(0);
   });
 });
+
+describe("clone bootstraps (#2614)", () => {
+  it.each(["install.sh", "scripts/setup-local-demo.sh"])(
+    "%s installs with npm ci, which never rewrites package-lock.json",
+    (file) => {
+      const sh = readFileSync(join(ROOT, file), "utf8");
+      expect(sh).toMatch(/\bnpm ci\b/);
+      expect(sh).not.toMatch(/\bnpm install\b/);
+    },
+  );
+});
