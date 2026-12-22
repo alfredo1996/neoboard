@@ -393,6 +393,62 @@ describe("SunburstChart", () => {
       expect(data[4].label.width).toBeGreaterThan(0);
     });
 
+    it("keeps a label inside the ring where the arc is long but the ring is off-axis (#2708)", () => {
+      // 400px: ring 1 spans 40-104px. A 90% segment centred at 162 degrees
+      // has a 407px arc, but only ~112px of horizontal run inside the ring.
+      measured.width = 400;
+      measured.height = 400;
+      render(
+        <SunburstChart
+          data={[
+            { name: "A", value: 90, children: [{ name: "a", value: 90 }] },
+            { name: "B", value: 10, children: [{ name: "b", value: 10 }] },
+          ]}
+        />,
+      );
+      expect(lastOption().series[0].data[0].label.width).toBeLessThanOrEqual(
+        112,
+      );
+    });
+
+    it("sizes a child by its share of the whole, not of its parent's value (#2708)", () => {
+      // Parent 90 holds one child of 9: 9% of the circle. At ring 2's mid
+      // radius (152px) that arc is 86px, not the 344px a 90% share gives.
+      measured.width = 400;
+      measured.height = 400;
+      render(
+        <SunburstChart
+          data={[
+            { name: "A", value: 90, children: [{ name: "a", value: 9 }] },
+            { name: "B", value: 10 },
+          ]}
+        />,
+      );
+      const child = lastOption().series[0].data[0].children[0];
+      expect(child.label.width).toBeLessThanOrEqual(86);
+    });
+
+    it("orders equal values as ECharts does: later data first when ascending (#2708)", () => {
+      // asc: C, B, A (ties reversed), then D. C opens at 12 o'clock where its
+      // child has room; A sits third, further round, with less.
+      measured.width = 400;
+      measured.height = 400;
+      const kid = (n: string, v: number) => ({
+        name: n,
+        value: v,
+        children: [{ name: `${n}1`, value: v }],
+      });
+      render(
+        <SunburstChart
+          sort="asc"
+          data={[kid("A", 1), kid("B", 1), kid("C", 1), kid("D", 4)]}
+        />,
+      );
+      const { data } = lastOption().series[0];
+      const wide = (i: number) => data[i].children[0].label.width;
+      expect(wide(0)).toBeLessThan(wide(2));
+    });
+
     it("gives each segment ink or white by contrast, never the shared white", () => {
       render(<SunburstChart data={catalogue} />);
       const [home] = lastOption().series[0].data;

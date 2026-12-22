@@ -134,11 +134,28 @@ function ringLevels(
 }
 
 /**
- * Gives each labelled node the room its own arc leaves for a horizontal
- * label: the arc length at the ring's mid radius, and across the ring only
- * where the node sits near 3 or 9 o'clock (thickness / |sin|), as the pie
- * does. Under one character the label is hidden. Siblings are laid out the
- * way ECharts will draw them: sorted, clockwise from 12 o'clock (#2708).
+ * The width a horizontal label centred at the ring's mid radius can take
+ * before it leaves the annulus: the nearer of the outer circle and (when the
+ * line crosses the hole's height) the hole, measured along the horizontal.
+ */
+function horizontalRoom(inner: number, outer: number, turn: number): number {
+  const mid = (inner + outer) / 2;
+  const x = Math.abs(mid * Math.sin(2 * Math.PI * turn));
+  const y = mid * Math.cos(2 * Math.PI * turn);
+  let half = Math.sqrt(outer * outer - y * y) - x;
+  if (Math.abs(y) < inner) {
+    half = Math.min(half, x - Math.sqrt(inner * inner - y * y));
+  }
+  return 2 * Math.max(0, half);
+}
+
+/**
+ * Gives each labelled node the room its own sector leaves for a horizontal
+ * label: the arc length at the ring's mid radius, and the horizontal run
+ * inside the ring at its centre. Under one character the label is hidden.
+ * Siblings are laid out the way ECharts will draw them: sorted (equal values
+ * by its tie-break), clockwise from 12 o'clock, every angle a share of the
+ * top-level total (#2708).
  */
 function fitNodeLabels(
   nodes: PaintedNode[],
@@ -150,31 +167,37 @@ function fitNodeLabels(
   },
   depth = 1,
   start = 0,
-  span = 1,
+  unit = 0,
 ): PaintedNode[] {
   if (depth > o.labelDepth || depth >= o.edges.length) return nodes;
   const value = (n: PaintedNode) => sumValue([n]);
   const total = nodes.reduce((s, n) => s + value(n), 0);
   if (!total) return nodes;
+  // ECharts breaks ties by data index: ascending for desc, descending for asc.
   const ordered = o.sort
-    ? [...nodes].sort(
-        (a, b) => (o.sort === "asc" ? 1 : -1) * (value(a) - value(b)),
-      )
+    ? nodes
+        .map((n, i) => ({ n, i }))
+        .sort(
+          (a, b) =>
+            (o.sort === "asc" ? 1 : -1) * (value(a.n) - value(b.n)) ||
+            (o.sort === "asc" ? b.i - a.i : a.i - b.i),
+        )
+        .map((e) => e.n)
     : nodes;
   const inner = (Number.parseFloat(o.edges[depth - 1]) / 100) * o.outerPx;
   const outer = (Number.parseFloat(o.edges[depth]) / 100) * o.outerPx;
   const oneChar = measureTextWidth("M…", depth === 1 ? 12 : 10.5);
+  const perValue = unit || 1 / total;
   let before = start;
   const fitted = new Map<PaintedNode, PaintedNode>();
   for (const n of ordered) {
-    const share = (span * value(n)) / total;
-    const sin = Math.abs(Math.sin(2 * Math.PI * (before + share / 2)));
+    const share = perValue * value(n);
     const arc = 2 * Math.PI * ((inner + outer) / 2) * share;
     const room = Math.floor(
-      sin > 1e-6 ? Math.min(arc, (outer - inner) / sin) : arc,
+      Math.min(arc, horizontalRoom(inner, outer, before + share / 2)),
     );
     const children = n.children?.length
-      ? fitNodeLabels(n.children, o, depth + 1, before, share)
+      ? fitNodeLabels(n.children, o, depth + 1, before, perValue)
       : n.children;
     fitted.set(n, {
       ...n,
