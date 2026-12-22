@@ -164,6 +164,34 @@ neoboard demo
 
 A password is printed only when the seed created that account on this run, or checked that the stored password still matches the demo default. For an account whose password has been changed, `demo` prints the email and "password changed since the demo created it" instead, and it never resets a password. The last line always names the account that owns the showcases: the oldest user, which on an install that already had users is not the demo admin.
 
+## demo seed
+
+Reload the showcase dashboards. Needs a checkout: on a one-line install it stops with the same message as `neoboard dev`.
+
+```bash
+neoboard demo seed [--only <keys>]
+```
+
+`--only` takes a comma-separated list of showcase keys; without it every showcase is loaded.
+
+## demo list
+
+List the showcase dashboards and which ones are loaded. Needs a checkout, like `demo seed`.
+
+```bash
+neoboard demo list
+```
+
+## demo reset
+
+Remove the showcase dashboards. Needs a checkout, like `demo seed`.
+
+```bash
+neoboard demo reset [--force]
+```
+
+It asks for confirmation first; `--force` skips the question.
+
 ## env
 
 Generate or validate the `app/.env.local` file. In Docker mode, environment is managed by `docker-compose` so this command is not needed.

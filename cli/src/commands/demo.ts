@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { run } from "../lib/exec.js";
-import { paths, readProjectConfig, getMode } from "../lib/config.js";
+import { assertCheckout, paths, readProjectConfig, getMode } from "../lib/config.js";
 import { buildSeedEnv } from "../lib/docker-env.js";
 import {
   success,
@@ -86,6 +86,7 @@ export async function runDemo(opts?: {
  * Invokes `scripts/seed-demo.mjs` with an optional `--only=<keys>` filter.
  */
 export async function runDemoSeed(opts?: { only?: string }): Promise<void> {
+  assertCheckout("demo seed");
   const manifest = await loadShowcases();
 
   let onlyKeys: string[] | undefined;
@@ -128,6 +129,7 @@ export async function runDemoSeed(opts?: { only?: string }): Promise<void> {
  * Prints the list of registered showcases with their keys and JSON paths.
  */
 export async function runDemoList(): Promise<void> {
+  assertCheckout("demo list");
   const manifest = await loadShowcases();
   info("Available showcases:");
   for (const s of manifest.SHOWCASES) {
@@ -148,6 +150,7 @@ export async function runDemoList(): Promise<void> {
  * just asks for confirmation, enforces `--force` bypass, and delegates.
  */
 export async function runDemoReset(opts?: { force?: boolean }): Promise<void> {
+  assertCheckout("demo reset");
   if (!opts?.force) {
     const confirmed = await confirm(
       "This will delete all demo showcase dashboards and drop the neoboard_demo_* Postgres schema. Continue?",
