@@ -282,7 +282,7 @@ function ChoroplethChart({
             // Borders in the card colour: countries read as shapes on the card.
             borderColor: SURFACE_COLOR[dark ? "dark" : "light"],
             borderWidth: 0.5,
-            // No-data fill, the theme's muted surface.
+            // No-data fill (NO_DATA_FILL, #2713).
             areaColor: NO_DATA_FILL[dark ? "dark" : "light"],
           },
           data: seriesData,

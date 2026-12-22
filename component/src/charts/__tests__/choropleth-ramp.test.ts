@@ -315,4 +315,20 @@ describe("choropleth no-data fill in light (#2713)", () => {
       1.2,
     );
   });
+
+  it.each([
+    ["#c6dbef", "#08306b"],
+    ["#d9d9d9", "#252525"],
+    ["#dddddd", "#08306b"],
+  ])("a custom light low end %s is lifted off the no-data fill", (lo, hi) => {
+    const ramp = rampFor(false, lo, hi);
+    expect(wcagContrast(ramp[0], NO_DATA_FILL.light)).toBeGreaterThanOrEqual(
+      1.2,
+    );
+    expect(ramp[4]).toBe(hi);
+  });
+
+  it("leaves a low end that already clears the fill alone", () => {
+    expect(rampFor(false, "#ffffff", "#08306b")[0]).toBe("#ffffff");
+  });
 });

@@ -139,7 +139,8 @@ export const MUTED_FILL = {
 } as const;
 
 /**
- * Choropleth no-data fill (#2713). Light is one step darker than MUTED_FILL so
+ * Choropleth no-data fill (#2713). Light is #d4d7de, a step darker than MUTED_FILL (1.44 : 1 on the card, 1.23 : 1 from the default ramp's first stop; not on the
+ * neutral scale, RULE_2 would be 1.31 : 1 from it), so
  * unmeasured regions do not blend into the card; MUTED_FILL itself is shared
  * (treemap, zoom track) and stays put. Dark keeps MUTED_FILL, which the dark
  * ramp floor (#2710) is measured against.

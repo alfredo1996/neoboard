@@ -1,5 +1,5 @@
 import { interpolateColor, parseHex, toHex } from "./styling-rule";
-import { MUTED_FILL } from "./theme";
+import { NO_DATA_FILL } from "./theme";
 
 /**
  * Choropleth colour-ramp construction, kept in its own module rather than in
@@ -159,8 +159,8 @@ function darkEnds(minColor: string, maxColor: string): [string, string] {
   }
   let lowHex = oklchToHex(lo);
   const clears = (hex: string) =>
-    luminanceOf(hex) > luminanceOf(MUTED_FILL.dark) &&
-    contrastOf(hex, MUTED_FILL.dark) >= FLOOR_CONTRAST;
+    luminanceOf(hex) > luminanceOf(NO_DATA_FILL.dark) &&
+    contrastOf(hex, NO_DATA_FILL.dark) >= FLOOR_CONTRAST;
   // A reversed pair (lo above hi) is left alone. Otherwise raise the low end
   // alone, up to FLOOR_GAP below the high end. If it still cannot clear the
   // floor (a light-on-light pair), start again from the flipped ends and lift
@@ -187,6 +187,31 @@ function darkEnds(minColor: string, maxColor: string): [string, string] {
     }
   }
   return [lowHex, oklchToHex(hi)];
+}
+
+const LIGHT_FLOOR_CONTRAST = 1.2;
+
+/**
+ * The low end of a custom light ramp (#2713): a pale end that sits on the
+ * no-data fill (a light blue or grey) is lightened, hue and chroma kept, until
+ * it is `LIGHT_FLOOR_CONTRAST` from it. An end darker than the fill is left
+ * alone: lightening it would cross the fill.
+ */
+function lightLow(minColor: string): string {
+  const fill = NO_DATA_FILL.light;
+  if (
+    luminanceOf(minColor) < luminanceOf(fill) ||
+    contrastOf(minColor, fill) >= LIGHT_FLOOR_CONTRAST
+  ) {
+    return minColor;
+  }
+  const lch = hexToOklch(minColor);
+  let hex = minColor;
+  while (contrastOf(hex, fill) < LIGHT_FLOOR_CONTRAST && lch[0] < 1) {
+    lch[0] = Math.min(1, lch[0] + STEP);
+    hex = oklchToHex(lch);
+  }
+  return hex;
 }
 
 // Ends that earlier versions saved into widgets as the "default": YlOrBr (the
@@ -222,7 +247,7 @@ export function rampFor(
   }
   return dark
     ? buildSequentialRamp(...darkEnds(minColor, maxColor), 5)
-    : buildSequentialRamp(minColor, maxColor, 5);
+    : buildSequentialRamp(lightLow(minColor), maxColor, 5);
 }
 
 /**
