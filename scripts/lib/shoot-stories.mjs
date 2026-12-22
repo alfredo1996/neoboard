@@ -8,7 +8,3 @@ export const selectStories = (index, prefix = "") =>
 
 /** "Charts/BarChart" -> "Charts-BarChart": one folder per title. */
 export const folderName = (title) => title.replaceAll("/", "-");
-
-/** A story taller than the viewport gets a viewport as tall as the story. */
-export const viewportHeightFor = (height, scrollHeight) =>
-  Math.max(height, scrollHeight);

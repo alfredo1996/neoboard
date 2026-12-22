@@ -20,11 +20,7 @@
  */
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
-import {
-  selectStories,
-  folderName,
-  viewportHeightFor,
-} from "./lib/shoot-stories.mjs";
+import { selectStories, folderName } from "./lib/shoot-stories.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -139,11 +135,20 @@ async function capture({ id, name, h, w = 1280, dir }, theme) {
     if (docs) throw new Error(`${name}: story is taller than ${h}px`);
     await page.setViewportSize({
       width: w,
-      height: viewportHeightFor(h, scrollHeight),
+      height: scrollHeight,
     });
     await page.waitForTimeout(500);
   }
-  await root.screenshot({ path });
+  // Radix dialogs portal under <body>, outside the root: the root's box would
+  // be only the trigger, so capture the whole page when one is open.
+  const portalled = await page
+    .locator(
+      "body > :not(#storybook-root) :is([role=dialog], [role=alertdialog])",
+    )
+    .count();
+  await (portalled
+    ? page.screenshot({ path, fullPage: true })
+    : root.screenshot({ path }));
   await page.close();
   console.log(`captured ${dir ? `${dir}/` : ""}${name}-${theme}`);
 }

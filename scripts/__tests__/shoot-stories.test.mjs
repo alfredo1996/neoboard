@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  selectStories,
-  folderName,
-  viewportHeightFor,
-} from "../lib/shoot-stories.mjs";
+import { selectStories, folderName } from "../lib/shoot-stories.mjs";
 
 /** #2726 — --all reads Storybook's index.json; a story is never cropped. */
 const index = {
@@ -54,14 +50,5 @@ describe("selectStories", () => {
 describe("folderName", () => {
   it("turns a title with slashes into one safe folder", () => {
     expect(folderName("Charts/BarChart")).toBe("Charts-BarChart");
-  });
-});
-
-describe("viewportHeightFor", () => {
-  it.each([
-    [440, 400, 440],
-    [440, 500, 500],
-  ])("viewport %i, story %i -> %i", (h, scrollHeight, expected) => {
-    expect(viewportHeightFor(h, scrollHeight)).toBe(expected);
   });
 });
