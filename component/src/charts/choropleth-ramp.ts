@@ -245,16 +245,13 @@ export function rampFor(
   if (isDefaultEnds(minColor, maxColor)) {
     return [...CHOROPLETH_SEQ[dark ? "dark" : "light"]];
   }
-  return dark
-    ? buildSequentialRamp(...darkEnds(minColor, maxColor), 5)
-    : buildSequentialRamp(
-        // identical ends are a deliberate constant ramp: do not split them
-        minColor.toLowerCase() === maxColor.toLowerCase()
-          ? minColor
-          : lightLow(minColor),
-        maxColor,
-        5,
-      );
+  if (dark) return buildSequentialRamp(...darkEnds(minColor, maxColor), 5);
+  // identical ends are a deliberate constant ramp: do not split them
+  const low =
+    minColor.toLowerCase() === maxColor.toLowerCase()
+      ? minColor
+      : lightLow(minColor);
+  return buildSequentialRamp(low, maxColor, 5);
 }
 
 /**
