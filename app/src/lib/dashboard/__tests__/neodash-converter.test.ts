@@ -1411,8 +1411,8 @@ describe("convertNeoDashWithNotes — defaultConnectionId", () => {
 });
 
 describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
-  const tableWith = (actionsRules: Record<string, unknown>[]) =>
-    makeNeoDash([
+  const tableWith = (actionsRules: Record<string, unknown>[]) => {
+    const nd = makeNeoDash([
       makeReport({
         type: "table",
         title: "Standard selection",
@@ -1420,6 +1420,9 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
         settings: { actionsRules },
       }),
     ]);
+    nd.pages.push({ title: "Page 2", reports: [] });
+    return nd;
+  };
   const setVar = (
     field: string,
     value: string,
@@ -1437,7 +1440,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
     const ca = (
       exp.layout.pages[0].widgets[0].settings as Record<string, unknown>
     ).clickAction as { rules?: Record<string, unknown>[] } | undefined;
-    return { rules: ca?.rules, clickAction: ca, notes };
+    return { rules: ca?.rules, clickAction: ca, notes, exp };
   };
 
   it("imports every rule of the report and notes nothing dropped", () => {
@@ -1470,7 +1473,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
     const { rules, notes } = rulesOf(
       tableWith([
         setVar("A", "A", "pa"),
-        { condition: "Click", field: "B", customization: "set page" },
+        { condition: "Click", field: "B", customization: "do something weird" },
       ]),
     );
     expect(rules).toHaveLength(1);
@@ -1484,11 +1487,12 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
   });
 
   it("a navigate rule on a column imports beside a parameter rule (#2649)", () => {
-    const { rules, notes, clickAction } = rulesOf(
+    const { rules, notes, clickAction, exp } = rulesOf(
       tableWith([
         {
           field: "Name",
-          customization: { type: "navigate", pageId: "p2" },
+          value: "1/Page 2",
+          customization: "set page",
         },
         setVar("Select", "uid", "model"),
       ]),
@@ -1499,7 +1503,7 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
       ["navigate-to-page", "Name"],
       ["set-parameter", "Select"],
     ]);
-    expect(rules?.[0].targetPageId).toBe("p2");
+    expect(rules?.[0].targetPageId).toBe(exp.layout.pages[1].id);
     expect(notes.some((n) => /dropped/.test(n))).toBe(false);
   });
 
@@ -1540,7 +1544,11 @@ describe("convertNeoDashWithNotes — multi-rule click actions (#882)", () => {
         query: "MATCH (n) RETURN n",
         settings: {
           actionsRules: [
-            { condition: "Click", field: "A", customization: "set page" },
+            {
+              condition: "Click",
+              field: "A",
+              customization: "do something weird",
+            },
           ],
         },
       }),
@@ -1987,5 +1995,108 @@ describe("convertNeoDashWithNotes — an empty default means all (#2683)", () =>
       expect(o.optional).toBeUndefined();
       expect(o.emptyValue).toBeUndefined();
     }
+  });
+});
+
+describe("convertNeoDashWithNotes — set page actions (#2637)", () => {
+  const twoPages = (type: string, rule: Record<string, unknown>) => ({
+    title: "D",
+    version: "2.4",
+    pages: [
+      {
+        title: "Overview",
+        reports: [
+          makeReport({ type, title: "W", settings: { actionsRules: [rule] } }),
+        ],
+      },
+      { title: "Detail", reports: [] },
+    ],
+  });
+  const setPage = (value: string) => ({
+    condition: "Click",
+    field: "name",
+    value,
+    customization: "set page",
+  });
+  const run = (type: string, rule: Record<string, unknown>) => {
+    const { export: exp, notes } = convertNeoDashWithNotes(
+      twoPages(type, rule),
+    );
+    const widget = exp.layout.pages[0].widgets[0];
+    return {
+      widget,
+      detailId: exp.layout.pages[1].id,
+      notes,
+      clickAction: (widget.settings as Record<string, unknown>).clickAction as
+        Record<string, unknown> | undefined,
+    };
+  };
+
+  it("a chart's set page action targets the imported page", () => {
+    const { clickAction, detailId, notes } = run("bar", setPage("1/Detail"));
+    expect(clickAction).toEqual({
+      type: "navigate-to-page",
+      targetPageId: detailId,
+    });
+    expect(notes.some((n) => /dropped/.test(n))).toBe(false);
+  });
+
+  it("a table's set page action is a rule on the field column", () => {
+    const { clickAction, detailId } = run("table", setPage("1/Detail"));
+    expect(clickAction).toMatchObject({
+      type: "navigate-to-page",
+      rules: [
+        {
+          type: "navigate-to-page",
+          triggerColumn: "name",
+          targetPageId: detailId,
+        },
+      ],
+    });
+  });
+
+  it("finds the page by its name, whatever the number says", () => {
+    const { clickAction, detailId } = run("bar", setPage("7/Detail"));
+    expect(clickAction?.targetPageId).toBe(detailId);
+  });
+
+  it("a click on the converted widget navigates to that page", () => {
+    const { widget, detailId } = run("table", setPage("1/Detail"));
+    expect(
+      resolveClickActions(widget, { _clickedColumn: "name", name: "x" }),
+    ).toEqual({ navigateToPageId: detailId });
+  });
+
+  it.each([
+    [
+      "a value naming no page",
+      setPage("5/Nowhere"),
+      /"set page".*"5\/Nowhere"/,
+    ],
+    [
+      "an object-form navigate",
+      { field: "name", customization: { type: "navigate", pageId: "p2" } },
+      /navigate/,
+    ],
+    ["a value with no slash", setPage("Detail"), /"set page".*"Detail"/],
+    ["an empty value", setPage(""), /"set page"/],
+  ])("%s is dropped with one note", (_n, rule, pattern) => {
+    const { clickAction, notes } = run("bar", rule);
+    expect(clickAction).toBeUndefined();
+    const dropped = notes.filter((n) => pattern.test(n));
+    expect(dropped).toHaveLength(1);
+    expect(notes.filter((n) => /could not be converted/.test(n))).toHaveLength(
+      0,
+    );
+  });
+
+  it("two pages of one title: the number picks, as in NeoDash", () => {
+    const nd = twoPages("bar", setPage("2/Detail"));
+    nd.pages.push({ title: "Detail", reports: [] });
+    const { export: exp } = convertNeoDashWithNotes(nd);
+    const ca = (
+      exp.layout.pages[0].widgets[0].settings as Record<string, unknown>
+    ).clickAction as Record<string, unknown>;
+    expect(ca.targetPageId).toBe(exp.layout.pages[2].id);
   });
 });

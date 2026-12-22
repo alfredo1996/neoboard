@@ -561,4 +561,82 @@ test.describe("NeoDash legacy import", () => {
       fs.rmSync(tmpFile, { force: true });
     }
   });
+  test("an imported set page action opens the page it names (#2637)", async ({
+    authPage,
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await authPage.login(ALICE.email, ALICE.password);
+
+    const neodash = {
+      title: `Set Page Import ${uid()}`,
+      version: "2.4",
+      pages: [
+        {
+          title: "Overview",
+          reports: [
+            {
+              id: "r1",
+              title: "Movies",
+              type: "table",
+              query:
+                "MATCH (m:Movie) RETURN m.title AS name ORDER BY m.title LIMIT 20",
+              x: 0,
+              y: 0,
+              width: 12,
+              height: 6,
+              settings: {
+                actionsRules: [
+                  {
+                    condition: "Click",
+                    field: "name",
+                    value: "1/Detail",
+                    customization: "set page",
+                  },
+                ],
+              },
+              parameters: {},
+            },
+          ],
+        },
+        {
+          title: "Detail",
+          reports: [
+            {
+              id: "r2",
+              title: "Detail card",
+              type: "value",
+              query: "RETURN 7 AS value",
+              x: 0,
+              y: 0,
+              width: 6,
+              height: 4,
+              settings: {},
+              parameters: {},
+            },
+          ],
+        },
+      ],
+    };
+    const tmpFile = path.join(os.tmpdir(), `neodash-setpage-${uid()}.json`);
+    fs.writeFileSync(tmpFile, JSON.stringify(neodash));
+
+    let importedId: string | undefined;
+    try {
+      await importNeoDashFile(page, tmpFile, (id) => {
+        importedId = id;
+      });
+      const row = page.locator("tbody tr").filter({ hasText: "Apollo 13" });
+      await expect(row.first()).toBeVisible({ timeout: 30_000 });
+      await row.first().locator("td").first().locator("button").click();
+      await expect(
+        page.getByRole("tab", { name: "Detail", exact: true }),
+      ).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    } finally {
+      if (importedId) {
+        await page.request.delete(`/api/dashboards/${importedId}`);
+      }
+      fs.rmSync(tmpFile, { force: true });
+    }
+  });
 });

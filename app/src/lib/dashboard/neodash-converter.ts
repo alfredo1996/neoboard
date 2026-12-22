@@ -76,6 +76,7 @@ function convertReportActions(
   notes?: string[],
   widgetTitle?: string,
   isTable = false,
+  pageTargets: PageTarget[] = [],
 ): Record<string, unknown> | undefined {
   if (!Array.isArray(settings.actionsRules)) return undefined;
   // A null or non-object entry is not a rule.
@@ -83,7 +84,12 @@ function convertReportActions(
     (r): r is Record<string, unknown> => !!r && typeof r === "object",
   );
   const name = widgetTitle ?? "Untitled widget";
-  const rules = isTable ? withoutRowChecks(objects, name, notes) : objects;
+  const rules = withPageTargets(
+    isTable ? withoutRowChecks(objects, name, notes) : objects,
+    name,
+    pageTargets,
+    notes,
+  );
   if (rules.length === 0) return undefined;
 
   if (!isTable) {
@@ -144,6 +150,51 @@ function withoutRowChecks(
       `"${name}": dropped a row-checkbox rule — tables have no row checkboxes`,
     );
     return false;
+  });
+}
+
+/** An imported page, as a NeoDash "set page" rule names it. */
+interface PageTarget {
+  number: number;
+  name: string;
+  id: string;
+}
+
+// NeoDash finds a "set page" page by the name after the slash, then by the whole
+// "<number>/<name>" (getPageFromPageNames). A rule that finds none, and the
+// object-form navigate (its pageId cannot be mapped, #2637), are named and set
+// aside; a match becomes a navigate rule on the imported page's new id.
+function withPageTargets(
+  rules: Record<string, unknown>[],
+  name: string,
+  pages: PageTarget[],
+  notes?: string[],
+): Record<string, unknown>[] {
+  return rules.flatMap((rule) => {
+    const c = rule.customization;
+    if (c && typeof c === "object") {
+      if ((c as Record<string, unknown>).type !== "navigate") return [rule];
+      notes?.push(
+        `"${name}": dropped a navigate action — its page id cannot be mapped`,
+      );
+      return [];
+    }
+    if (c !== "set page") return [rule];
+    const value = typeof rule.value === "string" ? rule.value : "";
+    // As NeoDash: a unique name match wins, else the exact "<number>/<name>".
+    const wanted = value.split("/")[1];
+    const byName = pages.filter((p) => p.name.split("/")[0] === wanted);
+    const page =
+      byName.length === 1
+        ? byName[0]
+        : pages.find((p) => `${p.number}/${p.name}` === value);
+    if (!page) {
+      notes?.push(
+        `"${name}": dropped a "set page" action — page "${value}" not found`,
+      );
+      return [];
+    }
+    return [{ ...rule, customization: { type: "navigate", pageId: page.id } }];
   });
 }
 
@@ -460,135 +511,31 @@ export function convertNeoDashWithNotes(
   // The dashboard's own selectors, by parameter name (#2682).
   const ownSelectors = new Map<string, Record<string, unknown>[]>();
 
-  const toFiniteNumber = (value: unknown, fallback: number): number =>
-    typeof value === "number" && Number.isFinite(value) ? value : fallback;
-
-  const pages = nd.pages.map((page) => {
+  const pageTargets = nd.pages.map((page, number) => ({
+    number,
+    name: page.title,
+    id: randomId(),
+  }));
+  const pages = nd.pages.map((page, pageIndex) => {
     const widgets: DashboardWidget[] = [];
     const gridLayout: GridLayoutItem[] = [];
 
     for (const report of page.reports) {
-      const originalType = report.type;
-      // The type says `title: string`, but NeoDash exports can omit it and
-      // the notes used to print "undefined".
-      const title = report.title ?? "Untitled widget";
-      if (UNSUPPORTED_TYPES.has(originalType)) {
-        notes.push(
-          '"' +
-            title +
-            '" (' +
-            originalType +
-            ") → unsupported in NeoBoard, skipped",
-        );
-        continue;
-      }
-      const widgetId = randomId();
-      const chartType = CHART_TYPE_MAP[originalType] ?? "json";
-
-      // Track downgrades
-      if (DOWNGRADED_TYPES[originalType]) {
-        notes.push(
-          '"' +
-            title +
-            '" (' +
-            originalType +
-            ") → " +
-            DOWNGRADED_TYPES[originalType],
-        );
-      }
-      if (!CHART_TYPE_MAP[originalType]) {
-        notes.push(
-          '"' + title + '" (unknown type "' + originalType + '") → JSON Viewer',
-        );
-      }
-
-      // Convert settings
-      const reportSettings = report.settings ?? {};
-      const clickAction = convertReportActions(
-        reportSettings,
+      const converted = convertReport(
+        report,
+        defaultConnectionId,
+        pageTargets,
         notes,
-        report.title,
-        chartType === "table",
+        ownSelectors,
       );
-      const stylingConfig = convertStyleRules(reportSettings);
-      const refreshSettings = convertRefreshRate(reportSettings);
-      const paramDefaults = convertParameterDefaults(reportSettings);
-
-      // Markdown and iframe widgets are content-only: NeoDash stored the
-      // body / URL in `report.query`; NeoBoard reads it from
-      // `settings.chartOptions` (card-container, editor), so move it there
-      // and leave the widget's query empty (#2681).
-      const isMarkdown = chartType === "markdown";
-      const isContentOnly = isMarkdown || chartType === "iframe";
-      if (isMarkdown && report.query) {
-        notes.push('Imported markdown content for "' + report.title + '"');
+      if (converted) {
+        widgets.push(converted.widget);
+        gridLayout.push(converted.item);
       }
-
-      // Options NeoBoard reads from `settings.chartOptions`, not the root.
-      const selector =
-        chartType === "parameter-select"
-          ? convertSelector(report.query, reportSettings)
-          : undefined;
-      const chartOptions = {
-        ...selector,
-        // NeoDash "area" chart type → line with area fill
-        ...(originalType === "area" ? { area: true } : {}),
-        // NeoDash bar `groupMode` → NeoBoard `stackMode` (#1684). NeoDash
-        // defaults an unset groupMode to "stacked", so only an explicit
-        // "grouped" opts out; gated on the bar type so a stray key elsewhere
-        // doesn't stack a non-bar.
-        ...(originalType === "bar" && reportSettings.groupMode !== "grouped"
-          ? { stackMode: "stacked" }
-          : {}),
-        ...(isMarkdown
-          ? { content: convertParamSyntax(report.query ?? "") }
-          : {}),
-        ...(chartType === "iframe"
-          ? { url: convertParamSyntax(report.query ?? "") }
-          : {}),
-      };
-
-      widgets.push({
-        id: widgetId,
-        chartType,
-        connectionId: defaultConnectionId,
-        query:
-          isContentOnly || selector
-            ? ""
-            : convertParamSyntax(report.query ?? ""),
-        params: report.parameters ?? {},
-        settings: {
-          ...reportSettings,
-          // Preserve report title as widget title
-          ...(report.title ? { title: report.title } : {}),
-          ...(Object.keys(chartOptions).length ? { chartOptions } : {}),
-          // Mapped settings
-          ...(clickAction ? { clickAction } : {}),
-          ...(stylingConfig ? { stylingConfig } : {}),
-          ...refreshSettings,
-          ...paramDefaults,
-        },
-      });
-
-      if (selector) {
-        const name = selector.parameterName as string;
-        ownSelectors.set(name, [
-          ...(ownSelectors.get(name) ?? []),
-          chartOptions,
-        ]);
-      }
-
-      gridLayout.push({
-        i: widgetId,
-        x: toFiniteNumber(report.x, 0),
-        y: toFiniteNumber(report.y, 0),
-        w: toFiniteNumber(report.width, 4),
-        h: toFiniteNumber(report.height, 4),
-      });
     }
 
     return {
-      id: randomId(),
+      id: pageTargets[pageIndex].id,
       title: page.title,
       widgets,
       gridLayout,
@@ -643,6 +590,161 @@ export function convertNeoDashWithNotes(
     },
     notes,
   };
+}
+
+/** Notes for a report whose type NeoBoard shows as something else. */
+function noteTypeDowngrade(
+  originalType: string,
+  title: string,
+  notes: string[],
+): void {
+  if (DOWNGRADED_TYPES[originalType]) {
+    notes.push(
+      '"' +
+        title +
+        '" (' +
+        originalType +
+        ") → " +
+        DOWNGRADED_TYPES[originalType],
+    );
+  }
+  if (!CHART_TYPE_MAP[originalType]) {
+    notes.push(
+      '"' + title + '" (unknown type "' + originalType + '") → JSON Viewer',
+    );
+  }
+}
+
+/** Options NeoBoard reads from `settings.chartOptions`, not the root. */
+function buildChartOptions(
+  report: NeoDashReport,
+  chartType: string,
+  selector: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const originalType = report.type;
+  const reportSettings = report.settings ?? {};
+  const query = convertParamSyntax(report.query ?? "");
+  return {
+    ...selector,
+    // NeoDash "area" chart type → line with area fill
+    ...(originalType === "area" ? { area: true } : {}),
+    // NeoDash bar `groupMode` → NeoBoard `stackMode` (#1684). NeoDash
+    // defaults an unset groupMode to "stacked", so only an explicit
+    // "grouped" opts out; gated on the bar type so a stray key elsewhere
+    // doesn't stack a non-bar.
+    ...(originalType === "bar" && reportSettings.groupMode !== "grouped"
+      ? { stackMode: "stacked" }
+      : {}),
+    ...(chartType === "markdown" ? { content: query } : {}),
+    ...(chartType === "iframe" ? { url: query } : {}),
+  };
+}
+
+/** One NeoDash report as a widget and its grid cell; undefined when NeoBoard has no such widget. */
+function convertReport(
+  report: NeoDashReport,
+  defaultConnectionId: string,
+  pageTargets: PageTarget[],
+  notes: string[],
+  ownSelectors: Map<string, Record<string, unknown>[]>,
+): { widget: DashboardWidget; item: GridLayoutItem } | undefined {
+  const originalType = report.type;
+  // The type says `title: string`, but NeoDash exports can omit it and
+  // the notes used to print "undefined".
+  const title = report.title ?? "Untitled widget";
+  if (UNSUPPORTED_TYPES.has(originalType)) {
+    notes.push(
+      '"' +
+        title +
+        '" (' +
+        originalType +
+        ") → unsupported in NeoBoard, skipped",
+    );
+    return undefined;
+  }
+  const widgetId = randomId();
+  const chartType = CHART_TYPE_MAP[originalType] ?? "json";
+
+  noteTypeDowngrade(originalType, title, notes);
+
+  // Convert settings
+  const reportSettings = report.settings ?? {};
+  const clickAction = convertReportActions(
+    reportSettings,
+    notes,
+    report.title,
+    chartType === "table",
+    pageTargets,
+  );
+
+  // Markdown and iframe widgets are content-only: NeoDash stored the
+  // body / URL in `report.query`; NeoBoard reads it from
+  // `settings.chartOptions` (card-container, editor), so move it there
+  // and leave the widget's query empty (#2681).
+  const isMarkdown = chartType === "markdown";
+  const isContentOnly = isMarkdown || chartType === "iframe";
+  if (isMarkdown && report.query) {
+    notes.push('Imported markdown content for "' + report.title + '"');
+  }
+
+  // Options NeoBoard reads from `settings.chartOptions`, not the root.
+  const selector =
+    chartType === "parameter-select"
+      ? convertSelector(report.query, reportSettings)
+      : undefined;
+  const chartOptions = buildChartOptions(report, chartType, selector);
+
+  const widget: DashboardWidget = {
+    id: widgetId,
+    chartType,
+    connectionId: defaultConnectionId,
+    query:
+      isContentOnly || selector ? "" : convertParamSyntax(report.query ?? ""),
+    params: report.parameters ?? {},
+    settings: {
+      ...reportSettings,
+      // Preserve report title as widget title
+      ...(report.title ? { title: report.title } : {}),
+      ...(Object.keys(chartOptions).length ? { chartOptions } : {}),
+      ...mappedSettings(reportSettings, clickAction),
+    },
+  };
+
+  if (selector) {
+    const name = selector.parameterName as string;
+    ownSelectors.set(name, [...(ownSelectors.get(name) ?? []), chartOptions]);
+  }
+
+  const item = gridItem(report, widgetId);
+  return { widget, item };
+}
+
+/** The settings NeoBoard derives from a report's own: click action, styling, refresh, defaults. */
+function mappedSettings(
+  reportSettings: Record<string, unknown>,
+  clickAction: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const stylingConfig = convertStyleRules(reportSettings);
+  return {
+    ...(clickAction ? { clickAction } : {}),
+    ...(stylingConfig ? { stylingConfig } : {}),
+    ...convertRefreshRate(reportSettings),
+    ...convertParameterDefaults(reportSettings),
+  };
+}
+
+function gridItem(report: NeoDashReport, id: string): GridLayoutItem {
+  return {
+    i: id,
+    x: toFiniteNumber(report.x, 0),
+    y: toFiniteNumber(report.y, 0),
+    w: toFiniteNumber(report.width, 4),
+    h: toFiniteNumber(report.height, 4),
+  };
+}
+
+function toFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 /**
