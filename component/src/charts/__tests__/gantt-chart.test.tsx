@@ -201,6 +201,17 @@ describe("GanttChart", () => {
       expect(xAxis.axisLabel.formatter.year).toBe("{yyyy}");
     });
 
+    it("skips a time-axis label that would overlap its neighbour (#2705)", () => {
+      const start = new Date(2026, 11, 25, 9, 0).getTime();
+      const spans = [
+        { data: sampleData },
+        { data: [{ task: "A", start, end: start + 20 * 86400000 }] },
+      ];
+      for (const props of spans) {
+        expect(optionOf(props).xAxis.axisLabel.hideOverlap).toBe(true);
+      }
+    });
+
     it("shows whole names, with no hard-coded 60/100 budget", () => {
       const { yAxis } = optionOf({ data: sampleData });
       expect(yAxis.axisLabel.width).toBeUndefined();
