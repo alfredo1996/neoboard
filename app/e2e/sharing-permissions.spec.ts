@@ -154,6 +154,49 @@ test.describe("Dashboard sharing — CRUD + permission matrix", () => {
     }
   });
 
+  test("3b. a long email is clipped before the role select, and stays readable in a tooltip (#1776)", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await setupAliceDashboard(
+      page,
+      `Share Test 3b ${uid()}`,
+    );
+    const email = `alexandra.montgomery-fitzgerald-${uid()}@neoboard.local`;
+    const created = await page.request.post("/api/users", {
+      data: {
+        name: "Alexandra Montgomery-Fitzgerald",
+        email,
+        password: "password123",
+      },
+    });
+    expect(created.status()).toBe(201);
+    const userId: string = (await created.json()).data.id;
+    try {
+      await page.request.post(`/api/dashboards/${id}/share`, {
+        data: { email, role: "viewer" },
+      });
+      await openSharingPanel(page, id);
+      const trigger = page.locator(`[aria-label="Role for ${email}"]`);
+      await expect(trigger).toBeVisible({ timeout: 10_000 });
+
+      const label = page.locator(`[title*="${email}"]`);
+      await expect(label).toBeVisible();
+      const [labelBox, triggerBox] = await Promise.all([
+        label.boundingBox(),
+        trigger.boundingBox(),
+      ]);
+      expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(triggerBox!.x);
+      const clipped = await label.evaluate((el) => ({
+        overflows: el.scrollWidth > el.clientWidth,
+        ellipsis: getComputedStyle(el).textOverflow,
+      }));
+      expect(clipped).toEqual({ overflows: true, ellipsis: "ellipsis" });
+    } finally {
+      await page.request.delete(`/api/users/${userId}`);
+      await cleanup();
+    }
+  });
+
   test("4. revoke share removes user from the list", async ({ page }) => {
     const { id, cleanup } = await setupAliceDashboard(
       page,

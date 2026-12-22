@@ -138,8 +138,16 @@ export function DashboardAssignPanel({
             key={share.id}
             className="space-y-1 rounded border px-3 py-2 text-sm"
           >
-            <div className="flex items-center justify-between">
-              <div className="min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              {/* truncate + title: a long email is clipped, not painted under the role select (#1776) */}
+              <div
+                className="min-w-0 flex-1 truncate"
+                title={
+                  share.userName
+                    ? `${share.userName} (${share.userEmail})`
+                    : (share.userEmail ?? undefined)
+                }
+              >
                 <span className="font-medium">
                   {share.userName ?? share.userEmail}
                 </span>
