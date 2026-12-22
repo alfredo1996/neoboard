@@ -29,13 +29,16 @@ export function ShareRow({
   onRoleChange,
   onRemove,
 }: ShareRowProps) {
-  const title = name ? `${name} (${email})` : (email ?? undefined);
+  const who = name || email || undefined;
+  const label = email || name || undefined;
+  const both = Boolean(name && email);
+  const title = both ? `${name} (${email})` : who;
   return (
     <div className="space-y-1 rounded border px-3 py-2 text-sm">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1 truncate" title={title}>
-          <span className="font-medium">{name ?? email}</span>
-          {name && (
+          <span className="font-medium">{who}</span>
+          {both && (
             <span className="ml-1 text-xs text-muted-foreground">
               ({email})
             </span>
@@ -48,7 +51,7 @@ export function ShareRow({
           >
             <SelectTrigger
               className="h-7 w-24 text-xs"
-              aria-label={`Role for ${email}`}
+              aria-label={`Role for ${label}`}
             >
               <SelectValue />
             </SelectTrigger>
@@ -61,7 +64,7 @@ export function ShareRow({
             variant="danger"
             size="icon-sm"
             onClick={onRemove}
-            aria-label={`Remove ${email}`}
+            aria-label={`Remove ${label}`}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
