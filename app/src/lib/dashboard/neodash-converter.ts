@@ -76,6 +76,7 @@ function convertReportActions(
   notes?: string[],
   widgetTitle?: string,
   isTable = false,
+  pageTargets: PageTarget[] = [],
 ): Record<string, unknown> | undefined {
   if (!Array.isArray(settings.actionsRules)) return undefined;
   // A null or non-object entry is not a rule.
@@ -83,7 +84,12 @@ function convertReportActions(
     (r): r is Record<string, unknown> => !!r && typeof r === "object",
   );
   const name = widgetTitle ?? "Untitled widget";
-  const rules = isTable ? withoutRowChecks(objects, name, notes) : objects;
+  const rules = withPageTargets(
+    isTable ? withoutRowChecks(objects, name, notes) : objects,
+    name,
+    pageTargets,
+    notes,
+  );
   if (rules.length === 0) return undefined;
 
   if (!isTable) {
@@ -144,6 +150,48 @@ function withoutRowChecks(
       `"${name}": dropped a row-checkbox rule — tables have no row checkboxes`,
     );
     return false;
+  });
+}
+
+/** An imported page, as a NeoDash "set page" rule names it. */
+interface PageTarget {
+  number: number;
+  name: string;
+  id: string;
+}
+
+// NeoDash finds a "set page" page by the name after the slash, then by the whole
+// "<number>/<name>" (getPageFromPageNames). A rule that finds none, and the
+// object-form navigate (its pageId cannot be mapped, #2637), are named and set
+// aside; a match becomes a navigate rule on the imported page's new id.
+function withPageTargets(
+  rules: Record<string, unknown>[],
+  name: string,
+  pages: PageTarget[],
+  notes?: string[],
+): Record<string, unknown>[] {
+  return rules.flatMap((rule) => {
+    const c = rule.customization;
+    if (c && typeof c === "object") {
+      if ((c as Record<string, unknown>).type !== "navigate") return [rule];
+      notes?.push(
+        `"${name}": dropped a navigate action — its page id cannot be mapped`,
+      );
+      return [];
+    }
+    if (c !== "set page") return [rule];
+    const value = typeof rule.value === "string" ? rule.value : "";
+    const wanted = value.slice(value.indexOf("/") + 1);
+    const page =
+      pages.find((p) => p.name === wanted) ??
+      pages.find((p) => `${p.number}/${p.name}` === value);
+    if (!page) {
+      notes?.push(
+        `"${name}": dropped a "set page" action — page "${value}" not found`,
+      );
+      return [];
+    }
+    return [{ ...rule, customization: { type: "navigate", pageId: page.id } }];
   });
 }
 
@@ -463,7 +511,12 @@ export function convertNeoDashWithNotes(
   const toFiniteNumber = (value: unknown, fallback: number): number =>
     typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-  const pages = nd.pages.map((page) => {
+  const pageTargets = nd.pages.map((page, number) => ({
+    number,
+    name: page.title,
+    id: randomId(),
+  }));
+  const pages = nd.pages.map((page, pageIndex) => {
     const widgets: DashboardWidget[] = [];
     const gridLayout: GridLayoutItem[] = [];
 
@@ -509,6 +562,7 @@ export function convertNeoDashWithNotes(
         notes,
         report.title,
         chartType === "table",
+        pageTargets,
       );
       const stylingConfig = convertStyleRules(reportSettings);
       const refreshSettings = convertRefreshRate(reportSettings);
@@ -588,7 +642,7 @@ export function convertNeoDashWithNotes(
     }
 
     return {
-      id: randomId(),
+      id: pageTargets[pageIndex].id,
       title: page.title,
       widgets,
       gridLayout,
