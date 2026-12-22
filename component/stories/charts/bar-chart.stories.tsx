@@ -183,6 +183,19 @@ export const EmptyState: Story = {
   },
 };
 
+/** ECharts paints the loading mask on the canvas, so there is no DOM to assert. */
+export const Loading: Story = {
+  args: { data: productData, loading: true },
+};
+
+export const ErrorState: Story = {
+  args: { data: productData, error: new Error("Query timed out after 30s") },
+  play: async ({ canvasElement }) => {
+    const alert = await within(canvasElement).findByRole("alert");
+    await expect(alert).toHaveTextContent("Query timed out after 30s");
+  },
+};
+
 export const WithPalette: Story = {
   args: {
     data: stackedData,

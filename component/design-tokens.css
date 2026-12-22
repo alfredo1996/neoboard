@@ -530,7 +530,13 @@ html {
 
 /* The container is the basemap when Tile Layer is "none" (#1685), and shows
    through while tiles load otherwise. Leaflet paints it #ddd — a light-grey
-   slab on a charcoal dashboard. */
+   slab on a charcoal dashboard. Light mode takes the card colour, the ground
+   every other chart's "No data" sits on (#2704). `:root` lifts it above
+   Leaflet's own `.leaflet-container`, which loads after this file. */
+:root .leaflet-container {
+  background-color: hsl(var(--card));
+}
+
 .dark .leaflet-container {
   background-color: hsl(220 13% 11%);
 }

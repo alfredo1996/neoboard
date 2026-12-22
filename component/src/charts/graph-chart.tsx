@@ -804,10 +804,10 @@ function GraphChartInner({
   if (!nodes.length) {
     return (
       <div
-        className={`flex h-full w-full items-center justify-center bg-muted/20 rounded ${className ?? ""}`}
+        className={`flex h-full w-full items-center justify-center rounded ${className ?? ""}`}
       >
         <div className="text-center text-muted-foreground p-6">
-          <p className="text-sm font-medium">No graph data</p>
+          <p className="text-sm font-normal">No graph data</p>
           <p className="text-xs mt-1">
             Query must return nodes and relationships. Return the graph elements
             themselves, not only their properties.
@@ -1071,10 +1071,10 @@ function GraphChartInner({
 
       {!layoutReady && nodes.length > 0 && (
         <div
-          className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]"
+          className="absolute inset-0 z-20 flex items-center justify-center bg-card/60"
           data-testid="graph-loading-overlay"
         >
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
         </div>
       )}
 

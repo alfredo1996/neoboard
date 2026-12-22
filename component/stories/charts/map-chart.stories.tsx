@@ -325,13 +325,16 @@ export const Empty: Story = {
     zoom: 2,
   },
   // The map itself still mounts — "no rows" is not an error — but nothing is
-  // plotted, and no invalid-coordinate notice is shown.
+  // plotted, the "No data" status says so and no invalid-coordinate notice is shown.
   play: async ({ canvasElement }) => {
     await waitFor(() =>
       expect(canvasElement.querySelector(".leaflet-container")).not.toBeNull(),
     );
     expect(markerPaths(canvasElement)).toHaveLength(0);
-    expect(within(canvasElement).queryByRole("status")).toBeNull();
+    expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "No data",
+    );
+    expect(within(canvasElement).queryByText(/rows skipped/)).toBeNull();
     expect(within(canvasElement).queryByRole("alert")).toBeNull();
   },
 };

@@ -136,6 +136,26 @@ describe("MapChart", () => {
     expect(screen.queryByTestId("map-chart")).not.toBeInTheDocument();
   });
 
+  it("says No data when there are no rows (#2704)", () => {
+    render(<MapChart markers={[]} />);
+    expect(screen.getByRole("status")).toHaveTextContent("No data");
+  });
+
+  it("masks loading with the card colour (#2704)", () => {
+    const { container } = render(<MapChart loading />);
+    expect(container.querySelector(".bg-card\\/60")).not.toBeNull();
+  });
+
+  it("draws the 20px spinner the graph overlay draws (#2704)", () => {
+    const { container } = render(<MapChart loading />);
+    expect(container.querySelector(".animate-spin")).toHaveClass("h-5", "w-5");
+  });
+
+  it("does not say No data while loading", () => {
+    render(<MapChart markers={[]} loading />);
+    expect(screen.queryByText("No data")).not.toBeInTheDocument();
+  });
+
   it("renders loading overlay when loading", () => {
     const { container } = render(<MapChart loading />);
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();

@@ -64,6 +64,21 @@ describe("GraphChart", () => {
     expect(screen.queryByTestId("nvl-wrapper")).not.toBeInTheDocument();
   });
 
+  it("empty state reads like the other charts: regular weight, no tint (#2704)", () => {
+    const { container } = render(<GraphChart nodes={[]} edges={[]} />);
+    expect(screen.getByText("No graph data")).not.toHaveClass("font-medium");
+    expect((container.firstChild as HTMLElement).className).not.toMatch(
+      /bg-muted/,
+    );
+  });
+
+  it("loading overlay is the same mask as the other charts, no blur (#2704)", () => {
+    render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
+    expect(screen.getByTestId("graph-loading-overlay").className).not.toMatch(
+      /backdrop-blur/,
+    );
+  });
+
   it("empty state tells the user what to return, without naming a connector (#1895)", () => {
     // The exact copy is the assertion: it names a data shape, not a connector.
     const { container } = render(<GraphChart nodes={[]} edges={[]} />);
@@ -841,6 +856,9 @@ describe("GraphChart", () => {
     it("shows loading overlay on initial render when nodes are present", () => {
       render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
       expect(screen.getByTestId("graph-loading-overlay")).toBeInTheDocument();
+      expect(screen.getByTestId("graph-loading-overlay").className).toContain(
+        "bg-card/60",
+      );
     });
 
     it("does not show loading overlay when there are no nodes", () => {

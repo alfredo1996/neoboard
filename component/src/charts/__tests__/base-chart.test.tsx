@@ -2,6 +2,7 @@ import { render, screen, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as echartsCore from "echarts/core";
 import { BaseChart } from "../base-chart";
+import { INK, SURFACE_COLOR } from "../theme";
 import { getPaletteColors } from "../palettes";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
@@ -102,6 +103,48 @@ describe("BaseChart", () => {
   it("shows loading state", () => {
     render(<BaseChart options={{}} loading />);
     expect(mockShowLoading).toHaveBeenCalled();
+  });
+
+  it("masks loading with the card surface and a neutral spinner (#2704)", () => {
+    render(<BaseChart options={{}} loading />);
+    const opts = mockShowLoading.mock.calls.at(-1)?.[1] as {
+      maskColor: string;
+      color: string;
+    };
+    expect(opts.maskColor.toLowerCase()).toMatch(
+      new RegExp(`^${SURFACE_COLOR.light}`, "i"),
+    );
+    expect(opts.color).toBe(INK.light.ink3);
+  });
+
+  it("draws the same 20px, 2px-ring spinner as the graph overlay (#2704)", () => {
+    render(<BaseChart options={{}} loading />);
+    expect(mockShowLoading.mock.calls.at(-1)?.[1]).toMatchObject({
+      spinnerRadius: 10,
+      lineWidth: 2,
+    });
+  });
+
+  it("masks loading with the dark card surface in dark mode (#2704)", () => {
+    document.documentElement.classList.add("dark");
+    try {
+      render(<BaseChart options={{}} loading />);
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+    const opts = mockShowLoading.mock.calls.at(-1)?.[1] as {
+      maskColor: string;
+      color: string;
+    };
+    expect(opts.maskColor.toLowerCase()).toMatch(
+      new RegExp(`^${SURFACE_COLOR.dark}`, "i"),
+    );
+    expect(opts.color).toBe(INK.dark.ink3);
+  });
+
+  it("draws the error card on the card colour, not a destructive wash (#2704)", () => {
+    render(<BaseChart options={{}} error={new Error("boom")} />);
+    expect(screen.getByRole("alert").className).not.toContain("bg-destructive");
   });
 
   it("hides loading when loading prop is false", () => {

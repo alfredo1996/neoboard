@@ -99,8 +99,9 @@ describe("documentation accuracy", () => {
       [
         "chart modules",
         /BaseChart \+ (\d+) types/,
-        // charts/ holds base-chart.tsx plus one module per chart type.
-        () => countFiles("component/src/charts") - 1,
+        // One `<type>-chart.tsx` module per chart type, plus base-chart.tsx.
+        // Shared pieces (chart-error-card.tsx, #2704) are not chart types.
+        () => countFiles("component/src/charts", "-chart.tsx") - 1,
       ],
     ])("%s", (_label, pattern, actual) => {
       const match = readDoc("ARCHITECTURE.md").match(pattern);

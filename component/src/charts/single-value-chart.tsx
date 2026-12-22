@@ -1,5 +1,5 @@
-import { TriangleAlert } from "lucide-react";
 import { useFormatLocale } from "../lib/format-locale";
+import { ChartErrorCard } from "./chart-error-card";
 import { cn } from "@/lib/utils";
 import type { StylingRule } from "./styling-rule";
 import { resolveStylingRuleColor } from "./styling-rule";
@@ -72,20 +72,9 @@ function SingleValueChart({
   const locale = useFormatLocale();
   if (error) {
     return (
-      <div
-        className={cn(
-          "flex min-h-[120px] flex-col items-center justify-center gap-2",
-          className,
-        )}
-      >
-        <TriangleAlert
-          className="h-6 w-6 text-destructive opacity-80"
-          aria-hidden
-        />
-        <span className="text-sm text-destructive" role="alert">
-          {error.message}
-        </span>
-      </div>
+      <ChartErrorCard className={cn("min-h-[120px]", className)}>
+        {error.message}
+      </ChartErrorCard>
     );
   }
 
