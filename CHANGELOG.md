@@ -10,6 +10,51 @@ NeoBoard versioning resets at **1.0.0**.
 > 1.0.0 to 1.6.0 were never tagged or published: each was a release branch consolidated into `dev`, and the date
 > beside it, where there is one, is the date of that consolidation.
 
+## [1.10.1] — 2026-12-22 — Chart polish and filter fixes
+
+NeoBoard 1.10.1 is the polish release after 1.10: charts read the same way in light and dark, the filter bar shows the right label sooner, a PostgreSQL Model reaches every schema the role can read, and the one-line installer and CLI say what they need. It has no new migrations.
+
+### Added
+
+- **The date selectors speak Italian on an Italian dashboard.** Their empty text, the range picker's placeholders, the year row and the presets follow the dashboard's language, with Italian as the first besides English (#2668).
+- **A migration leaves a trace.** A successful migration says how many it applied, in the log at boot (`migrations_applied`), from `npm run db:migrate` and from `neoboard db migrate`, instead of staying silent (#2565).
+
+### Changed
+
+- **A PostgreSQL Model lists every schema the role can read.** A table outside `public` reaches the Model, Build and Describe, named `schema.table`, and Build quotes the two parts separately. System schemas stay out, and so do tables an extension owns and inheritance children (for example Timescale chunks); the parent table stays. Column-level `SELECT` still lists only the granted columns (#2718).
+- **Gauge decimals follow the value.** The gauge prints the value's own decimals, as Single Value does, so `95` is no longer `95.0`. A new Decimal Places option sets a fixed number of places when you want one (#2712).
+- **Sankey nodes and flows take palette colours** instead of one grey, and the widget's palette setting now applies to them (#2700).
+- **The sunburst's outer rings are quieter steps of their parent's hue.** On a dark card the children were brown; they are now pale steps of the parent's colour in both themes, at every depth (#2703).
+- **Empty and error states look the same on every chart.** The render-error overlay, the map's No data and the empty state share one look (#2704).
+- **Chart type and colour are consistent.** Axis titles are muted 12px regular like the tick labels (#2706). The gauge figure and the donut centre use the theme's font, ink and weight (#2707).
+- **Choropleth colours read at both ends.** On the light map the no-data regions are a clearer grey (#2713); on the dark map the lowest values no longer sink into the dark card (#2710). In light a custom colour ramp stays exactly as set; in dark its lowest end is lifted until it clears the no-data grey by 2:1 (was 1.5:1).
+- **Component defaults with no effect on a dashboard.** The line chart's area default (#2702) and Single Value's own error and loading card (#2704) change what Storybook shows; a dashboard line chart still fills only with Fill Area on.
+- **A graph node with no label is drawn in the theme's neutral grey**, not the graph library's yellow (#2711).
+
+### Fixed
+
+- **A filter chip shows the option's label, not the raw value.** This holds even for a selector whose page is not open yet, and a table click shows the selector option's label, with the clicked text only as a fallback until the label query answers. After a click that navigates, the label is asked for first, ahead of cards still queued on the page you left; a card already running can still delay it (#2655, #2733).
+- **The date range selector stays open until the second day is clicked**, so a range no longer takes two openings (#2652).
+- **Test Seed Query runs while an optional parent filter is empty**, as the dashboard does (#2694).
+- **A widget on another database is not offered the default database's names.** The query editor's autocomplete and concept suggestions keep only the language's keywords there, and the MCP `get_schema` answer carries `scope: "default database"` to say which database it describes (#2686).
+- **A NeoDash "set page" action opens the imported page it names.** A page that matches nothing is dropped with a note in the import report, and an imported navigate action no longer points at a page that does not exist (#2637).
+- **Date labels on a time axis no longer run into each other** (#2705).
+- **Chart labels stay inside their slice and apart from each other** in pie, sunburst, Sankey and choropleth; a label that does not fit its arc is cut with an ellipsis instead of hidden (#2708).
+- **A horizontal bar chart lists the rows top-down**, in the query's order (#2709).
+- **A long email in the Sharing panel is clipped before the role select**, so it no longer runs under it (#1776).
+- **The one-line installer stops before downloading when Docker Compose is older than 2.3**, with the same 2.3 requirement `neoboard doctor` checks, instead of failing later at setup (#2611).
+- **`install.sh` leaves a clone clean**, so the next `git pull` or checkout of a newer release works (#2614).
+- **`neoboard status` on a one-line install shows its version** and no false "no journal found" migrations line (#2617).
+- **`neoboard demo seed`, `list` and `reset` on a one-line install say they need a checkout**, as the other checkout-only commands do, instead of a module error (#2762). The Tour page and the CLI reference say the same for `demo`, `dev`, `plugin` and `db seed` (#2619).
+
+### Upgrading
+
+- No new migrations: nothing to run. The Helm chart's `appVersion` is 1.10.1.
+- A PostgreSQL Model now names a table outside `public` as `schema.table`, and a `public` table whose name contains `.` or `"` is written in quotes. A saved Build pick or Model description keyed on the old bare name stops matching for that table: pick or describe it once more. The Model also no longer lists tables an extension owns in `public` (for example PostGIS's `spatial_ref_sys`), inheritance children in `public`, and tables or columns the role can only `INSERT`, `UPDATE` or `REFERENCES`; a saved pick or description on one of those goes with it (#2718).
+- The one-line installer needs Docker Compose 2.3 or later and stops before downloading when it is older; the CLI already asked for it in `neoboard doctor` (#2611).
+- An `install.sh` run from a clone now uses `npm ci`, so it no longer rewrites `package-lock.json` (#2614). If an earlier run left that file modified, `git checkout package-lock.json` before the next `git pull`.
+- On a one-line install, `neoboard demo`, `neoboard demo seed`, `list` and `reset`, `dev`, `plugin` and `db seed` need a checkout of the source (#2762, #2619).
+
 ## [1.10.0] — 2026-12-18 — Build, Describe and assistants
 
 NeoBoard 1.10 writes a widget's query for you, from picks on a map of your data (Build) or from a sentence (Describe), and lets an assistant read your dashboards over a read-only MCP server. It also brings a pinned filter bar with clearer selectors, a more faithful NeoDash import, dashboard tags and live system settings.
