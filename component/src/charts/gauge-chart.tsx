@@ -17,6 +17,7 @@ import {
   parseGaugeThresholdZones,
 } from "./chart-utils";
 import {
+  CHART_FONT_FAMILY,
   HASTINGS_LIGHT,
   HASTINGS_DARK,
   TODAY_LINE_COLOR,
@@ -247,8 +248,7 @@ function GaugeChart({
         valueAnimation: true,
         fontSize: compact ? 18 : 32,
         fontWeight: 600,
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontFamily: CHART_FONT_FAMILY,
         formatter: (v: number) =>
           faceText(v, decimalPlaces, prefix, suffix, locale),
         offsetCenter: [0, "-22%"],

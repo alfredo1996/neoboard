@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GaugeChart } from "../gauge-chart";
-import { TODAY_LINE_COLOR, TRACK_COLOR } from "../theme";
+import { CHART_FONT_FAMILY, TODAY_LINE_COLOR, TRACK_COLOR } from "../theme";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
@@ -90,6 +90,11 @@ describe("GaugeChart", () => {
 
   // #2228
   const series = () => mockSetOption.mock.calls[0][0].series[0];
+
+  it("sets the figure in the chart font, not a private stack (#2707)", () => {
+    render(<GaugeChart data={sampleData} />);
+    expect(series().detail.fontFamily).toBe(CHART_FONT_FAMILY);
+  });
 
   it("prints min and max at the ends of the arc", () => {
     render(<GaugeChart data={sampleData} min={0} max={8000} />);

@@ -1,7 +1,7 @@
 import { render, screen, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PieChart } from "../pie-chart";
-import { LABEL_MUTED } from "../theme";
+import { CHART_FONT_FAMILY, INK, LABEL_MUTED } from "../theme";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
@@ -201,6 +201,26 @@ describe("PieChart", () => {
     expect(optionsCall.graphic).toBeDefined();
     expect(optionsCall.graphic[0].style.text).toBe("{a|100}\n{b|Total: 100}");
   });
+
+  it.each(["light", "dark"] as const)(
+    "sets the %s donut centre in the ink token at weight 600, unit centred (#2707)",
+    (mode) => {
+      document.documentElement.classList.toggle("dark", mode === "dark");
+      render(<PieChart data={sampleData} donut donutCenterText="Orders" />);
+      document.documentElement.classList.remove("dark");
+      const style = mockSetOption.mock.calls[0][0].graphic[0].style;
+      expect(style.fill).toBe(INK[mode].ink);
+      expect(style.fontWeight).toBe(600);
+      expect(style.rich.b.align).toBe("center");
+      expect(style.rich.a.align).toBe("center");
+      for (const f of [
+        style.fontFamily,
+        style.rich.a.fontFamily,
+        style.rich.b.fontFamily,
+      ])
+        expect(f).toBe(CHART_FONT_FAMILY);
+    },
+  );
 
   it("shows auto-total in graphic when donut enabled without donutCenterText", () => {
     render(<PieChart data={sampleData} donut />);
