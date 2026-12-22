@@ -284,6 +284,9 @@ function BaseChart({
         // Card colour at 60%, spinner in the muted ink: no navy, no ECharts blue.
         maskColor: SURFACE_COLOR[theme] + "99",
         color: INK[theme].ink3,
+        // Same 20px, 2px ring as the graph overlay.
+        spinnerRadius: 10,
+        lineWidth: 2,
         zlevel: 0,
       });
     } else {

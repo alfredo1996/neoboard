@@ -117,6 +117,14 @@ describe("BaseChart", () => {
     expect(opts.color).toBe(INK.light.ink3);
   });
 
+  it("draws the same 20px, 2px-ring spinner as the graph overlay (#2704)", () => {
+    render(<BaseChart options={{}} loading />);
+    expect(mockShowLoading.mock.calls.at(-1)?.[1]).toMatchObject({
+      spinnerRadius: 10,
+      lineWidth: 2,
+    });
+  });
+
   it("masks loading with the dark card surface in dark mode (#2704)", () => {
     document.documentElement.classList.add("dark");
     try {

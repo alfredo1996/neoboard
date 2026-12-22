@@ -471,7 +471,7 @@ function MapChart({
       )}
       {loading && (
         <div className="absolute inset-0 flex items-center justify-center bg-card/60 z-[1000]">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
         </div>
       )}
     </div>

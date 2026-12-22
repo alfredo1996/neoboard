@@ -146,6 +146,11 @@ describe("MapChart", () => {
     expect(container.querySelector(".bg-card\\/60")).not.toBeNull();
   });
 
+  it("draws the 20px spinner the graph overlay draws (#2704)", () => {
+    const { container } = render(<MapChart loading />);
+    expect(container.querySelector(".animate-spin")).toHaveClass("h-5", "w-5");
+  });
+
   it("does not say No data while loading", () => {
     render(<MapChart markers={[]} loading />);
     expect(screen.queryByText("No data")).not.toBeInTheDocument();
