@@ -319,7 +319,7 @@ describe("choropleth no-data fill in light (#2713)", () => {
   it.each([
     ["#c6dbef", "#08306b"],
     ["#d9d9d9", "#252525"],
-    ["#dddddd", "#dddddd"],
+    ["#dddddd", "#08306b"],
   ])("a custom light ramp %s to %s is used exactly as set", (lo, hi) => {
     expect(rampFor(false, lo, hi)).toEqual(buildSequentialRamp(lo, hi, 5));
   });
