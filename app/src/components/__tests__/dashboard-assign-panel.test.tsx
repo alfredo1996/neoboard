@@ -54,6 +54,7 @@ vi.mock("@neoboard/components", async () => ({
   }: React.PropsWithChildren<Record<string, unknown>>) => (
     <button {...p}>{children}</button>
   ),
+  ShareRow: ({ note }: { note?: string }) => <div>{note}</div>,
   Switch: (p: Record<string, unknown>) => <input type="checkbox" {...p} />,
   Separator: () => <hr />,
 }));

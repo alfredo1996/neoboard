@@ -185,7 +185,10 @@ test.describe("Dashboard sharing — CRUD + permission matrix", () => {
         label.boundingBox(),
         trigger.boundingBox(),
       ]);
-      expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(triggerBox!.x);
+      // 8px = the row's gap-2: without it the label's box ends flush at the trigger.
+      expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(
+        triggerBox!.x - 8,
+      );
       const clipped = await label.evaluate((el) => ({
         overflows: el.scrollWidth > el.clientWidth,
         ellipsis: getComputedStyle(el).textOverflow,

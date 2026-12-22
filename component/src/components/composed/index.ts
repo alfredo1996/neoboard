@@ -2,6 +2,7 @@
 export { LoadingButton, type LoadingButtonProps } from "./loading-button";
 export { PasswordInput, type PasswordInputProps } from "./password-input";
 export { CopyButton, type CopyButtonProps } from "./copy-button";
+export { ShareRow, type ShareRowProps } from "./share-row";
 export { Combobox, type ComboboxProps, type ComboboxOption } from "./combobox";
 export {
   CreatableCombobox,
