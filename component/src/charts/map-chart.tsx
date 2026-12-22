@@ -464,12 +464,15 @@ function MapChart({
         </div>
       )}
       {!loading && markers.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 z-[1000] flex items-center justify-center text-sm font-normal text-muted-foreground">
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-0 z-[1000] flex items-center justify-center text-sm font-normal text-muted-foreground"
+        >
           No data
         </div>
       )}
       {loading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/60 z-[1000]">
+        <div className="absolute inset-0 flex items-center justify-center bg-card/60 z-[1000]">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
         </div>
       )}

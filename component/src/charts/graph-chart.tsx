@@ -1071,10 +1071,10 @@ function GraphChartInner({
 
       {!layoutReady && nodes.length > 0 && (
         <div
-          className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]"
+          className="absolute inset-0 z-20 flex items-center justify-center bg-card/60 backdrop-blur-[1px]"
           data-testid="graph-loading-overlay"
         >
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
         </div>
       )}
 

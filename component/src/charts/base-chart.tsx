@@ -31,9 +31,10 @@ import {
   HASTINGS_LIGHT,
   HASTINGS_DARK,
   CHART_FONT_FAMILY,
+  INK,
+  SURFACE_COLOR,
 } from "./theme";
 import { ChartErrorCard } from "./chart-error-card";
-import { INK, SURFACE_COLOR } from "./theme";
 import { getPaletteColors } from "./palettes";
 import { useFormatLocale } from "../lib/format-locale";
 import {

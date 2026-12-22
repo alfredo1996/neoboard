@@ -138,7 +138,12 @@ describe("MapChart", () => {
 
   it("says No data when there are no rows (#2704)", () => {
     render(<MapChart markers={[]} />);
-    expect(screen.getByText("No data")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("No data");
+  });
+
+  it("masks loading with the card colour (#2704)", () => {
+    const { container } = render(<MapChart loading />);
+    expect(container.querySelector(".bg-card\\/60")).not.toBeNull();
   });
 
   it("does not say No data while loading", () => {

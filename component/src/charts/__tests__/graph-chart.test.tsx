@@ -841,6 +841,9 @@ describe("GraphChart", () => {
     it("shows loading overlay on initial render when nodes are present", () => {
       render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
       expect(screen.getByTestId("graph-loading-overlay")).toBeInTheDocument();
+      expect(screen.getByTestId("graph-loading-overlay").className).toContain(
+        "bg-card/60",
+      );
     });
 
     it("does not show loading overlay when there are no nodes", () => {
