@@ -5,7 +5,12 @@ import { SankeyChart as ESankeyChart } from "echarts/charts";
 import { TitleComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
-import { BaseChart, useChartFontReady, useDarkMode } from "./base-chart";
+import {
+  BaseChart,
+  resolveSeriesPalette,
+  useChartFontReady,
+  useDarkMode,
+} from "./base-chart";
 import type { BaseChartProps } from "./types";
 import { useContainerSize } from "@/hooks/useContainerSize";
 import {
@@ -14,13 +19,7 @@ import {
   measureTextWidth,
   resolveItemColor,
 } from "./chart-utils";
-import {
-  FLOW_COLOR,
-  HASTINGS_DARK,
-  HASTINGS_LIGHT,
-  INK,
-  SURFACE_COLOR,
-} from "./theme";
+import { INK, SURFACE_COLOR } from "./theme";
 import type { StylingRule } from "./styling-rule";
 
 /**
@@ -85,6 +84,7 @@ function SankeyChart({
   nodeGap = 8,
   stylingRules,
   paramValues,
+  colorPalette,
   ariaDescription,
   ...rest
 }: SankeyChartProps) {
@@ -115,7 +115,7 @@ function SankeyChart({
 
     const theme = dark ? "dark" : "light";
     const horizontal = orient === "horizontal";
-    const citrine = (dark ? HASTINGS_DARK : HASTINGS_LIGHT)[0];
+    const palette = resolveSeriesPalette(colorPalette);
 
     // The first column's labels sit left of the plot and the last column's
     // right of it; ECharts clips what leaves the canvas, so the margins are
@@ -173,7 +173,12 @@ function SankeyChart({
           type: "sankey",
           orient,
           ...margins,
-          data: nodes,
+          // A per-node colour: the series-level palette never reaches a sankey
+          // node that has one, so the palette is applied here.
+          data: nodes.map((n, i) => ({
+            ...n,
+            itemStyle: { color: palette[i % palette.length] },
+          })),
           links: stylingRules?.length
             ? data.links.map((link) => {
                 const resolvedColor = resolveItemColor(
@@ -189,7 +194,7 @@ function SankeyChart({
             : data.links,
           nodeWidth: compact ? Math.max(nodeWidth - 4, 10) : nodeWidth,
           nodeGap: compact ? Math.max(nodeGap - 2, 4) : nodeGap,
-          itemStyle: { color: INK[theme].ink2, borderWidth: 0 },
+          itemStyle: { borderWidth: 0 },
           label: {
             show: showLabels && !compact,
             position: horizontal ? "right" : "top",
@@ -211,17 +216,16 @@ function SankeyChart({
           levels: horizontal
             ? [{ depth: 0, label: { position: "left" as const } }]
             : [],
-          // Visible at rest: 18% grey measured ~1.1:1 against the page.
+          // A flow takes its source node's colour, so a path can be followed.
           lineStyle: {
-            color: FLOW_COLOR[theme],
+            color: "source",
             opacity: 0.5,
             curveness: 0.5,
           },
           emphasis: {
             // The hovered flow's whole path stays; everything else fades.
             focus: "trajectory",
-            itemStyle: { color: citrine },
-            lineStyle: { color: citrine, opacity: 0.6 },
+            lineStyle: { opacity: 0.6 },
           },
         },
       ],
@@ -238,6 +242,7 @@ function SankeyChart({
     width,
     stylingRules,
     paramValues,
+    colorPalette,
     dark,
     locale,
     fontReady,

@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SankeyChart } from "../sankey-chart";
+import { resolveSeriesPalette } from "../base-chart";
+import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
@@ -65,7 +67,9 @@ describe("SankeyChart", () => {
   it("passes nodes and links to series", () => {
     render(<SankeyChart data={sampleData} />);
     const optionsCall = mockSetOption.mock.calls[0][0];
-    expect(optionsCall.series[0].data).toEqual(sampleData.nodes);
+    expect(
+      optionsCall.series[0].data.map((n: { name: string }) => n.name),
+    ).toEqual(sampleData.nodes.map((n) => n.name));
   });
 
   it("shows loading state", () => {
@@ -143,7 +147,9 @@ describe("SankeyChart", () => {
           }}
         />,
       );
-      expect(mine()?.series[0].data).toEqual([{ name: "A" }, { name: "B" }]);
+      expect(
+        mine()?.series[0].data.map((n: { name: string }) => n.name),
+      ).toEqual(["A", "B"]);
       expect(mine()?.series[0].links).toEqual([
         { source: "A", target: "B", value: 5 },
       ]);
@@ -212,21 +218,42 @@ describe("SankeyChart", () => {
     };
     const series = (): Series => mockSetOption.mock.calls[0][0].series[0];
 
-    it("draws flows grey at 50%, visible without hover", () => {
+    const nodeColors = () =>
+      (
+        series() as unknown as { data: { itemStyle: { color: string } }[] }
+      ).data.map((n) => n.itemStyle.color);
+
+    it("gives each node the next Hastings colour, in palette order", () => {
       render(<SankeyChart data={sampleData} />);
-      expect(series().lineStyle.color).toBe("#9AA3B0");
+      expect(nodeColors()).toEqual(HASTINGS_LIGHT.slice(0, 3));
+    });
+
+    it("gives the nodes the Hastings dark colours in dark mode", () => {
+      document.documentElement.classList.add("dark");
+      try {
+        render(<SankeyChart data={sampleData} />);
+        expect(nodeColors()).toEqual(HASTINGS_DARK.slice(0, 3));
+      } finally {
+        document.documentElement.classList.remove("dark");
+      }
+    });
+
+    it("takes the node colours from the widget's chosen palette", () => {
+      render(<SankeyChart data={sampleData} colorPalette="tableau" />);
+      expect(nodeColors()).toEqual(resolveSeriesPalette("tableau").slice(0, 3));
+      expect(nodeColors()).not.toEqual(HASTINGS_LIGHT.slice(0, 3));
+    });
+
+    it("draws each flow in its source node's colour at 50%", () => {
+      render(<SankeyChart data={sampleData} />);
+      expect(series().lineStyle.color).toBe("source");
       expect(series().lineStyle.opacity).toBe(0.5);
     });
 
-    it("draws nodes in ink", () => {
-      render(<SankeyChart data={sampleData} />);
-      expect(series().itemStyle.color).toBe("#525A66");
-    });
-
-    it("traces the whole path on hover and turns it citrine", () => {
+    it("traces the whole path on hover without recolouring it", () => {
       render(<SankeyChart data={sampleData} />);
       expect(series().emphasis.focus).toBe("trajectory");
-      expect(series().emphasis.lineStyle.color).toBe("#C47C08");
+      expect(series().emphasis.lineStyle.color).toBeUndefined();
     });
 
     it("puts depth 0 labels on the left and every other depth on the right", () => {

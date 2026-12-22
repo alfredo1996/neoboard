@@ -164,10 +164,7 @@ export const INK = {
   dark: { ink: "#EDEFF2", ink2: "#AEB4BE", ink3: "#959BA6" },
 } as const;
 
-/**
- * Sankey flows at rest. Drawn at 50% opacity: the board's 18% grey measured
- * about 1.1:1 against the page, so a static picture or a PNG export lost them.
- */
+/** Neutral fallback grey for graph nodes that have no palette colour. */
 export const FLOW_COLOR = {
   light: "#9AA3B0",
   dark: "#6B7480",
