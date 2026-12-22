@@ -107,6 +107,9 @@ case "$compose_v" in
   *) die "Docker Compose 2.3 or later is required, and its version could not be read. $hint_compose" ;;
 esac
 compose_major=${compose_v%%.*}
+case "$compose_major" in
+  *[!0-9]*) die "Docker Compose 2.3 or later is required, and its version could not be read. $hint_compose" ;;
+esac
 compose_minor=${compose_v#*.}
 compose_minor=${compose_minor%%.*}
 compose_minor=${compose_minor%%[!0-9]*}

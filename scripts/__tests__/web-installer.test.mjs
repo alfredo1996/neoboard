@@ -185,7 +185,7 @@ describe("web installer: failing closed", () => {
     expect(requests).toEqual([]);
   });
 
-  it.each([["2.2.3"], ["2.0.0"], ["1.29.2"], ["nonsense"], [""]])(
+  it.each([["2.2.3"], ["2.0.0"], ["1.29.2"], ["nonsense"], [""], ["2x.3"], ["2oops.2.0"]])(
     "stops before downloading when Compose reports %j, naming 2.3",
     async (v) => {
       release(VERSION);
@@ -198,6 +198,17 @@ describe("web installer: failing closed", () => {
       expect(requests).toEqual([]);
     },
   );
+
+  it("stops before downloading when docker compose exits non-zero", async () => {
+    release(VERSION);
+    const r = await install(
+      {},
+      { pathOpts: { stubs: { docker: '[ "$1" = info ] || exit 1' } } },
+    );
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/Compose 2\.3 or later/);
+    expect(requests).toEqual([]);
+  });
 
   it.each([["2.3.0"], ["v2.3.1"], ["2.10.0"], ["5.0.1"]])(
     "accepts Compose %s",
