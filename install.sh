@@ -21,7 +21,7 @@ CLI_BIN="$ROOT_DIR/cli/dist/index.js"
 # which does not exist. That failed every install from a clean clone (#1309).
 if [ ! -f "$CLI_BIN" ]; then
   echo "==> Bootstrapping NeoBoard CLI..."
-  (cd "$ROOT_DIR" && npm install && npm -w cli run build)
+  (cd "$ROOT_DIR" && npm ci && npm -w cli run build)
   echo ""
 fi
 

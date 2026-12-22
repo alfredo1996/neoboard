@@ -168,6 +168,13 @@ jobs:
         run: env -u CI NEOBOARD_BOOTSTRAP_ONLY=1 bash install.sh
         working-directory: ${{ runner.temp }}/clean-clone
 
+      - name: Assert the bootstrap left the clone clean
+        # `npm install` rewrote package-lock.json, so the next git pull refused (#2614).
+        run: |
+          out="$(git status --porcelain)"
+          [ -z "$out" ] || { echo "::error::install.sh modified the clone:"; echo "$out"; exit 1; }
+        working-directory: ${{ runner.temp }}/clean-clone
+
       - name: Assert the CLI is built and linked
         run: |
           set -euo pipefail
