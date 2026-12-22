@@ -1,6 +1,6 @@
 ---
 title: Tour NeoBoard with demo data
-description: Run neoboard demo, log in as the demo admin, walk the eight sample dashboards, then edit a widget, add a parameter, copy a link and share a dashboard.
+description: From a clone, run neoboard demo, log in as the demo admin, walk the eight sample dashboards, then edit a widget, add a parameter, copy a link and share a dashboard.
 sidebar:
   order: 3
 ---
@@ -11,7 +11,7 @@ sidebar:
     DOCS_SCREENSHOTS=1 npx playwright test --config playwright.showcase.config.ts
 */}
 
-`neoboard demo` turns a fresh checkout into a NeoBoard with data in it. It starts the stack, runs migrations, loads a movie graph into Neo4j and an e-commerce schema into PostgreSQL, creates three demo users and imports eight sample dashboards. This page runs it, walks through what you get, and covers the everyday moves: editing a widget, adding a parameter, copying a link and sharing a dashboard.
+`neoboard demo` needs a clone and turns it into a NeoBoard with data in it. It starts the stack, runs migrations, loads a movie graph into Neo4j and an e-commerce schema into PostgreSQL, creates three demo users and imports eight sample dashboards. This page runs it, walks through what you get, and covers the everyday moves: editing a widget, adding a parameter, copying a link and sharing a dashboard.
 
 ## Prerequisites
 
@@ -21,7 +21,7 @@ sidebar:
 
 ## 1. Run the demo
 
-If you already ran `install.sh` from the [install guide](/start-here/install), the CLI is on your path and `neoboard demo` is all you need. From a bare clone:
+`neoboard demo` needs a checkout of the repository: on a one-line install it stops with "needs the NeoBoard source tree". Start from a clone:
 
 ```bash
 git clone https://github.com/alfredo1996/neoboard.git
@@ -73,7 +73,7 @@ The dashboard list opens on the eight showcases:
 | **Rule-Based Styling** | One page per stylable chart, each coloured by two or three threshold rules. | PostgreSQL |
 | **Chart Playground** | Every chart, with parameter selectors as knobs for its options. | Neo4j, PostgreSQL |
 | **Chart Reference** | One page per chart type, with its customization options demonstrated. | Neo4j, PostgreSQL |
-| **Model Layer** | The Movies model at work. Person and Movie are concepts that span both databases; one selector per concept filters Cypher and SQL widgets side by side. `neoboard demo` also seeds the model itself, so [Describe your data](/using/model) shows names, descriptions, hidden id columns and both concepts. | Neo4j, PostgreSQL |
+| **Model Layer** | The Movies model at work. Person and Movie are concepts that span both databases; one selector per concept filters Cypher and SQL widgets side by side. `neoboard demo` from a clone also seeds the model itself, so [Describe your data](/using/model) shows names, descriptions, hidden id columns and both concepts. | Neo4j, PostgreSQL |
 
 Start with **Movie Highlights**:
 

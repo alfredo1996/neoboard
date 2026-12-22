@@ -2313,6 +2313,48 @@ describe("the install wording promises what the installer does (#2609)", () => {
     }
   });
 
+  const NEEDS_CLONE = /\b(?:from|needs|in) an? (?:clone|checkout)\b/i;
+
+  it("tour.mdx says every `neoboard demo` step needs a clone (#2619)", () => {
+    const sentences = read("docs/src/content/docs/start-here/tour.mdx")
+      .split(/(?<=[.!?])\s/)
+      .filter((s) => s.includes("`neoboard demo`"));
+    expect(sentences.length).toBeGreaterThan(0);
+    for (const s of sentences) expect(s).toMatch(NEEDS_CLONE);
+  });
+
+  it("commands.mdx marks every command that calls assertCheckout (#2619)", () => {
+    // The list comes from the code: each assertCheckout("<command>") caller.
+    const called = new Set();
+    for (const f of ["dev.ts", "plugin.ts", "db/seed.ts"]) {
+      const src = readFileSync(join(ROOT, "cli/src/commands", f), "utf8");
+      for (const m of src.matchAll(/assertCheckout\("([^"]+)"\)/g))
+        called.add(m[1]);
+    }
+    expect([...called].sort()).toEqual(["db seed", "dev", "plugin"]);
+    // demo runs db seed, so it is refused the same way.
+    called.add("demo");
+    const sections = read("docs/src/content/docs/cli/commands.mdx")
+      .split(/^## /m)
+      .slice(1);
+    for (const cmd of called) {
+      const mine = sections.filter((sec) => {
+        const heading = sec.split("\n")[0].trim();
+        return heading === cmd || heading.startsWith(`${cmd} `);
+      });
+      expect(mine.length, cmd).toBeGreaterThan(0);
+      for (const sec of mine) expect(sec, cmd).toMatch(NEEDS_CLONE);
+    }
+  });
+
+  it("cli/index.mdx marks the checkout-only top-level commands (#2619)", () => {
+    const rows = read("docs/src/content/docs/cli/index.mdx")
+      .split("\n")
+      .filter((l) => /^\| `neoboard (?:dev|demo|db seed)`/.test(l));
+    expect(rows).toHaveLength(2 + 1); // dev, demo, db seed
+    for (const r of rows) expect(r).toMatch(NEEDS_CLONE);
+  });
+
   it("install.mdx does not promise the databases are unreachable", () => {
     // A 127.0.0.1 bind is not a firewall.
     const text = read(pages[1]);
