@@ -114,6 +114,17 @@ function ringLevels(
         // ring is nearer the hole, so it needs the angle for one line of its
         // larger text at its own mid radius (#2708).
         minAngle: i === 1 ? firstRingMinAngle(edges, outerPx) : 12,
+        // A name wider than the ring it crosses is cut with an ellipsis
+        // rather than spilling over its neighbours (#2708).
+        ...(outerPx > 0 && {
+          width: Math.floor(
+            ((Number.parseFloat(edges[i]) - Number.parseFloat(edges[i - 1])) /
+              100) *
+              outerPx,
+          ),
+          overflow: "truncate",
+          ellipsis: "…",
+        }),
       };
     }
     levels.push({ r0: edges[i - 1], r: edges[i], label });

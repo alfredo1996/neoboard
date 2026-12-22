@@ -363,6 +363,18 @@ describe("SunburstChart", () => {
       expect(levels[2].label.minAngle).toBe(12);
     });
 
+    it("truncates a first-ring label to the ring's thickness (#2708)", () => {
+      // 400px, hole 20%, two rings: ring 1 spans 20-52% of 200px = 64px.
+      measured.width = 400;
+      measured.height = 400;
+      render(<SunburstChart data={catalogue} />);
+      const { label } = lastOption().series[0].levels[1];
+      expect(label.overflow).toBe("truncate");
+      expect(label.ellipsis).toBe("…");
+      expect(label.width).toBeGreaterThan(0);
+      expect(label.width).toBeLessThanOrEqual(64);
+    });
+
     it("gives each segment ink or white by contrast, never the shared white", () => {
       render(<SunburstChart data={catalogue} />);
       const [home] = lastOption().series[0].data;

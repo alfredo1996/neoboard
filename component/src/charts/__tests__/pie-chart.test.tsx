@@ -65,24 +65,43 @@ describe("PieChart", () => {
     expect(optionsCall.series[0].radius).toEqual(["48%", "66%"]);
   });
 
-  it("hides an inside label wider than its slice's arc (#2708)", () => {
+  it("truncates an inside label wider than its slice's arc (#2708)", () => {
     measured.width = 400;
     measured.height = 400;
     render(
       <PieChart
         data={[
-          { name: "Large slice", value: 97 },
-          { name: "Tiny slice name", value: 3 },
+          { name: "Large slice", value: 94 },
+          { name: "Tiny slice name", value: 6 },
         ]}
         labelPosition="inside"
       />,
     );
     const [big, tiny] = mockSetOption.mock.calls[0][0].series[0].data;
     expect(big.label).toBeUndefined();
+    expect(tiny.label.show).not.toBe(false);
+    expect(tiny.label.overflow).toBe("truncate");
+    expect(tiny.label.width).toBeGreaterThan(0);
+    expect(tiny.label.width).toBeLessThan(60);
+  });
+
+  it("hides a label with no room for a character (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    render(
+      <PieChart
+        data={[
+          { name: "Large slice", value: 99.9 },
+          { name: "Tiny slice name", value: 0.1 },
+        ]}
+        labelPosition="inside"
+      />,
+    );
+    const [, tiny] = mockSetOption.mock.calls[0][0].series[0].data;
     expect(tiny.label).toEqual({ show: false });
   });
 
-  it("hides a donut label wider than the ring it crosses (#2708)", () => {
+  it("truncates a donut label wider than the ring it crosses (#2708)", () => {
     // 50/50: both labels sit at 3 and 9 o'clock, where their width runs
     // across the 36px ring; the arc alone (~358px) would keep them.
     measured.width = 400;
@@ -98,10 +117,10 @@ describe("PieChart", () => {
       />,
     );
     const data = mockSetOption.mock.calls[0][0].series[0].data;
-    expect(data.map((d: { label?: unknown }) => d.label)).toEqual([
-      { show: false },
-      { show: false },
-    ]);
+    for (const d of data) {
+      expect(d.label.overflow).toBe("truncate");
+      expect(d.label.width).toBeLessThanOrEqual(36);
+    }
   });
 
   it("keeps the legend when fitting drops slice labels, and honours showLegend={false} (#2708)", () => {
@@ -131,7 +150,8 @@ describe("PieChart", () => {
     render(<PieChart data={data} labelPosition="inside" roseMode />);
     const [big, small] = mockSetOption.mock.calls[0][0].series[0].data;
     expect(big.label).toBeUndefined();
-    expect(small.label).toEqual({ show: false });
+    expect(small.label.overflow).toBe("truncate");
+    expect(small.label.width).toBeLessThan(22);
   });
 
   it("hides labels when showLabel is false", () => {
