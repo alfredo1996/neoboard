@@ -33,7 +33,7 @@ Fast-forward `release/X.Y` into `dev`. `dev` → `main` is the owner's.
 ## 4. Tag (owner's go)
 
 1. **`vX.Y.Z-rc.1` first.** `release.yml` builds and pushes the image and creates a GitHub pre-release; this is its rehearsal. Watch the run until it is green.
-   - A macOS job cancelled after about 15 minutes with no steps, annotated "not acquired by Runner of type hosted even after multiple attempts", is GitHub's runner-acquisition cap, not the job's `timeout-minutes` (#2724). Rerun the failed jobs on the same tag, `gh run rerun <run-id> --failed`; that reruns only the cancelled build and the attach job that waits on it.
+   - A macOS job cancelled after about 15 minutes with no steps, annotated "not acquired by Runner of type hosted even after multiple attempts", is GitHub's runner-acquisition cap, not the job's `timeout-minutes` (#2724). Rerun it on the same tag. `gh run rerun <run-id> --failed` reruns every failed or cancelled job and every job that waits on one, so use it only when that macOS build is the run's one failure (then it reruns that build and the attach job). If another job failed too, such as the image publish, rerun only the macOS job with `gh run rerun --job <job-id>`, which also reruns the jobs that wait on it.
 2. **Rehearse a clean install:** in a fresh clone, run `bash install.sh`, then `neoboard demo`.
 3. **`vX.Y.Z`** on the consolidation commit.
 
