@@ -89,10 +89,11 @@ import {
   checkCredentialDecryption,
   printResults,
 } from "../../commands/doctor.js";
-import { getMode } from "../../lib/config.js";
+import { assertCheckout, getMode } from "../../lib/config.js";
 import { banner, error as logError, info } from "../../lib/output.js";
 import { run as execRun } from "../../lib/exec.js";
 import { confirm } from "../../lib/prompt.js";
+import { loadShowcases } from "../../lib/showcases.js";
 import { buildSeedEnv } from "../../lib/docker-env.js";
 import {
   runDemo,
@@ -116,6 +117,22 @@ beforeEach(() => {
   mockRunDbSeed.mockResolvedValue({ owner: null, accounts: [] });
   vi.mocked(printResults).mockReset().mockReturnValue(false);
   vi.mocked(getMode).mockReturnValue("local");
+});
+
+describe("checkout-only demo commands (#2762)", () => {
+  it.each([
+    ["demo seed", () => runDemoSeed()],
+    ["demo list", () => runDemoList()],
+    ["demo reset", () => runDemoReset({ force: true })],
+  ])("%s stops at assertCheckout before reading the checkout", async (name, call) => {
+    vi.mocked(assertCheckout).mockImplementationOnce(() => {
+      throw new Error("needs a checkout");
+    });
+    await expect(call()).rejects.toThrow("needs a checkout");
+    expect(assertCheckout).toHaveBeenCalledWith(name);
+    expect(loadShowcases).not.toHaveBeenCalled();
+    expect(mockExecRun).not.toHaveBeenCalled();
+  });
 });
 
 describe("runDemo", () => {
