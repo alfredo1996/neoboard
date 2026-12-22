@@ -174,6 +174,8 @@ function ChoroplethChart({
         color: readableLabelColor(fill),
         textBorderColor: fill,
         textBorderWidth: 2,
+        // A gap between neighbouring names (#2708).
+        minMargin: 3,
       };
       return {
         ...d,

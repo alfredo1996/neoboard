@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SankeyChart } from "../sankey-chart";
+import { measureTextWidth } from "../chart-utils";
 import { resolveSeriesPalette } from "../base-chart";
 import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 
@@ -8,6 +9,12 @@ import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
 const mockSetOption = vi.fn();
 const measured = { width: 800, height: 400 };
+
+// Spied, not replaced: a test counts the measurements a label costs.
+vi.mock("../chart-utils", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../chart-utils")>();
+  return { ...real, measureTextWidth: vi.fn(real.measureTextWidth) };
+});
 
 vi.mock("@/hooks/useContainerSize", () => ({
   useContainerSize: () => ({
@@ -290,6 +297,96 @@ describe("SankeyChart", () => {
       expect(series().left).toBeLessThanOrEqual(Math.ceil(400 * 0.3) + 16);
       // A name that fits is left whole.
       expect(series().label.formatter({ name: "B", value: 1 })).toBe("B {v|1}");
+    });
+
+    it("cuts a middle-column label to the gap between columns (#2708)", () => {
+      // Five columns on 800px: the gap (~150px) is under the 30% cap (240px).
+      measured.width = 800;
+      const mid = "A fairly long middle column name";
+      render(
+        <SankeyChart
+          data={{
+            nodes: ["A", mid, "C", "D", "E"].map((name) => ({ name })),
+            links: [
+              { source: "A", target: mid, value: 5 },
+              { source: mid, target: "C", value: 5 },
+              { source: "C", target: "D", value: 5 },
+              { source: "D", target: "E", value: 5 },
+            ],
+          }}
+        />,
+      );
+      const label: string = series().label.formatter({ name: mid, value: 5 });
+      // The name part, with its value, fits the gap between columns:
+      // (plot - nodeWidth) / 4 - nodeWidth - 8.
+      const { left, right } = series();
+      const gap = (800 - left - right - 20) / 4 - 28;
+      const text = label.split(" {v|")[0];
+      expect(text).toMatch(/…$/);
+      expect(measureTextWidth(`${text} 5`, 12)).toBeLessThanOrEqual(gap);
+    });
+
+    it("drops a middle-column label when the gap cannot hold one character (#2708)", () => {
+      // Seven columns on 400px leave ~22px between them.
+      measured.width = 400;
+      const names = ["A", "Bb", "Cc", "Dd", "Ee", "Ff", "G"];
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      const formatter = series().label.formatter;
+      expect(formatter({ name: "Cc", value: 5 })).toBe("");
+      // The first and last columns keep theirs.
+      expect(formatter({ name: "A", value: 5 })).toBe("A {v|5}");
+      expect(formatter({ name: "G", value: 5 })).toBe("G {v|5}");
+    });
+
+    it("rejects a label with no room before measuring its name (#2708)", () => {
+      // Fifteen columns on 300px leave a negative gap; a 2,000-character
+      // name must not be cut one character at a time to find that out.
+      measured.width = 300;
+      const long = "C".repeat(2000);
+      const names = Array.from({ length: 15 }, (_, i) =>
+        i === 2 ? long : `N${i}`,
+      );
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      const formatter = series().label.formatter;
+      vi.mocked(measureTextWidth).mockClear();
+      expect(formatter({ name: long, value: 5 })).toBe("");
+      expect(vi.mocked(measureTextWidth).mock.calls.length).toBeLessThan(5);
+    });
+
+    it("keeps a short middle label that fits the gap whole (#2708)", () => {
+      // The same ~22px gap holds "C 5" uncut, though not "C… 5": the check
+      // measures the label as drawn, not a one-character-plus-ellipsis guess.
+      measured.width = 400;
+      const names = ["A", "B", "C", "D", "E", "F", "G"];
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      expect(series().label.formatter({ name: "C", value: 5 })).toBe("C {v|5}");
     });
 
     it("leaves room for the labels that stick out of the plot", () => {

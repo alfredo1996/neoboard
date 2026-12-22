@@ -21,7 +21,13 @@ export interface SunburstSourceNode {
 
 export interface PaintedNode extends SunburstSourceNode {
   itemStyle: { color: string; borderColor: string; borderWidth: number };
-  label: { color: string };
+  label: {
+    color: string;
+    show?: boolean;
+    width?: number;
+    overflow?: "truncate";
+    ellipsis?: string;
+  };
   children?: PaintedNode[];
 }
 

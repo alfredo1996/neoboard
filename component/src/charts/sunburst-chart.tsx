@@ -15,6 +15,7 @@ import { useContainerSize } from "@/hooks/useContainerSize";
 import {
   buildEmptyDataOption,
   formatNumber,
+  measureTextWidth,
   resolveItemColor,
 } from "./chart-utils";
 import { INK, SURFACE_COLOR } from "./theme";
@@ -85,11 +86,21 @@ function ringEdges(rings: number, hole: number): string[] {
   ];
 }
 
+/** Degrees of arc one 12px label line needs at the first ring's mid radius. */
+function firstRingMinAngle(edges: string[], outerPx: number): number {
+  const mid =
+    ((Number.parseFloat(edges[0]) + Number.parseFloat(edges[1])) / 200) *
+    outerPx;
+  if (!mid) return 12;
+  return Math.max(12, Math.ceil((12 * 1.4 * 360) / (2 * Math.PI * mid)));
+}
+
 /** One ECharts level per ring: its radii, and a label only where one fits. */
 function ringLevels(
   edges: string[],
   labelDepth: number,
   labelsOn: boolean,
+  outerPx: number,
 ): Record<string, unknown>[] {
   const levels: Record<string, unknown>[] = [{}];
   for (let i = 1; i < edges.length; i++) {
@@ -100,13 +111,105 @@ function ringLevels(
         rotate: 0,
         fontSize: i === 1 ? 12 : 10.5,
         fontWeight: i === 1 ? 600 : 400,
-        // Hidden where the arc is too narrow to hold the name.
-        ...(i === 1 ? {} : { minAngle: 12 }),
+        // Hidden where the arc is too narrow to hold the name. The first
+        // ring is nearer the hole, so it needs the angle for one line of its
+        // larger text at its own mid radius (#2708).
+        minAngle: i === 1 ? firstRingMinAngle(edges, outerPx) : 12,
+        // A name wider than the ring it crosses is cut with an ellipsis
+        // rather than spilling over its neighbours (#2708).
+        ...(outerPx > 0 && {
+          width: Math.floor(
+            ((Number.parseFloat(edges[i]) - Number.parseFloat(edges[i - 1])) /
+              100) *
+              outerPx,
+          ),
+          overflow: "truncate",
+          ellipsis: "…",
+        }),
       };
     }
     levels.push({ r0: edges[i - 1], r: edges[i], label });
   }
   return levels;
+}
+
+/**
+ * The width a horizontal label centred at the ring's mid radius can take
+ * before it leaves the annulus: the nearer of the outer circle and (when the
+ * line crosses the hole's height) the hole, measured along the horizontal.
+ */
+function horizontalRoom(inner: number, outer: number, turn: number): number {
+  const mid = (inner + outer) / 2;
+  const x = Math.abs(mid * Math.sin(2 * Math.PI * turn));
+  const y = mid * Math.cos(2 * Math.PI * turn);
+  let half = Math.sqrt(outer * outer - y * y) - x;
+  if (Math.abs(y) < inner) {
+    half = Math.min(half, x - Math.sqrt(inner * inner - y * y));
+  }
+  return 2 * Math.max(0, half);
+}
+
+/**
+ * Gives each labelled node the room its own sector leaves for a horizontal
+ * label: the arc length at the ring's mid radius, and the horizontal run
+ * inside the ring at its centre. Under one character the label is hidden.
+ * Siblings are laid out the way ECharts will draw them: sorted (equal values
+ * by its tie-break), clockwise from 12 o'clock, every angle a share of the
+ * top-level total (#2708).
+ */
+function fitNodeLabels(
+  nodes: PaintedNode[],
+  o: {
+    edges: string[];
+    outerPx: number;
+    labelDepth: number;
+    sort: "desc" | "asc" | undefined;
+  },
+  depth = 1,
+  start = 0,
+  unit = 0,
+): PaintedNode[] {
+  if (depth > o.labelDepth || depth >= o.edges.length) return nodes;
+  const value = (n: PaintedNode) => sumValue([n]);
+  const total = nodes.reduce((s, n) => s + value(n), 0);
+  if (!total) return nodes;
+  // ECharts breaks ties by data index: ascending for desc, descending for asc.
+  const ordered = o.sort
+    ? nodes
+        .map((n, i) => ({ n, i }))
+        .sort(
+          (a, b) =>
+            (o.sort === "asc" ? 1 : -1) * (value(a.n) - value(b.n)) ||
+            (o.sort === "asc" ? b.i - a.i : a.i - b.i),
+        )
+        .map((e) => e.n)
+    : nodes;
+  const inner = (Number.parseFloat(o.edges[depth - 1]) / 100) * o.outerPx;
+  const outer = (Number.parseFloat(o.edges[depth]) / 100) * o.outerPx;
+  const oneChar = measureTextWidth("M…", depth === 1 ? 12 : 10.5);
+  const perValue = unit || 1 / total;
+  let before = start;
+  const fitted = new Map<PaintedNode, PaintedNode>();
+  for (const n of ordered) {
+    const share = perValue * value(n);
+    const arc = 2 * Math.PI * ((inner + outer) / 2) * share;
+    const room = Math.floor(
+      Math.min(arc, horizontalRoom(inner, outer, before + share / 2)),
+    );
+    const children = n.children?.length
+      ? fitNodeLabels(n.children, o, depth + 1, before, perValue)
+      : n.children;
+    fitted.set(n, {
+      ...n,
+      children,
+      label:
+        room < oneChar
+          ? { ...n.label, show: false }
+          : { ...n.label, width: room, overflow: "truncate", ellipsis: "…" },
+    });
+    before += share;
+  }
+  return nodes.map((n) => fitted.get(n) ?? n);
 }
 
 function depthOf(nodes: PaintedNode[]): number {
@@ -212,7 +315,23 @@ function SunburstChart({
     // Room for the three-line centre once drilled.
     const hole = drilled ? 34 : 20;
     const edges = ringEdges(rings, hole);
-    const levels = ringLevels(edges, labelDepth, showLabels && !compact);
+    const levels = ringLevels(
+      edges,
+      labelDepth,
+      showLabels && !compact,
+      Math.min(width, height) / 2,
+    );
+
+    const outerPx = Math.min(width, height) / 2;
+    const labelled =
+      showLabels && !compact && outerPx > 0
+        ? fitNodeLabels(view, {
+            edges,
+            outerPx,
+            labelDepth,
+            sort: sortFn,
+          })
+        : view;
 
     const total = formatNumber(
       sumValue(viewOf(painted, effective, undefined)),
@@ -298,7 +417,7 @@ function SunburstChart({
           // Drilling is ours (see handleClick); ECharts' own drill would
           // fight a configured click action (#1596) and the two-ring view.
           nodeClick: false as const,
-          data: view,
+          data: labelled,
           center: ["50%", "50%"],
           radius: [`${hole}%`, "92%"],
           sort: sortFn,

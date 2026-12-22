@@ -23,6 +23,11 @@ vi.mock("echarts/core", () => {
   return { use, init, registerTheme, default: { use, init, registerTheme } };
 });
 
+const measured = { width: 0, height: 0 };
+vi.mock("@/hooks/useContainerSize", () => ({
+  useContainerSize: () => ({ ...measured, containerRef: vi.fn() }),
+}));
+
 const sampleData = [
   { name: "Desktop", value: 60 },
   { name: "Mobile", value: 30 },
@@ -32,6 +37,8 @@ const sampleData = [
 describe("PieChart", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    measured.width = 0;
+    measured.height = 0;
   });
 
   it("renders without errors", () => {
@@ -56,6 +63,95 @@ describe("PieChart", () => {
     render(<PieChart data={sampleData} donut />);
     const optionsCall = mockSetOption.mock.calls[0][0];
     expect(optionsCall.series[0].radius).toEqual(["48%", "66%"]);
+  });
+
+  it("truncates an inside label wider than its slice's arc (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    render(
+      <PieChart
+        data={[
+          { name: "Large slice", value: 94 },
+          { name: "Tiny slice name", value: 6 },
+        ]}
+        labelPosition="inside"
+      />,
+    );
+    const [big, tiny] = mockSetOption.mock.calls[0][0].series[0].data;
+    expect(big.label).toBeUndefined();
+    expect(tiny.label.show).not.toBe(false);
+    expect(tiny.label.overflow).toBe("truncate");
+    expect(tiny.label.width).toBeGreaterThan(0);
+    expect(tiny.label.width).toBeLessThan(60);
+  });
+
+  it("hides a label with no room for a character (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    render(
+      <PieChart
+        data={[
+          { name: "Large slice", value: 99.9 },
+          { name: "Tiny slice name", value: 0.1 },
+        ]}
+        labelPosition="inside"
+      />,
+    );
+    const [, tiny] = mockSetOption.mock.calls[0][0].series[0].data;
+    expect(tiny.label).toEqual({ show: false });
+  });
+
+  it("truncates a donut label wider than the ring it crosses (#2708)", () => {
+    // 50/50: both labels sit at 3 and 9 o'clock, where their width runs
+    // across the 36px ring; the arc alone (~358px) would keep them.
+    measured.width = 400;
+    measured.height = 400;
+    render(
+      <PieChart
+        data={[
+          { name: "Desktop", value: 50 },
+          { name: "Mobile", value: 50 },
+        ]}
+        donut
+        labelPosition="inside"
+      />,
+    );
+    const data = mockSetOption.mock.calls[0][0].series[0].data;
+    for (const d of data) {
+      expect(d.label.overflow).toBe("truncate");
+      expect(d.label.width).toBeLessThanOrEqual(36);
+    }
+  });
+
+  it("keeps the legend when fitting drops slice labels, and honours showLegend={false} (#2708)", () => {
+    measured.width = 400;
+    measured.height = 400;
+    const two = [
+      { name: "Desktop", value: 50 },
+      { name: "Mobile", value: 50 },
+    ];
+    render(<PieChart data={two} donut labelPosition="inside" />);
+    expect(mockSetOption.mock.calls[0][0].legend).toBeDefined();
+    render(
+      <PieChart data={two} donut labelPosition="inside" showLegend={false} />,
+    );
+    expect(mockSetOption.mock.calls[1][0].legend).toBeUndefined();
+  });
+
+  it("measures a rose slice by its own radius (#2708)", () => {
+    // "S 20.0%" fits a 20% arc at the full radius (~88px) but not in rose
+    // mode, where this slice's radius shrinks to a quarter (~22px).
+    measured.width = 400;
+    measured.height = 400;
+    const data = [
+      { name: "Large", value: 80 },
+      { name: "S", value: 20 },
+    ];
+    render(<PieChart data={data} labelPosition="inside" roseMode />);
+    const [big, small] = mockSetOption.mock.calls[0][0].series[0].data;
+    expect(big.label).toBeUndefined();
+    expect(small.label.overflow).toBe("truncate");
+    expect(small.label.width).toBeLessThan(22);
   });
 
   it("hides labels when showLabel is false", () => {

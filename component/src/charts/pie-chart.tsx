@@ -13,6 +13,7 @@ import {
   formatOneDecimal,
   normalizeDecimalPlaces,
   escapeHtml,
+  measureTextWidth,
   highlight,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
@@ -57,6 +58,28 @@ export interface PieChartProps extends Omit<BaseChartProps, "options"> {
   paramValues?: Record<string, unknown>;
   /** Slice names kept in colour while the rest drop to grey (#2226). */
   highlighted?: unknown[];
+}
+
+/**
+ * Room an inside label has: the arc at the slice's mid radius, and, where the
+ * slice sits at 3 or 9 o'clock and the text runs across the ring, the ring's
+ * thickness there. Radii mirror the series' (donut 48-66%, pie 70% of half the
+ * smaller side); in rose mode a slice's outer radius scales with its value.
+ */
+function insideRoom(o: {
+  half: number;
+  donut: boolean;
+  rose: boolean;
+  share: number;
+  before: number;
+  valueRatio: number;
+}): number {
+  const inner = o.donut ? 0.48 * o.half : 0;
+  const full = (o.donut ? 0.66 : 0.7) * o.half;
+  const outer = o.rose ? inner + (full - inner) * o.valueRatio : full;
+  const arc = 2 * Math.PI * ((inner + outer) / 2) * o.share;
+  const sin = Math.abs(Math.sin(2 * Math.PI * (o.before + o.share / 2)));
+  return sin > 1e-6 ? Math.min(arc, (outer - inner) / sin) : arc;
 }
 
 /**
@@ -110,13 +133,6 @@ function PieChart({
     // Labels name every slice up to 6, so the legend is redundant there; past
     // that labelLayout.hideOverlap drops some and the legend takes over. An
     // author who turned the legend off keeps it off (#2227).
-    const labelsNameSlices =
-      effectiveShowLabel &&
-      labelPosition !== "center" &&
-      sortedData.length <= MAX_LABELLED_SLICES;
-    const effectiveShowLegend = hideLegend
-      ? false
-      : showLegend && !labelsNameSlices;
 
     const coloredData = highlight(
       sortedData.map((d) => {
@@ -149,6 +165,49 @@ function PieChart({
       showPercentage
         ? `${p.name} ${fmtPercent(p.percent)}`
         : `${p.name} ${fmtValue(p.value, "label")}`;
+
+    // An inside label wider than the room in its slice is truncated to it with
+    // an ellipsis, and hidden only where not even a character fits (the
+    // tooltip has the name): the arc, and across the ring where the label is
+    // horizontal (#2708). Estimated from the container; unmeasured, nothing is
+    // cut.
+    const dataTotal = sortedData.reduce((s, d) => s + d.value, 0);
+    const dataMax = Math.max(...sortedData.map((d) => d.value));
+    const half = Math.min(width, height) / 2;
+    let before = 0;
+    const roomFor = (d: PieChartDataPoint) => {
+      const start = before;
+      before += d.value;
+      if (labelPosition !== "inside" || !half || !dataTotal) return Infinity;
+      return insideRoom({
+        half,
+        donut,
+        rose: roseMode,
+        share: d.value / dataTotal,
+        before: start / dataTotal,
+        valueRatio: d.value / dataMax,
+      });
+    };
+    const oneChar = measureTextWidth("M…", 12);
+
+    // The legend stands in for labels that do not name every slice: too many
+    // slices, or fitting dropped some (#2708).
+    const rooms = coloredData.map(roomFor);
+    const fits = coloredData.map(
+      (d, i) =>
+        measureTextWidth(
+          labelFormatter({ ...d, percent: (d.value / dataTotal) * 100 }),
+          12,
+        ) <= rooms[i],
+    );
+    const labelsNameSlices =
+      effectiveShowLabel &&
+      labelPosition !== "center" &&
+      sortedData.length <= MAX_LABELLED_SLICES &&
+      fits.every(Boolean);
+    const effectiveShowLegend = hideLegend
+      ? false
+      : showLegend && !labelsNameSlices;
 
     // The centre is the total, with the author's donutCenterText under it as
     // its label; the text is user copy and is left exactly as given (#1248,
@@ -194,7 +253,14 @@ function PieChart({
           roseType: roseMode ? ("radius" as const) : undefined,
           radius: donut ? ["48%", "66%"] : "70%",
           center: ["50%", effectiveShowLegend ? "45%" : "50%"],
-          data: coloredData,
+          data: coloredData.map((d, i) => {
+            if (fits[i]) return d;
+            if (rooms[i] < oneChar) return { ...d, label: { show: false } };
+            return {
+              ...d,
+              label: { width: rooms[i], overflow: "truncate", ellipsis: "…" },
+            };
+          }),
           label: {
             show: effectiveShowLabel,
             position: labelPosition,
@@ -266,6 +332,8 @@ function PieChart({
     };
   }, [
     data,
+    width,
+    height,
     donut,
     showLabel,
     showLegend,

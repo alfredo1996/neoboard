@@ -25,6 +25,11 @@ vi.mock("echarts/core", () => {
   return { use, init, registerTheme, default: { use, init, registerTheme } };
 });
 
+const measured = { width: 0, height: 0 };
+vi.mock("@/hooks/useContainerSize", () => ({
+  useContainerSize: () => ({ ...measured, containerRef: vi.fn() }),
+}));
+
 const sampleData = [
   {
     name: "Root",
@@ -79,6 +84,8 @@ const click = (...path: string[]) =>
 describe("SunburstChart", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    measured.width = 0;
+    measured.height = 0;
   });
 
   it("renders without errors", () => {
@@ -342,6 +349,104 @@ describe("SunburstChart", () => {
       expect(levels[1].label.rotate).toBe(0);
       expect(levels[2].label.rotate).toBe(0);
       expect(levels[2].label.minAngle).toBeGreaterThan(0);
+    });
+
+    it("drops first-ring labels on arcs shorter than a line of text (#2708)", () => {
+      // 400px, hole 20%, two rings: ring 1 spans 20-52% of 200px, mid radius
+      // 72px. A 12px line needs ~17px of arc there: 14 degrees, not the outer
+      // rings' 12 (and not 8, which is ~10px).
+      measured.width = 400;
+      measured.height = 400;
+      render(<SunburstChart data={catalogue} />);
+      const levels = lastOption().series[0].levels;
+      expect(levels[1].label.minAngle).toBe(14);
+      expect(levels[2].label.minAngle).toBe(12);
+    });
+
+    it("truncates a first-ring label to the ring's thickness (#2708)", () => {
+      // 400px, hole 20%, two rings: ring 1 spans 20-52% of 200px = 64px.
+      measured.width = 400;
+      measured.height = 400;
+      render(<SunburstChart data={catalogue} />);
+      const { label } = lastOption().series[0].levels[1];
+      expect(label.overflow).toBe("truncate");
+      expect(label.ellipsis).toBe("…");
+      expect(label.width).toBeGreaterThan(0);
+      expect(label.width).toBeLessThanOrEqual(64);
+    });
+
+    it("cuts a label to its own arc where the text runs along it, at 6 o'clock (#2708)", () => {
+      // 10 equal first-ring segments at 400px: the arc at ring 1's mid radius
+      // (72px) is 2*PI*72/10 = 45px, under the 64px ring thickness.
+      measured.width = 400;
+      measured.height = 400;
+      const ten = Array.from({ length: 10 }, (_, i) => ({
+        name: `Segment ${i}`,
+        value: 10,
+        children: [{ name: `Leaf ${i}`, value: 10 }],
+      }));
+      render(<SunburstChart data={ten} />);
+      const { data } = lastOption().series[0];
+      // Segments 4 and 5 straddle 6 o'clock; 2 sits near 3 o'clock.
+      expect(data[4].label.width).toBeLessThanOrEqual(45);
+      expect(data[5].label.width).toBeLessThanOrEqual(45);
+      expect(data[4].label.width).toBeGreaterThan(0);
+    });
+
+    it("keeps a label inside the ring where the arc is long but the ring is off-axis (#2708)", () => {
+      // 400px: ring 1 spans 40-104px. A 90% segment centred at 162 degrees
+      // has a 407px arc, but only ~112px of horizontal run inside the ring.
+      measured.width = 400;
+      measured.height = 400;
+      render(
+        <SunburstChart
+          data={[
+            { name: "A", value: 90, children: [{ name: "a", value: 90 }] },
+            { name: "B", value: 10, children: [{ name: "b", value: 10 }] },
+          ]}
+        />,
+      );
+      expect(lastOption().series[0].data[0].label.width).toBeLessThanOrEqual(
+        112,
+      );
+    });
+
+    it("sizes a child by its share of the whole, not of its parent's value (#2708)", () => {
+      // Parent 90 holds one child of 9: 9% of the circle. At ring 2's mid
+      // radius (152px) that arc is 86px, not the 344px a 90% share gives.
+      measured.width = 400;
+      measured.height = 400;
+      render(
+        <SunburstChart
+          data={[
+            { name: "A", value: 90, children: [{ name: "a", value: 9 }] },
+            { name: "B", value: 10 },
+          ]}
+        />,
+      );
+      const child = lastOption().series[0].data[0].children[0];
+      expect(child.label.width).toBeLessThanOrEqual(86);
+    });
+
+    it("orders equal values as ECharts does: later data first when ascending (#2708)", () => {
+      // asc: C, B, A (ties reversed), then D. C opens at 12 o'clock where its
+      // child has room; A sits third, further round, with less.
+      measured.width = 400;
+      measured.height = 400;
+      const kid = (n: string, v: number) => ({
+        name: n,
+        value: v,
+        children: [{ name: `${n}1`, value: v }],
+      });
+      render(
+        <SunburstChart
+          sort="asc"
+          data={[kid("A", 1), kid("B", 1), kid("C", 1), kid("D", 4)]}
+        />,
+      );
+      const { data } = lastOption().series[0];
+      const wide = (i: number) => data[i].children[0].label.width;
+      expect(wide(0)).toBeLessThan(wide(2));
     });
 
     it("gives each segment ink or white by contrast, never the shared white", () => {
