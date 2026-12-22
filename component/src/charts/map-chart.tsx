@@ -464,12 +464,10 @@ function MapChart({
         </div>
       )}
       {!loading && markers.length === 0 && (
-        <div
-          role="status"
-          className="pointer-events-none absolute inset-0 z-[1000] flex items-center justify-center text-sm font-normal text-muted-foreground"
-        >
+        // <output> carries the implicit "status" role (Sonar S6819).
+        <output className="pointer-events-none absolute inset-0 z-[1000] flex items-center justify-center text-sm font-normal text-muted-foreground">
           No data
-        </div>
+        </output>
       )}
       {loading && (
         <div className="absolute inset-0 flex items-center justify-center bg-card/60 z-[1000]">
