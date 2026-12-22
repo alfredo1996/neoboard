@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SankeyChart } from "../sankey-chart";
+import { measureTextWidth } from "../chart-utils";
 import { resolveSeriesPalette } from "../base-chart";
 import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 
@@ -309,9 +310,35 @@ describe("SankeyChart", () => {
           }}
         />,
       );
-      const label = series().label.formatter({ name: mid, value: 5 });
-      expect(label).toMatch(/…/);
-      expect(label.length).toBeLessThan(mid.length);
+      const label: string = series().label.formatter({ name: mid, value: 5 });
+      // The name part, with its value, fits the gap between columns:
+      // (plot - nodeWidth) / 4 - nodeWidth - 8.
+      const { left, right } = series();
+      const gap = (800 - left - right - 20) / 4 - 28;
+      const text = label.split(" {v|")[0];
+      expect(text).toMatch(/…$/);
+      expect(measureTextWidth(`${text} 5`, 12)).toBeLessThanOrEqual(gap);
+    });
+
+    it("drops a middle-column label when the gap cannot hold one character (#2708)", () => {
+      // Seven columns on 400px leave ~22px between them.
+      measured.width = 400;
+      const names = ["A", "B", "C", "D", "E", "F", "G"];
+      render(
+        <SankeyChart
+          data={{
+            nodes: names.map((name) => ({ name })),
+            links: names
+              .slice(1)
+              .map((target, i) => ({ source: names[i], target, value: 5 })),
+          }}
+        />,
+      );
+      const formatter = series().label.formatter;
+      expect(formatter({ name: "C", value: 5 })).toBe("");
+      // The first and last columns keep theirs.
+      expect(formatter({ name: "A", value: 5 })).toBe("A {v|5}");
+      expect(formatter({ name: "G", value: 5 })).toBe("G {v|5}");
     });
 
     it("leaves room for the labels that stick out of the plot", () => {

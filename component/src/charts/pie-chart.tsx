@@ -61,6 +61,28 @@ export interface PieChartProps extends Omit<BaseChartProps, "options"> {
 }
 
 /**
+ * Room an inside label has: the arc at the slice's mid radius, and, where the
+ * slice sits at 3 or 9 o'clock and the text runs across the ring, the ring's
+ * thickness there. Radii mirror the series' (donut 48-66%, pie 70% of half the
+ * smaller side); in rose mode a slice's outer radius scales with its value.
+ */
+function insideRoom(o: {
+  half: number;
+  donut: boolean;
+  rose: boolean;
+  share: number;
+  before: number;
+  valueRatio: number;
+}): number {
+  const inner = o.donut ? 0.48 * o.half : 0;
+  const full = (o.donut ? 0.66 : 0.7) * o.half;
+  const outer = o.rose ? inner + (full - inner) * o.valueRatio : full;
+  const arc = 2 * Math.PI * ((inner + outer) / 2) * o.share;
+  const sin = Math.abs(Math.sin(2 * Math.PI * (o.before + o.share / 2)));
+  return sin > 1e-6 ? Math.min(arc, (outer - inner) / sin) : arc;
+}
+
+/**
  * Pie/donut chart for part-to-whole comparisons.
  * Accepts `data` as `Array<{ name, value }>`.
  *
@@ -151,17 +173,29 @@ function PieChart({
         ? `${p.name} ${fmtPercent(p.percent)}`
         : `${p.name} ${fmtValue(p.value, "label")}`;
 
-    // An inside label wider than its slice's arc crosses the slice edge, so
-    // it is dropped (the tooltip has the name) (#2708). Radius and arc are
-    // estimated from the container; unmeasured, nothing is dropped.
+    // An inside label wider than the room in its slice is dropped (the tooltip
+    // has the name): the arc, and across the ring where the label is
+    // horizontal (#2708). Estimated from the container; unmeasured, nothing is
+    // dropped.
     const dataTotal = sortedData.reduce((s, d) => s + d.value, 0);
-    const midRadius = (Math.min(width, height) / 2) * (donut ? 0.57 : 0.35);
-    const fitsArc = (d: PieChartDataPoint) => {
-      if (labelPosition !== "inside" || !midRadius || !dataTotal) return true;
+    const dataMax = Math.max(...sortedData.map((d) => d.value));
+    const half = Math.min(width, height) / 2;
+    let before = 0;
+    const fitsSlice = (d: PieChartDataPoint) => {
+      const start = before;
+      before += d.value;
+      if (labelPosition !== "inside" || !half || !dataTotal) return true;
       const pct = (d.value / dataTotal) * 100;
-      const arc = 2 * Math.PI * midRadius * (d.value / dataTotal);
+      const room = insideRoom({
+        half,
+        donut,
+        rose: roseMode,
+        share: d.value / dataTotal,
+        before: start / dataTotal,
+        valueRatio: d.value / dataMax,
+      });
       return (
-        measureTextWidth(labelFormatter({ ...d, percent: pct }), 12) <= arc
+        measureTextWidth(labelFormatter({ ...d, percent: pct }), 12) <= room
       );
     };
 
@@ -210,7 +244,7 @@ function PieChart({
           radius: donut ? ["48%", "66%"] : "70%",
           center: ["50%", effectiveShowLegend ? "45%" : "50%"],
           data: coloredData.map((d) =>
-            fitsArc(d) ? d : { ...d, label: { show: false } },
+            fitsSlice(d) ? d : { ...d, label: { show: false } },
           ),
           label: {
             show: effectiveShowLabel,

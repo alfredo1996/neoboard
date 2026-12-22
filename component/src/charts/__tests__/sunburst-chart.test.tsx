@@ -25,6 +25,11 @@ vi.mock("echarts/core", () => {
   return { use, init, registerTheme, default: { use, init, registerTheme } };
 });
 
+const measured = { width: 0, height: 0 };
+vi.mock("@/hooks/useContainerSize", () => ({
+  useContainerSize: () => ({ ...measured, containerRef: vi.fn() }),
+}));
+
 const sampleData = [
   {
     name: "Root",
@@ -79,6 +84,8 @@ const click = (...path: string[]) =>
 describe("SunburstChart", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    measured.width = 0;
+    measured.height = 0;
   });
 
   it("renders without errors", () => {
@@ -344,11 +351,16 @@ describe("SunburstChart", () => {
       expect(levels[2].label.minAngle).toBeGreaterThan(0);
     });
 
-    it("drops first-ring labels on arcs too thin for them (#2708)", () => {
+    it("drops first-ring labels on arcs shorter than a line of text (#2708)", () => {
+      // 400px, hole 20%, two rings: ring 1 spans 20-52% of 200px, mid radius
+      // 72px. A 12px line needs ~17px of arc there: 14 degrees, not the outer
+      // rings' 12 (and not 8, which is ~10px).
+      measured.width = 400;
+      measured.height = 400;
       render(<SunburstChart data={catalogue} />);
-      expect(lastOption().series[0].levels[1].label.minAngle).toBeGreaterThan(
-        0,
-      );
+      const levels = lastOption().series[0].levels;
+      expect(levels[1].label.minAngle).toBe(14);
+      expect(levels[2].label.minAngle).toBe(12);
     });
 
     it("gives each segment ink or white by contrast, never the shared white", () => {

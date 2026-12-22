@@ -85,11 +85,19 @@ function ringEdges(rings: number, hole: number): string[] {
   ];
 }
 
+/** Degrees of arc one 12px label line needs at the first ring's mid radius. */
+function firstRingMinAngle(edges: string[], outerPx: number): number {
+  const mid = ((parseFloat(edges[0]) + parseFloat(edges[1])) / 200) * outerPx;
+  if (!mid) return 12;
+  return Math.max(12, Math.ceil((12 * 1.4 * 360) / (2 * Math.PI * mid)));
+}
+
 /** One ECharts level per ring: its radii, and a label only where one fits. */
 function ringLevels(
   edges: string[],
   labelDepth: number,
   labelsOn: boolean,
+  outerPx: number,
 ): Record<string, unknown>[] {
   const levels: Record<string, unknown>[] = [{}];
   for (let i = 1; i < edges.length; i++) {
@@ -100,8 +108,10 @@ function ringLevels(
         rotate: 0,
         fontSize: i === 1 ? 12 : 10.5,
         fontWeight: i === 1 ? 600 : 400,
-        // Hidden where the arc is too narrow to hold the name.
-        minAngle: i === 1 ? 8 : 12,
+        // Hidden where the arc is too narrow to hold the name. The first
+        // ring is nearer the hole, so it needs the angle for one line of its
+        // larger text at its own mid radius (#2708).
+        minAngle: i === 1 ? firstRingMinAngle(edges, outerPx) : 12,
       };
     }
     levels.push({ r0: edges[i - 1], r: edges[i], label });
@@ -212,7 +222,12 @@ function SunburstChart({
     // Room for the three-line centre once drilled.
     const hole = drilled ? 34 : 20;
     const edges = ringEdges(rings, hole);
-    const levels = ringLevels(edges, labelDepth, showLabels && !compact);
+    const levels = ringLevels(
+      edges,
+      labelDepth,
+      showLabels && !compact,
+      Math.min(width, height) / 2,
+    );
 
     const total = formatNumber(
       sumValue(viewOf(painted, effective, undefined)),

@@ -38,6 +38,28 @@ function fitName(name: string, value: string, limit: number): string {
   return out === name ? name : out + "…";
 }
 
+/** Columns ECharts lays out: the longest path from a source, plus one. */
+function columnCount(links: { source: string; target: string }[]): number {
+  const out = new Map<string, string[]>();
+  const waiting = new Map<string, number>();
+  for (const l of links) {
+    const targets = out.get(l.source) ?? [];
+    targets.push(l.target);
+    out.set(l.source, targets);
+    waiting.set(l.target, (waiting.get(l.target) ?? 0) + 1);
+  }
+  const depth = new Map<string, number>();
+  const ready = [...out.keys()].filter((n) => !waiting.has(n));
+  for (const n of ready) {
+    for (const t of out.get(n) ?? []) {
+      depth.set(t, Math.max(depth.get(t) ?? 0, (depth.get(n) ?? 0) + 1));
+      waiting.set(t, (waiting.get(t) ?? 0) - 1);
+      if (waiting.get(t) === 0) ready.push(t);
+    }
+  }
+  return Math.max(0, ...depth.values()) + 1;
+}
+
 echarts.use([ESankeyChart, TitleComponent, TooltipComponent, CanvasRenderer]);
 
 export interface SankeyNode {
@@ -164,22 +186,15 @@ function SankeyChart({
         : {};
 
     // A middle label sits on the flows to its right: cut it to the gap between
-    // columns, or drop it when the gap is too small to read (#2708). Columns
-    // are the longest path from a source, as ECharts lays them out.
-    const depth = new Map<string, number>();
-    for (let pass = 0; pass < nodes.length; pass++) {
-      for (const l of data.links) {
-        const d = (depth.get(l.source) ?? 0) + 1;
-        if (d > (depth.get(l.target) ?? 0) && d < nodes.length)
-          depth.set(l.target, d);
-      }
+    // columns, or drop it when not even one character fits (#2708). Columns are
+    // the longest path from a source, as ECharts lays them out.
+    let columnGap = Number.POSITIVE_INFINITY;
+    if (horizontal && !compact && showLabels && width > 0) {
+      const columns = columnCount(data.links);
+      const plotWidth = width - (margins.left ?? 0) - (margins.right ?? 0);
+      if (columns > 2)
+        columnGap = (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8;
     }
-    const columns = Math.max(0, ...depth.values()) + 1;
-    const plotWidth = width - (margins.left ?? 0) - (margins.right ?? 0);
-    const columnGap =
-      horizontal && !compact && width > 0 && columns > 2
-        ? (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8
-        : Number.POSITIVE_INFINITY;
     const isMiddle = (name: string) => inTotal.has(name) && outTotal.has(name);
 
     return {
@@ -229,6 +244,7 @@ function SankeyChart({
               const limit = isMiddle(p.name)
                 ? Math.min(labelLimit, columnGap)
                 : labelLimit;
+              if (limit < measureTextWidth(`X… ${value}`, 12)) return "";
               return `${fitName(p.name, value, limit)} {v|${value}}`;
             },
             rich: { v: { color: INK[theme].ink3, fontSize: 12 } },

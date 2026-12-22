@@ -112,15 +112,17 @@ export const DonutCrowded: Story = {
 
 /**
  * #2330 — `labelLayout.hideOverlap` only works when ECharts' LabelLayout
- * feature is registered; with 30 inside labels it must thin them out.
+ * feature is registered. #2708 — an inside label wider than its slice is
+ * dropped, so a slice here is wide enough for a short name; the thin ones go.
  */
 export const InsideLabelsDoNotOverlap: Story = {
   args: {
     labelPosition: "inside",
     showLegend: false,
-    data: Array.from({ length: 30 }, (_, i) => ({
-      name: `Segment ${i + 1}`,
-      value: 100 - i,
+    showPercentage: false,
+    data: Array.from({ length: 6 }, (_, i) => ({
+      name: `Seg ${i + 1}`,
+      value: 100 - i * 8,
     })),
   },
   play: async ({ canvasElement }) => {
