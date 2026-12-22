@@ -235,11 +235,19 @@ function axisStyles({ baseline, label, grid }: AxisInk) {
     fontSize: 11,
     fontFamily: CHART_FONT_FAMILY,
   };
+  // Axis titles read as quietly as the ticks: same ink, one step larger (#2706).
+  const nameTextStyle = {
+    color: label,
+    fontSize: 12,
+    fontWeight: "normal",
+    fontFamily: CHART_FONT_FAMILY,
+  };
   const splitLine = { lineStyle: { color: grid, width: 1 } };
   const categoryAxis = {
     axisLine: { show: true, lineStyle: { color: baseline } },
     axisTick: { show: false },
     axisLabel,
+    nameTextStyle,
     splitLine,
   };
   return {
@@ -251,6 +259,7 @@ function axisStyles({ baseline, label, grid }: AxisInk) {
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { ...axisLabel, formatter: formatAxisCompact },
+      nameTextStyle,
       splitLine,
     },
   };

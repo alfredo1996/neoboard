@@ -47,6 +47,8 @@ const stackedData = [
 export const Default: Story = {
   args: {
     data: productData,
+    xAxisLabel: "Product",
+    yAxisLabel: "Revenue ($)",
   },
   play: async ({ canvasElement }) => {
     const chart = await within(canvasElement).findByTestId("base-chart");
