@@ -156,6 +156,11 @@ describe("SingleValueChart", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No data");
   });
 
+  it("error state is the shared card with no icon (#2704)", () => {
+    render(<SingleValueChart value={0} error={new Error("boom")} />);
+    expect(screen.getByRole("alert").querySelector("svg")).toBeNull();
+  });
+
   it("applies custom className", () => {
     render(<SingleValueChart value={42} className="custom" />);
     expect(screen.getByTestId("single-value-chart")).toHaveClass("custom");

@@ -1,4 +1,3 @@
-import { TriangleAlert } from "lucide-react";
 import { useFormatLocale } from "../lib/format-locale";
 import { ChartErrorCard } from "./chart-error-card";
 import { cn } from "@/lib/utils";
@@ -74,8 +73,7 @@ function SingleValueChart({
   if (error) {
     return (
       <ChartErrorCard className={cn("min-h-[120px]", className)}>
-        <TriangleAlert className="h-6 w-6 opacity-80" aria-hidden />
-        <span>{error.message}</span>
+        {error.message}
       </ChartErrorCard>
     );
   }
