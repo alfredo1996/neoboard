@@ -100,6 +100,20 @@ function edgeMargins(
   };
 }
 
+/**
+ * A node's "name value" label cut to `limit` px, or empty when not even one
+ * character and the value fit (#2708).
+ */
+function nodeLabel(
+  p: { name: string; value?: unknown },
+  locale: string | undefined,
+  limit: number,
+): string {
+  const value = formatNumber(p.value as number, { context: "label", locale });
+  if (limit < measureTextWidth(`X… ${value}`, 12)) return "";
+  return `${fitName(p.name, value, limit)} {v|${value}}`;
+}
+
 /** Room a middle-column label has before the next column (#2708). */
 function middleColumnGap(
   links: { source: string; target: string }[],
@@ -260,17 +274,12 @@ function SankeyChart({
             // Halo in the card's colour where a label crosses a flow.
             textBorderColor: SURFACE_COLOR[theme],
             textBorderWidth: 3,
-            formatter: (p: { name: string; value?: unknown }) => {
-              const value = formatNumber(p.value as number, {
-                context: "label",
+            formatter: (p: { name: string; value?: unknown }) =>
+              nodeLabel(
+                p,
                 locale,
-              });
-              const limit = isMiddle(p.name)
-                ? Math.min(labelLimit, columnGap)
-                : labelLimit;
-              if (limit < measureTextWidth(`X… ${value}`, 12)) return "";
-              return `${fitName(p.name, value, limit)} {v|${value}}`;
-            },
+                isMiddle(p.name) ? Math.min(labelLimit, columnGap) : labelLimit,
+              ),
             rich: { v: { color: INK[theme].ink3, fontSize: 12 } },
           },
           // The first column reads to the left of its nodes, the rest to
