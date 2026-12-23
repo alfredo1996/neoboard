@@ -4,6 +4,12 @@
   font-family: var(--font-body);
 }
 
+/* A marker with a tooltip is focusable, and Chrome boxes it on a mouse click
+   (#2782). Keyboard focus keeps the ring. */
+.leaflet-container .leaflet-interactive:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .leaflet-bar,
 .leaflet-touch .leaflet-bar {
   border: 1px solid hsl(var(--border-strong));

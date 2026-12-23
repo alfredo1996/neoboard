@@ -216,8 +216,6 @@ function MapChart({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   /** Set once a tile layer has been replaced; later adds wait to settle. */
   const tileSettleRef = useRef(false);
-  /** A fit that was asked for while the container had no size to fit into. */
-  const pendingFitRef = useRef(false);
   /** The current fit, so the ResizeObserver can run it without re-arming. */
   const fitToMarkersRef = useRef<(() => void) | null>(null);
   /** True from our fitBounds to its moveend: that movement is not the viewer's. */
@@ -285,10 +283,9 @@ function MapChart({
     ).addTo(map);
     mapRef.current = map;
 
-    // Every pan and zoom starts with `movestart`; a resize never fires it. An
-    // animated fit fires it a frame late, hence a flag cleared on `moveend`
-    // rather than one reset when fitBounds returns. A drag is always the
-    // viewer's, even one that interrupts a fit.
+    // Every pan and zoom starts with `movestart`; a resize never fires it. Our
+    // own fit is told apart by a flag cleared on `moveend`. A drag is always
+    // the viewer's.
     map.on("movestart", () => {
       if (!fittingRef.current) userMovedRef.current = true;
     });
@@ -301,10 +298,10 @@ function MapChart({
 
     const ro = new ResizeObserver(() => {
       map.invalidateSize();
-      // A container coming back from zero size is the dashboard page
-      // round-trip in #1398: the fit that was skipped then finally has a
-      // viewport to fit into.
-      if (pendingFitRef.current) fitToMarkersRef.current?.();
+      // Fit again at every size: a card coming back on screen grows from 0
+      // over the grid's transition, so the first size is not the final one
+      // (#1398, #2782). `fit` stands down once the viewer has moved the map.
+      fitToMarkersRef.current?.();
     });
     ro.observe(el);
 
@@ -389,6 +386,10 @@ function MapChart({
           })
         : L.layerGroup()
     ).addTo(map);
+    // A cluster group ignores `moveend` while its own zoom animation runs, so a
+    // fit that lands then leaves markers undrawn: repeat the event once it is
+    // done (#2782). A plain layer group never fires this.
+    layer.on("animationend", () => map.fire("moveend"));
     markersLayerRef.current = layer;
 
     validMarkers.forEach((m) => {
@@ -449,32 +450,25 @@ function MapChart({
   }, [autoFitBounds]);
 
   // Auto-fit bounds — kept in its own effect so that rebuilding markers (for a
-  // style/handler change) never re-fits the map. Re-fitting only happens when
-  // the markers' content changes, and never once the viewer has moved the map;
-  // a parameter change remounts the chart, so it starts fresh.
+  // style/handler change) never re-fits the map. Re-fitting happens when the
+  // markers' content or the container's size changes, and never once the viewer
+  // has moved the map; a parameter change remounts the chart, so it starts fresh.
   useEffect(() => {
     const map = mapRef.current;
     const el = containerRef.current;
     if (!map || !el || !autoFitBounds || validMarkers.length === 0) {
       fitToMarkersRef.current = null;
-      pendingFitRef.current = false;
       return;
     }
 
     const fit = () => {
-      if (userMovedRef.current) {
-        pendingFitRef.current = false;
-        return;
-      }
-      // fitBounds against a container with no size resolves to maxZoom, and
-      // the map is left zoomed past every marker — the white rectangle in
-      // #1398. A dashboard page that is not on screen measures exactly this,
-      // so the fit is deferred to the ResizeObserver rather than thrown away.
-      if (el.clientWidth === 0 || el.clientHeight === 0) {
-        pendingFitRef.current = true;
-        return;
-      }
-      pendingFitRef.current = false;
+      if (userMovedRef.current) return;
+      // fitBounds against a container no bigger than its own padding resolves
+      // to maxZoom, and the map is left zoomed past every marker — the white
+      // rectangle in #1398. A dashboard page that is not on screen measures 0,
+      // so the ResizeObserver runs the fit when the size arrives.
+      const [padX, padY] = fitBoundsPadding;
+      if (el.clientWidth <= 2 * padX || el.clientHeight <= 2 * padY) return;
       // Leaflet caches the container size it saw at construction, and
       // getBoundsZoom works off that cache — so a map built before layout
       // settled fits against 0x0 and returns maxZoom even though the DOM now
@@ -485,7 +479,9 @@ function MapChart({
       );
       // After invalidateSize, whose own `moveend` would clear it too early.
       fittingRef.current = true;
-      map.fitBounds(bounds, { padding: fitBoundsPadding });
+      // Not animated: Leaflet drops a view change that arrives during a zoom
+      // animation, which would lose the fit for the next size.
+      map.fitBounds(bounds, { padding: fitBoundsPadding, animate: false });
     };
 
     fitToMarkersRef.current = fit;
