@@ -64,17 +64,31 @@ function fillAddress(address: string, params: Record<string, string>): string {
 }
 
 /**
- * Outside an address a value is one line of text that cannot complete a link:
- * a zero-width space goes wherever it could meet "](", or open a code fence.
+ * Outside an address a value is one line of text that cannot complete a link
+ * or open a code fence: a zero-width space goes where it would, and only there,
+ * so that copied text is what it shows.
  */
 function fillText(text: string, params: Record<string, string>): string {
-  return text.replace(PLACEHOLDER, (placeholder, key: string) =>
-    Object.hasOwn(params, key)
-      ? params[key]
-          .replace(/[\r\n]+/g, " ")
-          .replace(/\](?=\(|$)|^(?=\(|```)/g, "$&\u200b")
-      : placeholder,
-  );
+  let out = "";
+  const add = (piece: string) => {
+    if (out.endsWith("]") && piece.startsWith("(")) out += "\u200b";
+    out += piece;
+  };
+  let from = 0;
+  for (const match of text.matchAll(PLACEHOLDER)) {
+    const [placeholder, key] = match;
+    add(text.slice(from, match.index));
+    add(
+      Object.hasOwn(params, key)
+        ? params[key]
+            .replace(/[\r\n]+/g, " ")
+            .replace(/\](?=\()|^(?=```)/g, "$&\u200b")
+        : placeholder,
+    );
+    from = match.index + placeholder.length;
+  }
+  add(text.slice(from));
+  return out;
 }
 
 /** Substitute into markdown; a value adds no markup of its own to a link. */

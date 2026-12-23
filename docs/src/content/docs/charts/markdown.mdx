@@ -47,7 +47,7 @@ A link can carry a filter to another dashboard: give it the address `/<dashboard
 
 - For a date range, pass `param_<name>_from=$param_<name>_from` and `param_<name>_to=$param_<name>_to`. For a number range, pass `_min` and `_max` the same way, both of them.
 - A multi-select does not carry over: several items arrive as one.
-- A number arrives as text. Write `n:` before the placeholder (`?param_year=n:$param_year`) to keep it a number.
+- A number arrives as text. Write `n:` before the placeholder (`?param_year=n:$param_year`) to keep it a number. Do this only for a parameter that always has a value: an empty one would arrive as the text `n:`.
 
 ## Supported Markdown Syntax
 

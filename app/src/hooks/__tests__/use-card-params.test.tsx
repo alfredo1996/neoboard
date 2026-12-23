@@ -156,6 +156,35 @@ describe("substituteMarkdownParams (#2723)", () => {
     ).toBe("A & [B] (c), $param_none (see A & [B] (c))");
   });
 
+  // A copied command must hold exactly what it shows.
+  it.each<[string, string, Record<string, string>, string]>([
+    [
+      "a value in brackets",
+      "`MATCH $param_x RETURN n`",
+      { param_x: "(n:A)" },
+      "`MATCH (n:A) RETURN n`",
+    ],
+    [
+      "a value ending in ]",
+      "Type: $param_x",
+      { param_x: "String[]" },
+      "Type: String[]",
+    ],
+    [
+      "two values that meet without making a link",
+      "$param_a$param_b",
+      { param_a: "(a)", param_b: "[b]" },
+      "(a)[b]",
+    ],
+  ])("adds nothing invisible to %s", (_n, template, params, expected) => {
+    expect(substituteMarkdownParams(template, params)).toBe(expected);
+  });
+
+  it("keeps an empty value from joining a ] and a (", () => {
+    const { links } = draw("[a]$param_x(https://evil.example)", { x: "" });
+    expect(links).toEqual([]);
+  });
+
   it("stays fast on unclosed links", () => {
     const template = "[x](?a".repeat(40_000);
     const start = process.cpuUsage();
