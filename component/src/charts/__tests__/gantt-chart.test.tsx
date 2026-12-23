@@ -22,6 +22,7 @@ vi.mock("echarts/core", () => {
   const use = vi.fn();
   const init = vi.fn(() => ({
     setOption: mockSetOption,
+    getOption: () => ({}),
     resize: vi.fn(),
     dispose: vi.fn(),
     on: vi.fn(),
@@ -121,6 +122,39 @@ describe("GanttChart", () => {
     render(<GanttChart data={sampleData} showTodayLine={false} />);
     const optionsCall = mockSetOption.mock.calls[0][0];
     expect(optionsCall.series[0].markLine).toBeUndefined();
+  });
+
+  // The today line must not move at every refresh, or the option never counts
+  // as equal and the open tooltip is dropped (#2777).
+  it("merges equal rows a few seconds later", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-15T10:20:00Z") });
+    try {
+      const { rerender } = render(<GanttChart data={sampleData} />);
+      vi.advanceTimersByTime(5000);
+      rerender(<GanttChart data={[...sampleData]} />);
+      expect(mockSetOption.mock.calls.length).toBeGreaterThan(1);
+      expect(mockSetOption.mock.calls.at(-1)![1]).toEqual({ notMerge: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Rounded down, it would fall left of the axis and ECharts draws no line.
+  it("keeps the today line on the axis when the first task began this hour", () => {
+    const start = Date.parse("2026-01-15T10:05:00Z");
+    vi.useFakeTimers({ now: new Date("2026-01-15T10:40:00Z") });
+    try {
+      const data = [{ task: "Design", start, end: start + 7_200_000 }];
+      const { rerender } = render(<GanttChart data={data} />);
+      vi.advanceTimersByTime(5000);
+      rerender(<GanttChart data={[...data]} />);
+      const lines = mockSetOption.mock.calls.map(
+        (call) => call[0].series[0].markLine.data[0].xAxis,
+      );
+      expect(new Set(lines)).toEqual(new Set([start]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("includes dataZoom for scrolling", () => {
