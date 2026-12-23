@@ -162,7 +162,7 @@ export class Neo4jConnectionModule extends ConnectionModule {
     signal?.addEventListener("abort", closeOnAbort, { once: true });
     try {
       if (signal?.aborted) throw ABORTED();
-      const work = async (tx: ManagedTransaction | Transaction) => {
+      const work = (tx: ManagedTransaction | Transaction) => {
         if (isWrite) {
           // Writes must run to completion so every side effect executes — but
           // that argues for DRAINING the stream, not for retaining it. The
