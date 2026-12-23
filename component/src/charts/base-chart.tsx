@@ -47,6 +47,7 @@ import {
   defaultCursorUnlessClickable,
   legendIsolateAction,
 } from "./chart-utils";
+import { keepView, sameContent } from "./keep-view";
 
 echarts.use([
   EBarChart,
@@ -176,6 +177,8 @@ function BaseChart({
 }: BaseChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  // The option on screen; null on a fresh instance.
+  const appliedRef = useRef<Record<string, unknown> | null>(null);
   const dark = useDarkMode();
   const locale = useFormatLocale();
   const fontReady = useChartFontReady();
@@ -207,6 +210,7 @@ function BaseChart({
       ro.disconnect();
       instance.dispose();
       chartRef.current = null;
+      appliedRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark, locale]);
@@ -229,11 +233,15 @@ function BaseChart({
       // ECharts' own grow-in and update tweens are off, so a refresh never
       // animates.
       animation: false,
+      // Only the data axis zooms: y on a horizontal bar, x otherwise. Zooming
+      // the value axis too would filter points out of the window (#2777).
       ...(enableDataZoom
         ? {
             dataZoom: [
-              { type: "inside", xAxisIndex: 0 },
-              { type: "inside", yAxisIndex: 0 },
+              ([options.yAxis].flat()[0] as { type?: string } | undefined)
+                ?.type === "category"
+                ? { type: "inside", yAxisIndex: 0 }
+                : { type: "inside", xAxisIndex: 0 },
             ],
           }
         : {}),
@@ -244,8 +252,19 @@ function BaseChart({
         decal: { show: colorblindMode, ...userDecal },
       },
     };
+    const previous = appliedRef.current;
+    const next = merged as Record<string, unknown>;
     try {
-      instance.setOption(merged, { notMerge: true });
+      instance.setOption(
+        previous
+          ? keepView(previous, next, instance.getOption() as typeof next)
+          : next,
+        // Equal content (a refresh with the same rows) merges, which keeps the
+        // open tooltip and still swaps in the new closures. Anything else
+        // replaces, so nothing the new option dropped stays behind.
+        { notMerge: !previous || !sameContent(previous, next) },
+      );
+      appliedRef.current = next;
       // Fix blank render on initial widget placement: if the container was
       // 0x0 when ECharts initialized, the first setOption draws to a 0x0
       // canvas. Force a resize after setOption so it picks up the real size.
@@ -261,6 +280,7 @@ function BaseChart({
       // taking down the dashboard, but it replaces the widget with a generic
       // card that names neither the chart nor the cause.
       instance.clear();
+      appliedRef.current = null;
       setRenderError(err instanceof Error ? err : new Error(String(err)));
     }
   }, [

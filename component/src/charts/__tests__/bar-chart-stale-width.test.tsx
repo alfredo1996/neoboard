@@ -37,6 +37,7 @@ vi.mock("echarts/core", () => {
   const use = vi.fn();
   const init = vi.fn(() => ({
     setOption: mockSetOption,
+    getOption: () => ({}),
     resize: vi.fn(),
     dispose: vi.fn(),
     on: vi.fn(),

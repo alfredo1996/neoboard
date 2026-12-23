@@ -65,7 +65,7 @@ export interface GanttChartProps extends Omit<BaseChartProps, "options"> {
   /**
    * Time-axis zoom: the range slider under the chart plus scroll-to-zoom.
    * On by default. Consumed here, not by BaseChart — its own merge would
-   * replace this chart's dataZoom array with two bare inside zooms.
+   * replace this chart's dataZoom array with a bare inside zoom.
    */
   enableDataZoom?: boolean;
 }
@@ -80,6 +80,17 @@ function formatDuration(ms: number): string {
 }
 
 const DAY_MS = 86400000;
+
+/**
+ * Now, in whole hours: a time that moves at every refresh makes the option
+ * differ each time, which drops the open tooltip (#2777). Never before the axis
+ * start, `first`, or ECharts draws no line.
+ */
+function todayOnAxis(first: number): number {
+  const now = Date.now();
+  const hour = Math.floor(now / 3_600_000) * 3_600_000;
+  return hour < first && first <= now ? first : hour;
+}
 
 /**
  * Weekly tick times from local midnight of `first` through `last`, once the
@@ -312,7 +323,7 @@ function GanttChart({
               // The label inherited the line colour, so it went red too.
               color: TODAY_LINE_COLOR[dark ? "dark" : "light"],
             },
-            data: [{ xAxis: Date.now() }],
+            data: [{ xAxis: todayOnAxis(first) }],
           },
         }
       : {};

@@ -437,3 +437,105 @@ test.describe("Manual refresh and disable auto-refresh", () => {
     }
   });
 });
+
+test.describe("Auto-refresh leaves the viewer's view alone (#2777)", () => {
+  test.beforeEach(async ({ authPage }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+  });
+
+  test("zoom, a hidden series and the tooltip survive a refresh", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Keep view ${uid()}`,
+    );
+    try {
+      const put = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p1",
+                title: "Page 1",
+                widgets: [
+                  {
+                    id: "w1",
+                    chartType: "line",
+                    connectionId: "conn-neo4j-001",
+                    query:
+                      "UNWIND range(1, 30) AS day RETURN 'd' + day AS day, day AS alpha, 60 - day AS bravo",
+                    settings: {
+                      title: "Trend",
+                      chartOptions: { enableDataZoom: true },
+                    },
+                  },
+                ],
+                gridLayout: [{ i: "w1", x: 0, y: 0, w: 12, h: 5 }],
+              },
+            ],
+          },
+        },
+      });
+      expect(put.ok()).toBe(true);
+      await page.goto(`/${id}`);
+      const chart = page.getByTestId("base-chart");
+      await expect(chart.locator("canvas")).toBeVisible({ timeout: 15_000 });
+
+      await page.getByTestId("auto-refresh-trigger").click();
+      await page.getByTestId("custom-interval-input").fill("5");
+      await page.getByTestId("custom-interval-apply").click();
+      await expect(page.getByTestId("auto-refresh-trigger")).toContainText(
+        "5s",
+      );
+
+      const box = (await chart.boundingBox())!;
+      const away = () => page.mouse.move(0, 0);
+      // The pointer off the chart, and two equal frames in a row.
+      const settled = async () => {
+        await away();
+        let last = await chart.screenshot();
+        await expect
+          .poll(async () => {
+            const previous = last;
+            last = await chart.screenshot();
+            return last.equals(previous);
+          })
+          .toBe(true);
+        return last;
+      };
+      // The second response proves the first one has been drawn.
+      const twoRefreshes = async () => {
+        for (let i = 0; i < 2; i++) {
+          await page.waitForResponse((r) => r.url().includes("/api/query"), {
+            timeout: 15_000,
+          });
+        }
+      };
+
+      const untouched = await settled();
+      // Zoom in over the plot, then click the first legend entry, bottom left:
+      // that isolates alpha. Each gesture must change the picture by itself.
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -300);
+      const zoomed = await settled();
+      expect(zoomed.equals(untouched)).toBe(false);
+      await page.mouse.click(box.x + 25, box.y + box.height - 12);
+      const viewed = await settled();
+      expect(viewed.equals(zoomed)).toBe(false);
+
+      await twoRefreshes();
+      expect((await settled()).equals(viewed)).toBe(true);
+
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      const tooltip = chart.locator("div", { hasText: "alpha:" }).first();
+      await expect(tooltip).toBeVisible();
+      await twoRefreshes();
+      await expect(tooltip).toBeVisible();
+    } finally {
+      await cleanup();
+    }
+  });
+});
