@@ -162,7 +162,11 @@ function SelectorList({
   onPicked: () => void;
 }>) {
   return (
-    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+    <Command
+      filter={filterOnLabel}
+      shouldFilter={!serverFiltered}
+      label="Search…"
+    >
       <CommandInput
         placeholder="Search…"
         onValueChange={(term) => onSearch?.(term)}

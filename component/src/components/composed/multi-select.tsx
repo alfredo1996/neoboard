@@ -94,7 +94,7 @@ function MultiSelect({
         )}
       />
       <PopoverContent id={listId} className="w-[300px] p-0">
-        <Command filter={filterOnLabel}>
+        <Command filter={filterOnLabel} label={searchPlaceholder}>
           <CommandInput placeholder={searchPlaceholder} />
           {/* #1284: cmdk never sets aria-multiselectable, so this prop does
               pass through (unlike role/aria-selected on the items). */}

@@ -740,6 +740,22 @@ describe("DashboardListPage NeoDash import", () => {
     expect(screen.queryByText(/acme-graph/)).toBeNull();
   });
 
+  it("names the dropdown by the connector when the file's connection has no name (#1676)", async () => {
+    connectorsQuery.data = [
+      { type: "acme-graph", label: "Acme Graph", queryLanguage: "cypher" },
+    ];
+    render(<DashboardListPage />);
+
+    pickNeoDashFile({
+      formatVersion: 1,
+      dashboard: { name: "D" },
+      connections: { conn_0: { name: "", type: "acme-graph" } },
+      layout: { pages: [] },
+    });
+
+    expect(await screen.findByLabelText("Acme Graph")).toBeTruthy();
+  });
+
   it("refuses permanently when no installed connector speaks Cypher", async () => {
     connectorsQuery.data = [
       { type: "acme-sheets", label: "Acme Sheets", queryLanguage: "sql" },
