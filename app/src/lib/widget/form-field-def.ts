@@ -1,4 +1,6 @@
+import type { RelativeDatePreset } from "@neoboard/components";
 import type { ParameterType } from "@/stores/parameter-store";
+import { resolveRelativePreset } from "@/lib/shared/date-utils";
 
 /**
  * Optional type-based validation applied to a field's value on blur.
@@ -24,6 +26,26 @@ export interface FormFieldDef {
   searchable?: boolean;
 }
 
+/**
+ * What a form's fields hold before anyone touches them: the dashboard parameter
+ * of the same name, else a slider's full range (so a submit sends the range it
+ * shows), else nothing. The first load and the reset after a submit share it.
+ */
+export function formInitialValues(
+  fields: FormFieldDef[],
+  dashboardValues: Record<string, unknown>,
+): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const f of fields) {
+    let value = dashboardValues[f.parameterName];
+    if (value === undefined && f.parameterType === "number-range") {
+      value = [f.rangeMin ?? 0, f.rangeMax ?? 100];
+    }
+    values[f.parameterName] = value;
+  }
+  return values;
+}
+
 /** Build the params object to send to the write-query API. */
 export function buildFormParams(
   fields: FormFieldDef[],
@@ -43,6 +65,10 @@ export function buildFormParams(
           params[`param_${field.parameterName}_max`] = null;
         } else {
           params[`param_${field.parameterName}`] = null;
+          if (field.parameterType === "date-relative") {
+            params[`param_${field.parameterName}_from`] = null;
+            params[`param_${field.parameterName}_to`] = null;
+          }
         }
       }
       continue;
@@ -68,6 +94,13 @@ export function buildFormParams(
       params[`param_${field.parameterName}_max`] = v[1];
     } else {
       params[`param_${field.parameterName}`] = v;
+      // The key stays for saved forms that store it; the range it means as of
+      // this submit comes with it, as a Relative Date selector provides (#2779).
+      if (field.parameterType === "date-relative") {
+        const { from, to } = resolveRelativePreset(v as RelativeDatePreset);
+        params[`param_${field.parameterName}_from`] = from || null;
+        params[`param_${field.parameterName}_to`] = to || null;
+      }
     }
   }
   return params;

@@ -42,6 +42,9 @@ const dateRelativeProps: Array<Record<string, unknown>> = [];
 const numberRangeProps: Array<Record<string, unknown>> = [];
 
 vi.mock("@neoboard/components", async () => ({
+  ParamLabelScope: (p: { parentLabel?: string; children: React.ReactNode }) => (
+    <div data-parent-label={p.parentLabel}>{p.children}</div>
+  ),
   Field: (await import("@/__tests__/helpers/field-stub")).FieldStub,
   ParamSelector: (p: Record<string, unknown>) => {
     paramSelectorProps.push(p);
@@ -1212,5 +1215,96 @@ describe("FormWidgetRenderer — server field errors (#1409)", () => {
       screen.getByText('The field "category" is required.'),
     ).toBeInTheDocument();
     expect(screen.queryByText("Enter a value.")).toBeNull();
+  });
+});
+
+describe("FormWidgetRenderer — after a successful submit (#2779)", () => {
+  const succeed = () =>
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+  const submit = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+  it("sends the slider's range again on a second submit nobody touched it for", () => {
+    succeed();
+    renderForm([
+      makeField({
+        parameterName: "rating",
+        parameterType: "number-range",
+        rangeMin: 1,
+        rangeMax: 5,
+        required: true,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("nrs-change-rating"));
+    submit();
+    submit();
+
+    expect(mockMutate.mock.calls.map(([input]) => input.params)).toEqual([
+      { param_rating_min: 10, param_rating_max: 20 },
+      { param_rating_min: 1, param_rating_max: 5 },
+    ]);
+  });
+
+  it("goes back to the dashboard parameter a field started from", () => {
+    succeed();
+    externalParams = { name: "seeded" };
+    renderForm([makeField({ parameterName: "name" })]);
+
+    fireEvent.change(screen.getByTestId("input-name"), {
+      target: { value: "typed" },
+    });
+    submit();
+
+    expect(screen.getByTestId("input-name")).toHaveValue("seeded");
+  });
+
+  it("keeps the success message when the reset empties a cascading parent", () => {
+    succeed();
+    renderForm([
+      makeField({
+        id: "p",
+        parameterName: "country",
+        parameterType: "select",
+        staticOptions: "IT",
+      }),
+      makeField({
+        id: "c",
+        parameterName: "town",
+        parameterType: "cascading-select",
+        parentParameterName: "country",
+        seedQuery: "SELECT 1",
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("param-selector-country"));
+    fireEvent.click(screen.getByTestId("param-selector-town"));
+    submit();
+
+    expect(screen.getByText("Form submitted successfully")).toBeInTheDocument();
+    expect(paramSelectorProps.at(-1)).toMatchObject({ value: "" });
+  });
+
+  it("gives a cascading field its parent's label, not the parameter name", () => {
+    renderForm([
+      makeField({
+        id: "p",
+        label: "Country",
+        parameterName: "cs_country",
+        parameterType: "select",
+        staticOptions: "IT",
+      }),
+      makeField({
+        id: "c",
+        parameterName: "town",
+        parameterType: "cascading-select",
+        parentParameterName: "cs_country",
+        seedQuery: "SELECT 1",
+      }),
+    ]);
+
+    expect(
+      screen.getByTestId("param-selector-town").closest("[data-parent-label]"),
+    ).toHaveAttribute("data-parent-label", "Country");
   });
 });

@@ -1,5 +1,9 @@
-import { describe, it, expect } from "vitest";
-import { buildFormParams, formParamNames } from "@/lib/widget/form-field-def";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import {
+  buildFormParams,
+  formInitialValues,
+  formParamNames,
+} from "@/lib/widget/form-field-def";
 import type { FormFieldDef } from "@/lib/widget/form-field-def";
 
 describe("buildFormParams", () => {
@@ -261,5 +265,72 @@ describe("formParamNames", () => {
 
   it("names nothing for no fields", () => {
     expect(formParamNames([]).size).toBe(0);
+  });
+});
+
+describe("a relative date field (#2779)", () => {
+  const field: FormFieldDef = {
+    id: "f",
+    label: "When",
+    parameterName: "when",
+    parameterType: "date-relative",
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("sends the preset key and the range it means on the day of the submit", () => {
+    vi.useFakeTimers({ now: new Date(2026, 2, 10, 12) });
+    expect(buildFormParams([field], { when: "yesterday" })).toEqual({
+      param_when: "yesterday",
+      param_when_from: "2026-03-09",
+      param_when_to: "2026-03-09",
+    });
+  });
+
+  it("sends all three as null when optional and empty", () => {
+    expect(buildFormParams([field], {})).toEqual({
+      param_when: null,
+      param_when_from: null,
+      param_when_to: null,
+    });
+  });
+
+  it("sends nothing when required and empty", () => {
+    expect(buildFormParams([{ ...field, required: true }], {})).toEqual({});
+  });
+
+  it("allows the write route to bind all three", () => {
+    expect([...formParamNames([field])].sort()).toEqual([
+      "param_when",
+      "param_when_from",
+      "param_when_to",
+    ]);
+  });
+});
+
+describe("formInitialValues (#2779)", () => {
+  const fields: FormFieldDef[] = [
+    { id: "a", label: "A", parameterName: "a", parameterType: "text" },
+    {
+      id: "b",
+      label: "B",
+      parameterName: "b",
+      parameterType: "number-range",
+      rangeMin: 1,
+      rangeMax: 5,
+    },
+    { id: "c", label: "C", parameterName: "c", parameterType: "number-range" },
+  ];
+
+  it("starts a slider on its range and takes a dashboard parameter first", () => {
+    expect(formInitialValues(fields, {})).toEqual({
+      a: undefined,
+      b: [1, 5],
+      c: [0, 100],
+    });
+    expect(formInitialValues(fields, { a: "x", b: [2, 3] })).toEqual({
+      a: "x",
+      b: [2, 3],
+      c: [0, 100],
+    });
   });
 });
