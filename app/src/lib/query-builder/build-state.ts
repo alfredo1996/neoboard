@@ -337,17 +337,25 @@ function sharedPrefix(keys: string[]) {
 /**
  * The entities as nodes. `label` is what is drawn in the node, where there is
  * room for a few characters: the shared prefix goes (#2784), unless what is
- * left is another entity's name. `labels` keeps the whole name, for the lists.
+ * left is another entity's name, short or whole. `labels` keeps the whole name,
+ * for the lists.
  */
 function drawNodes(entities: ModelTerm[]) {
   const cut = sharedPrefix(entities.map((t) => t.key)).length;
-  const short = entities.map((t) => t.displayName || t.key.slice(cut));
+  const names = entities.map((t) => ({
+    key: t.key,
+    full: t.displayName || t.key,
+    short: t.displayName || t.key.slice(cut),
+  }));
+  // How many entities could be drawn under each name.
   const times = new Map<string, number>();
-  for (const name of short) times.set(name, (times.get(name) ?? 0) + 1);
-  return entities.map((t, i) => ({
-    id: t.key,
-    label: times.get(short[i])! > 1 ? t.displayName || t.key : short[i],
-    labels: [t.displayName || t.key],
+  for (const { full, short } of names)
+    for (const name of new Set([full, short]))
+      times.set(name, (times.get(name) ?? 0) + 1);
+  return names.map(({ key, full, short }) => ({
+    id: key,
+    label: times.get(short)! > 1 ? full : short,
+    labels: [full],
     // A fixed size: the map shows structure, not counts.
     value: 50,
   }));
