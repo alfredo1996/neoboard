@@ -1226,8 +1226,8 @@ const YEAR_TEXT = /^(?:19|20)\d\d$/;
 
 // Epoch seconds (2001 to 2286); anything smaller is a count, a month, an age.
 const isEpochSeconds = (n: number) => n >= 1e9 && n < 1e10;
-// Epoch milliseconds (1973 to 2286).
-const isEpochMillis = (n: number) => n >= 1e11 && n < 1e13;
+// Epoch milliseconds, either side of 1970 (not between late 1966 and early 1973).
+const isEpochMillis = (n: number) => Math.abs(n) >= 1e11 && Math.abs(n) < 1e13;
 
 function isTimeValue(v: unknown): boolean {
   if (typeof v === "number") return isEpochSeconds(v) || isEpochMillis(v);
@@ -1236,9 +1236,18 @@ function isTimeValue(v: unknown): boolean {
   return DATE_SHAPE.test(v) && !Number.isNaN(new Date(v).getTime());
 }
 
-/** A time-axis value as ECharts reads it: numbers are milliseconds. */
-export function toTimeAxisValue<T>(v: T): T | number {
-  return typeof v === "number" && isEpochSeconds(v) ? v * 1000 : v;
+/**
+ * A time column as ECharts reads it: numbers are milliseconds. The unit is the
+ * column's, read off the same sample as isTimeSeriesData, so an epoch-seconds
+ * value before 2001 is not left as milliseconds.
+ */
+export function toTimeAxisValues<T>(values: T[]): (T | number)[] {
+  const inSeconds = values
+    .slice(0, 5)
+    .some((v) => typeof v === "number" && isEpochSeconds(v));
+  return inSeconds
+    ? values.map((v) => (typeof v === "number" ? v * 1000 : v))
+    : values;
 }
 
 /**

@@ -19,6 +19,7 @@ describe("isTimeSeriesData", () => {
     ["DateTime in UTC", ["2024-06-01T12:30:05Z"]],
     ["epoch milliseconds", [1717245005000, 1717331405000]],
     ["epoch seconds", [1717245005, 1717331405]],
+    ["epoch milliseconds before 1967", [-626054400000, -268272000000]],
     [
       "PostgreSQL timestamp and timestamptz",
       ["2024-03-15T10:30:00.000", "2024-03-15T09:30:00.000Z"],
