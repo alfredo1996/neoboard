@@ -103,6 +103,22 @@ describe("ImportDialog", () => {
     return screen.findByTestId("import-counts");
   };
 
+  it("keeps the chosen file in its field across Preview and Back (#2793)", async () => {
+    mutateAsync.mockResolvedValue({ applied: false, preview: PREVIEW });
+    open();
+    const input = () => document.querySelector('input[type="file"]');
+    const chosen = input();
+    await upload(fileText);
+    await screen.findByLabelText("Warehouse");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByTestId("import-counts");
+    expect(chosen?.closest("[hidden]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    // The same node, so the browser still names the file in it.
+    expect(input()).toBe(chosen);
+    expect(chosen?.closest("[hidden]")).toBeNull();
+  });
+
   it("prefills by name: a match is paired, the rest are marked Skip", async () => {
     open();
     await upload(fileText);

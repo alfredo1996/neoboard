@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { OntologyTerm } from "@/lib/ontology/merge";
 import { ConnectionTerms } from "../model/connection-terms";
@@ -14,8 +14,12 @@ let mockState: {
 };
 
 let mockConcepts: unknown[] = [];
+let mockConceptsLoading = false;
 vi.mock("@/hooks/use-concepts", () => ({
-  useConcepts: () => ({ data: mockConcepts }),
+  useConcepts: () => ({
+    data: mockConcepts,
+    isLoading: mockConceptsLoading,
+  }),
 }));
 // The `enabled` each render asked for: a closed section reads nothing (#2533).
 const enabledCalls: boolean[] = [];
@@ -497,6 +501,94 @@ describe("ConnectionTerms collapsing (#2533)", () => {
     } finally {
       restore();
     }
+  });
+
+  describe("scrolling to a linked section (#2793)", () => {
+    const scroll = vi.fn();
+    let restore: () => void;
+    const ui = () => (
+      <ConnectionTerms
+        connectionId="c1"
+        name="Demo graph"
+        canEdit
+        search=""
+        forceOpen
+      />
+    );
+    const loaded = { data: { terms: TERMS } };
+    beforeEach(() => {
+      restore = stubScroll(scroll);
+      mockState = { isLoading: true };
+      mockConceptsLoading = true;
+    });
+    afterEach(() => {
+      mockConceptsLoading = false;
+      restore();
+    });
+
+    it("waits for the terms and the concepts above, then scrolls once", () => {
+      const { rerender } = render(ui());
+      mockState = loaded;
+      rerender(ui());
+      expect(scroll).not.toHaveBeenCalled();
+      mockConceptsLoading = false;
+      rerender(ui());
+      expect(scroll).toHaveBeenCalledTimes(1);
+      mockState = { data: { terms: [...TERMS] } };
+      rerender(ui());
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["wheel", "touchmove", "pointerdown", "keydown"])(
+      "leaves the page alone once the viewer has used %s",
+      (type) => {
+        const { rerender } = render(ui());
+        fireEvent(window, new Event(type));
+        mockState = loaded;
+        mockConceptsLoading = false;
+        rerender(ui());
+        expect(scroll).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("Enter and Escape in a name field (#2793)", () => {
+    const field = () => {
+      show();
+      const input = screen.getByLabelText<HTMLInputElement>(
+        "Display name of Person",
+      );
+      input.focus();
+      fireEvent.change(input, { target: { value: "Buyer" } });
+      return input;
+    };
+
+    it("saves once on Enter, and leaving the field again sends nothing more", () => {
+      const input = field();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(document.activeElement).not.toBe(input);
+      fireEvent.blur(document.activeElement!);
+      expect(mockSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts the saved value back on Escape and sends nothing", () => {
+      const input = field();
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(input.value).toBe("Human");
+      expect(document.activeElement).not.toBe(input);
+      expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it.each(["Enter", "Escape"])(
+      "leaves %s to the input method while composing",
+      (key) => {
+        const input = field();
+        fireEvent.keyDown(input, { key, isComposing: true });
+        expect(document.activeElement).toBe(input);
+        expect(input.value).toBe("Buyer");
+        expect(mockSave).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("what a search closed", () => {

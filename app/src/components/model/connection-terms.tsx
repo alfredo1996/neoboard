@@ -134,6 +134,14 @@ function TextCell({
           placeholder={isName ? "Add a name" : "Add a description"}
           maxLength={isName ? 200 : 2000}
           defaultValue={term[field]}
+          onKeyDown={(e) => {
+            // While composing, both keys belong to the input method.
+            if (e.nativeEvent.isComposing) return;
+            if (e.key !== "Enter" && e.key !== "Escape") return;
+            // Put back first, so the blur below finds nothing to send.
+            if (e.key === "Escape") e.currentTarget.value = term[field];
+            e.currentTarget.blur();
+          }}
           onBlur={(e) =>
             e.target.value !== term[field] &&
             onSave(term, { [field]: e.target.value })
@@ -502,6 +510,40 @@ export interface ConnectionTermsProps {
   readonly forceOpen?: boolean;
 }
 
+/** What a viewer does to move the page themselves, or to start using it. */
+const VIEWER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Brings a linked section to the top, once per link and once `ready`: until
+ * then the page is too short to scroll, or still grows above the section.
+ * A viewer who has moved in the meantime is left where they are.
+ */
+function useScrollToLinked(
+  ref: React.RefObject<HTMLElement | null>,
+  linked: boolean,
+  ready: boolean,
+) {
+  const viewerMoved = useRef(false);
+  useEffect(() => {
+    if (!linked) return;
+    viewerMoved.current = false;
+    const moved = () => {
+      viewerMoved.current = true;
+    };
+    const options = { capture: true, passive: true };
+    for (const e of VIEWER_INPUT) window.addEventListener(e, moved, options);
+    return () => {
+      for (const e of VIEWER_INPUT)
+        window.removeEventListener(e, moved, options);
+    };
+  }, [linked]);
+  const due = linked && ready;
+  useEffect(() => {
+    if (!due || viewerMoved.current) return;
+    ref.current?.scrollIntoView?.({ block: "start" });
+  }, [ref, due]);
+}
+
 /**
  * One connection's terms on the Model page (#2415). The section starts closed
  * and reads its structure only once it is open or a search needs it; an entity
@@ -523,7 +565,7 @@ export function ConnectionTerms({
   );
   const refresh = useRefreshOntology(connectionId);
   const save = useSaveTerms(connectionId);
-  const { data: concepts } = useConcepts();
+  const { data: concepts, isLoading: conceptsLoading } = useConcepts();
   const sectionRef = useRef<HTMLElement>(null);
   // A link that arrives later opens the section once; the user can still close it.
   const [linked, setLinked] = useState(forceOpen);
@@ -531,10 +573,11 @@ export function ConnectionTerms({
     setLinked(forceOpen);
     if (forceOpen) setOpen(true);
   }
-  useEffect(() => {
-    if (!forceOpen) return;
-    sectionRef.current?.scrollIntoView?.({ block: "start" });
-  }, [forceOpen]);
+  useScrollToLinked(
+    sectionRef,
+    forceOpen,
+    !conceptsLoading && (data !== undefined || isError),
+  );
   const conceptKeys = useMemo(
     () => conceptKeysOf(concepts, connectionId),
     [concepts, connectionId],

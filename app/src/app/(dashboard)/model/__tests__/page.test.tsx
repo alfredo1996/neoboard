@@ -46,14 +46,28 @@ vi.mock("@/components/model/concepts-section", () => ({
     canEdit: boolean;
     search: string;
     newOpen: boolean;
+    onCloseAutoFocus: () => void;
   }) => (
-    <p data-testid="concepts">{`${p.connections.map((c) => c.id)}|${p.canEdit}|${p.search}|${p.newOpen}`}</p>
+    <>
+      <p data-testid="concepts">{`${p.connections.map((c) => c.id)}|${p.canEdit}|${p.search}|${p.newOpen}`}</p>
+      <button type="button" onClick={p.onCloseAutoFocus}>
+        close concept dialog
+      </button>
+    </>
   ),
 }));
 
 vi.mock("@/components/model/import-dialog", () => ({
-  ImportDialog: (p: { open: boolean }) =>
-    p.open ? <p data-testid="import-dialog">open</p> : null,
+  ImportDialog: (p: { open: boolean; onCloseAutoFocus: () => void }) =>
+    p.open ? (
+      <button
+        type="button"
+        data-testid="import-dialog"
+        onClick={p.onCloseAutoFocus}
+      >
+        close import dialog
+      </button>
+    ) : null,
 }));
 const mockToast = vi.fn();
 vi.mock("@neoboard/components", async (orig) => ({
@@ -178,6 +192,27 @@ describe("ModelPage", () => {
     } finally {
       window.location.hash = "";
     }
+  });
+
+  it.each([
+    ["New concept", "close concept dialog"],
+    ["Import", "close import dialog"],
+  ])("gives focus back to %s when its dialog closes (#2793)", (name, close) => {
+    render(<ModelPage />);
+    const opener = screen.getByRole("button", { name });
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole("button", { name: close }));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("gives the heading focus when the opener is gone, as after a delete (#2793)", () => {
+    render(<ModelPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "close concept dialog" }),
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Model" }),
+    );
   });
 
   it("Export downloads the model file", () => {
