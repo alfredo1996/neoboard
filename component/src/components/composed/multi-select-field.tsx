@@ -121,7 +121,7 @@ function MultiSelectField({
             onRemove={() => onRemove(option.value)}
             removeLabel={`Remove ${option.label}`}
           >
-            <span className="truncate" title={option.label}>
+            <span className="truncate leading-4" title={option.label}>
               {option.label}
             </span>
           </Tag>

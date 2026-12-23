@@ -1683,7 +1683,7 @@ test.describe("Parameter widgets fit (#2787)", () => {
   test("a long multi-select chip stays clear of the field's buttons", async ({
     page,
   }) => {
-    const long = "A rather long tag label number four";
+    const long = "A rather long tag label number four, going along";
     const { id, cleanup } = await createParamDashboard(
       page.request,
       `param-chip-fit ${uid()}`,
@@ -1714,6 +1714,13 @@ test.describe("Parameter widgets fit (#2787)", () => {
           return chip.x + chip.width <= (await clear.boundingBox())!.x;
         })
         .toBe(true);
+      // The label gives way, not the remove button, and keeps its descenders.
+      expect((await remove.boundingBox())!.width).toBeCloseTo(16, 0);
+      expect(
+        await card
+          .getByTitle(long, { exact: true })
+          .evaluate((el) => el.scrollHeight <= el.clientHeight),
+      ).toBe(true);
     } finally {
       await cleanup();
     }
