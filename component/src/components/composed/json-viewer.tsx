@@ -266,7 +266,10 @@ function JsonViewer({ data, initialExpanded = 1, className }: JsonViewerProps) {
         className,
       )}
     >
+      {/* Each node reads the depth once, so a new depth remounts the tree; a
+          data refresh keeps what the reader opened (#2794). */}
       <JsonNode
+        key={String(initialExpanded)}
         value={data}
         depth={0}
         initialExpanded={initialExpanded}

@@ -225,4 +225,10 @@ describe("validateNumericValueColumns (#1400)", () => {
     expect(msg).toContain("label column");
     expect(msg).toContain("one numeric column per series");
   });
+
+  it("suggests only what the author can do: no mapping control exists (#2794)", () => {
+    const msg = validateNumericValueColumns(longFormat, "Bar chart") ?? "";
+    expect(msg).not.toMatch(/\bmap\b/i);
+    expect(msg).toContain("put the label column first");
+  });
 });
