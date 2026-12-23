@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { SingleValueChart } from "../single-value-chart";
 
 describe("SingleValueChart", () => {
@@ -328,5 +328,121 @@ describe("SingleValueChart", () => {
     expect(container).not.toHaveTextContent("0");
     expect(container).not.toHaveTextContent("$");
     expect(container).not.toHaveTextContent("M");
+  });
+});
+
+// #2792: jsdom has no layout, so the figure's box and content widths are
+// stubbed; the content scales with the font, as text does.
+describe("SingleValueChart in a narrow card", () => {
+  function layout(box: number, textAt34: number, hinting = 0) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(box);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        const px = Number.parseFloat(this.style.fontSize) || 34;
+        return Math.ceil((textAt34 * px) / 34 + (px < 34 ? hinting : 0));
+      },
+    );
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      fontSize: "34px",
+    } as CSSStyleDeclaration);
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [177, 205, "29px"],
+    [300, 205, ""],
+    [40, 205, "14px"],
+  ])("in %ipx a %ipx figure is set at '%s'", (box, text, fontSize) => {
+    layout(box, text);
+    render(<SingleValueChart value="1234567,89" prefix="$" />);
+    const figure = screen.getByTitle("$1234567,89");
+    expect(figure.style.fontSize).toBe(fontSize);
+    // Whatever still does not fit ends in an ellipsis, never a cut digit.
+    expect(figure).toHaveClass(
+      "overflow-hidden",
+      "text-ellipsis",
+      "whitespace-nowrap",
+    );
+  });
+
+  // Linux rounds each glyph's width per size, so text set at half the size is
+  // a little wider than half: one proportional step left 5px sticking out.
+  it("keeps shrinking while the smaller text is wider than its share", () => {
+    layout(177, 205, 5);
+    render(<SingleValueChart value="1234567" />);
+    expect(screen.getByTitle("1234567").style.fontSize).toBe("28px");
+  });
+
+  it("leaves room for descenders in the clipped figure", () => {
+    render(<SingleValueChart value={95} suffix=" kg/day" />);
+    expect(screen.getByTitle("95 kg/day")).toHaveClass(
+      "py-[0.15em]",
+      "-my-[0.15em]",
+    );
+  });
+
+  it("fits the figure again once an error clears", () => {
+    layout(177, 205);
+    const { rerender } = render(
+      <SingleValueChart value="1234567" error={new Error("boom")} />,
+    );
+    rerender(<SingleValueChart value="1234567" />);
+    expect(screen.getByTitle("1234567").style.fontSize).toBe("29px");
+  });
+
+  it("lets a text value wrap at its own size", () => {
+    // Wrapped text is as wide as its box, not as its one-line length.
+    layout(177, 177);
+    const text = "Delivery delayed in the northern region";
+    render(<SingleValueChart value={text} />);
+    const figure = screen.getByTitle(text);
+    expect(figure).not.toHaveClass("whitespace-nowrap");
+    expect(figure.style.fontSize).toBe("");
+  });
+
+  // A number the query formatted itself: it may wrap before its unit, but the
+  // digits are one word, so a box narrower than them cut the number short.
+  it.each([
+    ["1234567890.12 USD", 177, "24px"],
+    ["1234567890.12 USD", 40, "14px"],
+  ])(
+    "never cuts the number in '%s' at %ipx without a mark",
+    (text, box, px) => {
+      layout(box, 244);
+      render(<SingleValueChart value={text} />);
+      const figure = screen.getByTitle(text);
+      expect(figure.style.fontSize).toBe(px);
+      expect(figure).toHaveClass("overflow-hidden", "text-ellipsis");
+    },
+  );
+
+  // Resizing the observed element inside its own observer callback raises
+  // "ResizeObserver loop completed with undelivered notifications".
+  it("refits a frame after a resize, not inside the observer callback", () => {
+    let notify = () => {};
+    let frame = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      frame = callback;
+      return 1;
+    });
+    layout(300, 205);
+    render(<SingleValueChart value="1234567" />);
+    const figure = screen.getByTitle("1234567");
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(177);
+    notify();
+    expect(figure.style.fontSize).toBe("");
+    frame();
+    expect(figure.style.fontSize).toBe("29px");
+    vi.unstubAllGlobals();
   });
 });

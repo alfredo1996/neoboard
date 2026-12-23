@@ -19,7 +19,7 @@ export function transformToGaugeData(data: unknown): unknown {
   const valueKey = keys.find((k) => /^value$/i.test(k)) ?? keys[0];
   const nameKey =
     keys.find((k) => /^(name|label|title)$/i.test(k) && k !== valueKey) ??
-    keys[1];
+    keys.find((k) => k !== valueKey);
 
   return [
     {

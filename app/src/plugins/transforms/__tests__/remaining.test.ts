@@ -246,6 +246,12 @@ describe("transformToGaugeData", () => {
     expect(result[0].name).toBe("Score");
   });
 
+  it("never names the gauge after its own value column (#2792)", () => {
+    expect(transformToGaugeData([{ category: "open", value: 95 }])).toEqual([
+      { value: 95, name: "open" },
+    ]);
+  });
+
   it("returns empty array for empty input", () => {
     expect(transformToGaugeData([])).toEqual([]);
   });
