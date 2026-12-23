@@ -4,7 +4,6 @@ import type { ParameterType } from "@/stores/parameter-store";
 import {
   useParamActions,
   useSeedQueryOptions,
-  useCascadingClear,
   ParamText,
   ParamSelect,
   ParamMultiSelect,
@@ -85,7 +84,6 @@ export function ParameterWidgetRenderer({
     database,
     { savedId: savedWidgetId, parameterName },
   );
-  useCascadingClear(parameterName, parentParameterName, seed.parentValue);
 
   switch (parameterType) {
     case "text":

@@ -2,33 +2,44 @@
 
 import { useEffect, useRef } from "react";
 import { useParameterStore } from "@/stores/parameter-store";
+import { extractCascades } from "@/lib/parameter/apply-param-defaults";
+import type { DashboardLayoutV2 } from "@/lib/db/schema";
+import { scalarParentValue } from "./use-seed-query-options";
 
 /**
- * Clears the child parameter when its parent's value changes.
+ * Clears a child parameter when its parent's value changes, for every cascade
+ * in the layout: a selector on a page never opened is not mounted, and its
+ * value is cleared all the same (#2780). A cleared child is a change too, so
+ * grandchildren follow.
  *
- * A parameter is cascading exactly when it names a parent — there is no
- * separate widget type to check (#1360).
+ * `ready` once the dashboard's URL and defaults are in the store: what a
+ * dashboard opens with is not a change. Call it after the effects that load them.
  */
-export function useCascadingClear(
-  parameterName: string,
-  parentParameterName?: string,
-  parentValue?: string,
-) {
-  const clearParameter = useParameterStore((s) => s.clearParameter);
-  const prevParentValue = useRef(parentValue);
+export function useCascadingClear(layout: DashboardLayoutV2, ready: boolean) {
+  const layoutRef = useRef(layout);
+  useEffect(() => {
+    layoutRef.current = layout;
+  }, [layout]);
 
   useEffect(() => {
-    if (parentParameterName && prevParentValue.current !== parentValue) {
-      prevParentValue.current = parentValue;
-      // Both still on their defaults: the parent only moved because a reset
-      // wrote them together, and the child's default is the right pair (#1851).
-      const { parameters } = useParameterStore.getState();
-      if (
-        parameters[parameterName]?.sourceType === "default" &&
-        parameters[parentParameterName]?.sourceType === "default"
-      )
-        return;
-      clearParameter(parameterName);
-    }
-  }, [parentParameterName, parentValue, parameterName, clearParameter]);
+    if (!ready) return;
+    return useParameterStore.subscribe((state, prev) => {
+      if (state.parameters === prev.parameters) return;
+      for (const [child, parent] of extractCascades(layoutRef.current)) {
+        const before = scalarParentValue(prev.parameters[parent]?.value);
+        const after = scalarParentValue(state.parameters[parent]?.value);
+        if (before === after) continue;
+        const { parameters, clearParameter } = useParameterStore.getState();
+        if (!parameters[child]) continue;
+        // Both still on their defaults: the parent only moved because a reset
+        // wrote them together, and the child's default is the right pair (#1851).
+        if (
+          parameters[child].sourceType === "default" &&
+          parameters[parent]?.sourceType === "default"
+        )
+          continue;
+        clearParameter(child);
+      }
+    });
+  }, [ready]);
 }

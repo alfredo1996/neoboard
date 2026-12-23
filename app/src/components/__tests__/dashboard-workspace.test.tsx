@@ -2058,6 +2058,28 @@ describe("DashboardWorkspace", () => {
     expect(useParameterStore.getState().parameters.year?.value).toBe("1999");
   });
 
+  it("clears a child filter whose page was never opened, but not on the URL load (#2780)", () => {
+    for (const [parameterName, parentParameterName] of [
+      ["cont"],
+      ["child", "cont"],
+    ]) {
+      dashboard.layoutJson.pages[1].widgets.push({
+        id: parameterName,
+        chartType: "parameter-select",
+        connectionId: "c1",
+        query: "",
+        settings: { chartOptions: { parameterName, parentParameterName } },
+      } as unknown as (typeof dashboard.layoutJson.pages)[0]["widgets"][0]);
+    }
+    searchParams = new URLSearchParams("param_cont=Europe&param_child=CEU");
+    render(<DashboardWorkspace id="d1" editMode={false} />);
+    const { parameters } = useParameterStore.getState();
+    expect(parameters.child?.value).toBe("CEU");
+
+    useParameterStore.getState().clearParameter("cont");
+    expect(useParameterStore.getState().parameters.child).toBeUndefined();
+  });
+
   // An inbound link is typed by its widget, not restored as text (#2097).
   it("restores a linked value under its widget's parameter type", () => {
     searchParams = new URLSearchParams(
