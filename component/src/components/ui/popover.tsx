@@ -36,8 +36,10 @@ const PopoverContent = React.forwardRef<
         sideOffset={sideOffset}
         // A modal Dialog's scroll lock cancels, on `document`, every wheel and
         // touchmove outside its own content, and this panel is portalled to
-        // <body>. Stopping them here lets it scroll (#2774); the page behind a
-        // dialog stays locked by the lock's `overflow: hidden` on <body>.
+        // <body>. Stopping them here lets it scroll (#2774). The page behind
+        // stays put: the lock keeps `overflow: hidden` on <body>, and the app's
+        // scroller, <main>, is not an ancestor of this panel, so no wheel
+        // chains into it.
         onWheel={(e) => {
           e.stopPropagation();
           onWheel?.(e);

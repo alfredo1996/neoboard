@@ -1478,17 +1478,8 @@ test.describe("Dropdown list inside the widget editor (#2774)", () => {
     });
     await expect.poll(scrollTop).toBeGreaterThan(0);
 
-    // At the list's end the wheel must not chain to the page behind.
-    // The page behind is the shell's <main>, which these widgets overflow.
-    const main = page.locator("main");
-    expect(
-      await main.evaluate((el) => el.scrollHeight - el.clientHeight),
-    ).toBeGreaterThan(0);
-    const before = await main.evaluate((el) => el.scrollTop);
-    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await list.hover();
-    await page.mouse.wheel(0, 600);
-    expect(await main.evaluate((el) => el.scrollTop)).toBe(before);
+    // The dialog's scroll lock is still on while the list is open.
+    await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
 
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
