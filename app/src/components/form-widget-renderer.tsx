@@ -39,8 +39,10 @@ import {
   buildFormParams,
   clearOrphans,
   formInitialValues,
+  seedFormValues,
+  type FormFieldDef,
+  type FormSeed,
 } from "@/lib/widget/form-field-def";
-import type { FormFieldDef } from "@/lib/widget/form-field-def";
 import { seedQueriesOf } from "@/lib/widget/seed-queries";
 import {
   findFieldForColumn,
@@ -485,22 +487,18 @@ export function FormWidgetRenderer({
   );
 
   // Sync local values when fields change OR when matching external params change.
-  const fieldKey = fields.map((f) => f.parameterName).join(",");
+  const fieldKey = fields
+    .map((f) => `${f.parameterName}:${f.parentParameterName ?? ""}`)
+    .join(",");
+  const lastSeed = useRef<FormSeed>({ fields: [], dashboardValues: {} });
   useEffect(() => {
-    setLocalValues((prev) => {
-      const initial = formInitialValues(fields, allParams);
-      const next = Object.fromEntries(
-        fields.map(({ parameterName: name }) => {
-          // A value on screen stays, unless an untouched field has a
-          // dashboard parameter to follow.
-          const follows =
-            !touchedFields.current.has(name) && allParams[name] !== undefined;
-          const keeps = !follows && prev[name] !== undefined;
-          return [name, keeps ? prev[name] : initial[name]];
-        }),
-      );
-      return clearOrphans(fields, prev, next);
-    });
+    // Read and replaced here: the updater below runs later, maybe twice.
+    const seen = lastSeed.current;
+    const now = { fields, dashboardValues: allParams };
+    lastSeed.current = now;
+    setLocalValues((prev) =>
+      seedFormValues(prev, seen, now, touchedFields.current),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldKey, paramSeedKey]);
 

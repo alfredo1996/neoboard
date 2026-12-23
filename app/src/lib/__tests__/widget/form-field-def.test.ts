@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   buildFormParams,
+  clearOrphans,
   formInitialValues,
   formParamNames,
 } from "@/lib/widget/form-field-def";
@@ -332,5 +333,39 @@ describe("formInitialValues (#2779)", () => {
       b: [2, 3],
       c: [0, 100],
     });
+  });
+});
+
+describe("clearOrphans", () => {
+  const field = (parameterName: string, parentParameterName?: string) =>
+    ({ parameterName, parentParameterName }) as FormFieldDef;
+  const fields = [
+    field("street", "town"),
+    field("town", "country"),
+    field("country"),
+  ];
+
+  it("empties grandchildren listed before their parents", () => {
+    const before = { street: "s", town: "t", country: "IT" };
+
+    expect(clearOrphans(fields, before, { ...before, country: "FR" })).toEqual({
+      street: undefined,
+      town: undefined,
+      country: "FR",
+    });
+  });
+
+  const jan = { from: "2026-01-01", to: "2026-01-31" };
+  const feb = { from: "2026-02-01", to: "2026-02-28" };
+  it.each([
+    ["a date-range parent changes", jan, feb, undefined],
+    ["a date-range parent is rewritten as it was", jan, { ...jan }, "t"],
+    ["a number comes back as its text", 1, "1", "t"],
+  ])("treats the child right when %s", (_what, was, is, expected) => {
+    const before = { country: was, town: "t" };
+
+    expect(clearOrphans(fields, before, { country: is, town: "t" }).town).toBe(
+      expected,
+    );
   });
 });

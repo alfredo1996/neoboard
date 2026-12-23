@@ -46,6 +46,15 @@ export function formInitialValues(
   return values;
 }
 
+// An object (a date range) compares by its contents; 1 and "1" still match.
+function comparable(value: unknown): string {
+  return typeof value === "object" && value !== null
+    ? JSON.stringify(value)
+    : String(value ?? "");
+}
+
+const sameValue = (a: unknown, b: unknown) => comparable(a) === comparable(b);
+
 /**
  * Empties a cascading field whose parent changed between `before` and `after`,
  * unless the same change gave the child a new value: the pair was written
@@ -58,8 +67,7 @@ export function clearOrphans(
   after: Record<string, unknown>,
 ): Record<string, unknown> {
   const next = { ...after };
-  const changed = (name: string) =>
-    String(before[name] ?? "") !== String(next[name] ?? "");
+  const changed = (name: string) => !sameValue(before[name], next[name]);
   let cleared = true;
   while (cleared) {
     cleared = false;
@@ -72,6 +80,62 @@ export function clearOrphans(
     }
   }
   return next;
+}
+
+/** What the last seeding saw, so the next one can tell what moved. */
+export interface FormSeed {
+  fields: FormFieldDef[];
+  dashboardValues: Record<string, unknown>;
+}
+
+/**
+ * The fields' values after the dashboard parameters or the field definitions
+ * change. An untouched field follows its parameter when that parameter's own
+ * value moved; every other value on screen stays, an emptied one too (#2779).
+ * A child the cascade rule empties here leaves `touched`, so it takes a new
+ * dashboard value written together with its parent's.
+ */
+export function seedFormValues(
+  prev: Record<string, unknown>,
+  seen: FormSeed,
+  now: FormSeed,
+  touched: Set<string>,
+): Record<string, unknown> {
+  const { fields, dashboardValues } = now;
+  const initial = formInitialValues(fields, dashboardValues);
+  const parentsSeen = new Map(
+    seen.fields.map((f) => [f.parameterName, f.parentParameterName]),
+  );
+  const moved = new Set(
+    fields
+      .map((f) => f.parameterName)
+      .filter(
+        (name) =>
+          dashboardValues[name] !== undefined &&
+          !sameValue(seen.dashboardValues[name], dashboardValues[name]),
+      ),
+  );
+
+  const next = Object.fromEntries(
+    fields.map(({ parameterName: name, parentParameterName: parent }) => {
+      // Re-pointed in the editor: the old value belongs to the old parent.
+      if (parent && parentsSeen.has(name) && parentsSeen.get(name) !== parent) {
+        return [name, undefined];
+      }
+      const follows = moved.has(name) && !touched.has(name);
+      const keeps = !follows && Object.hasOwn(prev, name);
+      return [name, keeps ? prev[name] : initial[name]];
+    }),
+  );
+
+  const settled = clearOrphans(fields, prev, next);
+  for (const { parameterName: name, parentParameterName: parent } of fields) {
+    if (parent && prev[name] !== undefined && settled[name] === undefined) {
+      touched.delete(name);
+      if (moved.has(name)) settled[name] = dashboardValues[name];
+    }
+  }
+  return settled;
 }
 
 /** Build the params object to send to the write-query API. */
