@@ -37,6 +37,10 @@ export function useCardParams(): Record<string, string> {
 
 const PLACEHOLDER = /\$(param_\w+)/g;
 
+/** What the card renders as a block when a line starts with it. */
+const BLOCK_START =
+  /^(?:(?:#{1,6}|>|[-*+]|\d+\.)[^\S\n]|```|(?:-{3,}|\*{3,}|_{3,})(?![^\n]))/;
+
 /** Parentheses would end a link's address, and a "!" that meets a "[" would start an image. */
 const encodeMarks = (s: string) =>
   s
@@ -69,12 +73,22 @@ function fillAddress(address: string, params: Record<string, string>): string {
 
 /**
  * Outside an address a value is one line of text that cannot complete a link,
- * turn one into an image ("![") or open a code fence: a zero-width space goes
- * where it would, and only there, so that copied text is what it shows.
+ * turn one into an image ("![") or, at a line's start, open a block: a
+ * zero-width space goes where it would, and only there, so that copied text is
+ * what it shows.
  */
 function fillText(text: string, params: Record<string, string>): string {
   let out = "";
-  const add = (piece: string) => {
+  const add = (piece: string, isValue = false) => {
+    // A block the template writes by itself is the author's.
+    const line = out.slice(out.lastIndexOf("\n") + 1);
+    if (
+      (isValue || line) &&
+      !BLOCK_START.test(line) &&
+      BLOCK_START.test(line + piece)
+    ) {
+      out += "\u200b";
+    }
     if (/^(\]\(|!\[)$/.test(out.slice(-1) + piece.slice(0, 1))) out += "\u200b";
     out += piece;
   };
@@ -86,8 +100,9 @@ function fillText(text: string, params: Record<string, string>): string {
       Object.hasOwn(params, key)
         ? params[key]
             .replace(/[\r\n]+/g, " ")
-            .replace(/\](?=\()|!(?=\[)|^(?=```)/g, "$&\u200b")
+            .replace(/\](?=\()|!(?=\[)/g, "$&\u200b")
         : placeholder,
+      true,
     );
     from = match.index + placeholder.length;
   }

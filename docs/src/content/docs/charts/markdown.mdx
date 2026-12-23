@@ -41,7 +41,7 @@ Write `$param_<name>` in the content to show the current value of a [dashboard p
 
 In the address of a link or an image, the value is percent-encoded. An address that starts with a value is the exception: the value is used as the whole address, so a parameter can hold `https://example.com/page`. After a host name, write a `/` before the value, so the value cannot extend the name.
 
-Elsewhere the value is shown on one line. It cannot add a link or an image of its own, but markdown formatting in it, such as `**bold**`, does apply.
+Elsewhere the value is shown on one line. It cannot add a link or an image of its own, or start a heading, list, quote, rule or code block, but formatting within the line, such as `**bold**`, does apply.
 
 A link can carry a filter to another dashboard: give it the address `/<dashboard id>?param_cluster=$param_cluster`. Some values need care there:
 

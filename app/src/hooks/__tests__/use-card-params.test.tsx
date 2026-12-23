@@ -26,7 +26,9 @@ function draw(template: string, values: Record<string, string>) {
     images: [...container.querySelectorAll("img")].map((i) =>
       i.getAttribute("src"),
     ),
-    blocks: [...container.querySelectorAll("h1,h2,pre,table,ul")].length,
+    blocks: [
+      ...container.querySelectorAll("h1,h2,pre,table,ul,ol,hr,blockquote"),
+    ].length,
   };
 }
 
@@ -148,6 +150,21 @@ describe("substituteMarkdownParams (#2723)", () => {
     ["a code fence", "```"],
   ])("lets no value open %s", (_n, value) => {
     expect(draw("$param_x\nafter", { x: value }).blocks).toBe(0);
+  });
+
+  // The template puts the value at a line's start, or a second value or the
+  // template finishes the marker.
+  it.each<[string, string, Record<string, string>]>([
+    ["a heading", "$param_x", { x: "# b" }],
+    ["a list", "$param_x", { x: "- b" }],
+    ["a numbered list", "$param_x", { x: "3. Gamma" }],
+    ["a quote", "$param_x", { x: "> b" }],
+    ["a rule", "$param_x", { x: "---" }],
+    ["a heading with the template", "$param_x b", { x: "#" }],
+    ["a code fence from two values", "$param_x$param_y", { x: "``", y: "`" }],
+    ["a code fence with the template", "$param_x`", { x: "``" }],
+  ])("lets no line start open %s", (_n, line, values) => {
+    expect(draw(`${line}\nafter`, values).blocks).toBe(0);
   });
 
   it("reads plain values as written and keeps an unknown name", () => {
