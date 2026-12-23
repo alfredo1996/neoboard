@@ -670,16 +670,23 @@ function GraphChartInner({
   );
 
   // Capture phase, above NVL's own capture listener: a click on a name is that
-  // relationship's alone. A pointer that travelled was panning, not clicking.
-  const pressRef = useRef({ x: 0, y: 0 });
+  // relationship's alone. A pointer that ever travelled was panning, not
+  // clicking, even if it came back before the release.
+  const pressRef = useRef({ x: 0, y: 0, panned: false });
+  const trackPan = (event: React.MouseEvent) => {
+    const { x, y } = pressRef.current;
+    if (Math.hypot(event.clientX - x, event.clientY - y) > 10) {
+      pressRef.current.panned = true;
+    }
+  };
   const handleNameClick = (event: React.MouseEvent) => {
     const id = (event.target as Element).closest<HTMLElement>(
       "[data-rel-caption]",
     )?.dataset.relCaption;
     if (!id) return;
     event.stopPropagation();
-    const { x, y } = pressRef.current;
-    if (Math.hypot(event.clientX - x, event.clientY - y) > 10) return;
+    trackPan(event);
+    if (pressRef.current.panned) return;
     relationshipClicked(id, event);
   };
 
@@ -919,8 +926,9 @@ function GraphChartInner({
       className={`group/graph relative h-full w-full ${className ?? ""}`}
       onMouseLeave={() => setHover(null)}
       onPointerDownCapture={(e) => {
-        pressRef.current = { x: e.clientX, y: e.clientY };
+        pressRef.current = { x: e.clientX, y: e.clientY, panned: false };
       }}
+      onPointerMoveCapture={trackPan}
       onClickCapture={handleNameClick}
     >
       {/* Node count display (top-left) — suppressed by a consumer that renders
