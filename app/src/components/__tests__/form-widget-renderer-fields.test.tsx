@@ -1537,7 +1537,84 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
     expect([propsOf("town").value, propsOf("street").value]).toEqual(["", ""]);
   });
 
-  // The reset writes every field at once: the cascade rule is not for it.
+  // Parent first: an empty parent leaves its child empty; a changed parent
+  // leaves it only a value that came with the change.
+  const fr = { country: "FR", town: "FR-town", street: "FR-street" };
+  type Step = (move: (next: Record<string, unknown>) => void) => void;
+  const picks =
+    (name: string, value: string): Step =>
+    () =>
+      pick(name, value);
+  const moves =
+    (next: Record<string, unknown>): Step =>
+    (move) =>
+      move(next);
+  it.each<[string, Step[], string[]]>([
+    [
+      "a street under a town the user emptied",
+      [
+        picks("town", ""),
+        moves({ country: "IT", town: "IT-2", street: "IT-2s" }),
+      ],
+      ["IT", "", ""],
+    ],
+    [
+      "the whole new set after the user emptied street and town",
+      [picks("street", ""), picks("town", ""), moves(fr)],
+      ["FR", "FR-town", "FR-street"],
+    ],
+    [
+      "no new street under a town left as it was",
+      [
+        picks("street", "IT-other"),
+        moves({ ...defaults, country: "FR", street: "FR-street" }),
+      ],
+      ["FR", "", ""],
+    ],
+    [
+      "the town that follows a country the user picked",
+      [
+        picks("town", "IT-other"),
+        picks("country", "FR"),
+        moves({ ...defaults, country: "FR", town: "FR-town" }),
+      ],
+      ["FR", "FR-town", ""],
+    ],
+    [
+      "nothing below a child emptied by the dashboard",
+      [moves({ ...defaults, country: "FR", street: "FR-street" })],
+      ["FR", "", ""],
+    ],
+  ])("holds %s", (_what, steps, expected) => {
+    externalParams = defaults;
+    const { rerender } = render(form());
+    const move = (next: Record<string, unknown>) => {
+      externalParams = next;
+      rerender(form());
+    };
+
+    for (const step of steps) step(move);
+
+    expect(shown()).toEqual(expected);
+  });
+
+  it("seeds a parent and children added to the form in the editor", () => {
+    externalParams = defaults;
+    const { rerender } = render(form([fields[3]]));
+
+    rerender(form());
+
+    expect(shown()).toEqual(["IT", "IT-town", "IT-street"]);
+  });
+
+  it("holds no child under a parent the dashboard never set", () => {
+    externalParams = { town: "IT-town" };
+    render(form());
+
+    expect(submitted()).toMatchObject({ param_town: null });
+  });
+
+  // The reset writes the dashboard's values at once, not as a change of parent.
   it("restores a default child the user had picked again under another parent", () => {
     mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
     externalParams = { country: "IT", town: "same" };

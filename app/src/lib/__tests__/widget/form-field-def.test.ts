@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   buildFormParams,
-  clearOrphans,
+  cascade,
   formInitialValues,
   formParamNames,
 } from "@/lib/widget/form-field-def";
@@ -336,7 +336,7 @@ describe("formInitialValues (#2779)", () => {
   });
 });
 
-describe("clearOrphans", () => {
+describe("cascade", () => {
   const field = (parameterName: string, parentParameterName?: string) =>
     ({ parameterName, parentParameterName }) as FormFieldDef;
   const fields = [
@@ -348,7 +348,7 @@ describe("clearOrphans", () => {
   it("empties grandchildren listed before their parents", () => {
     const before = { street: "s", town: "t", country: "IT" };
 
-    expect(clearOrphans(fields, before, { ...before, country: "FR" })).toEqual({
+    expect(cascade(fields, before, { ...before, country: "FR" })).toEqual({
       street: undefined,
       town: undefined,
       country: "FR",
@@ -364,7 +364,7 @@ describe("clearOrphans", () => {
   ])("treats the child right when %s", (_what, was, is, expected) => {
     const before = { country: was, town: "t" };
 
-    expect(clearOrphans(fields, before, { country: is, town: "t" }).town).toBe(
+    expect(cascade(fields, before, { country: is, town: "t" }).town).toBe(
       expected,
     );
   });

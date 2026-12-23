@@ -37,7 +37,7 @@ import {
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
 import {
   buildFormParams,
-  clearOrphans,
+  cascade,
   formInitialValues,
   seedFormValues,
   type FormFieldDef,
@@ -509,7 +509,13 @@ export function FormWidgetRenderer({
     (name: string, value: unknown) => {
       touchedFields.current.add(name);
       const change = (values: Record<string, unknown>) =>
-        clearOrphans(fields, values, { ...values, [name]: value });
+        cascade(
+          fields,
+          values,
+          { ...values, [name]: value },
+          {},
+          touchedFields.current,
+        );
       localValuesRef.current = change(localValuesRef.current);
       setLocalValues(change);
       setSuccessMessage(null);
