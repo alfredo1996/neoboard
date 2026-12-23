@@ -19,6 +19,7 @@ import {
   DateRangeParameter,
   DateRelativePicker,
   NumberRangeSlider,
+  ParamLabelScope,
   Button,
   Field,
   type RelativeDatePreset,
@@ -34,8 +35,14 @@ import {
   seedFiltersOnServer,
 } from "@/components/parameters/use-seed-query-options";
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
-import { buildFormParams } from "@/lib/widget/form-field-def";
-import type { FormFieldDef } from "@/lib/widget/form-field-def";
+import {
+  buildFormParams,
+  cascade,
+  formInitialValues,
+  seedFormValues,
+  type FormFieldDef,
+  type FormSeed,
+} from "@/lib/widget/form-field-def";
 import { seedQueriesOf } from "@/lib/widget/seed-queries";
 import {
   findFieldForColumn,
@@ -79,6 +86,8 @@ interface FieldInputProps {
   };
   value: unknown;
   onChange: (name: string, value: unknown) => void;
+  /** The parent field's label, for a cascading field's hints. */
+  parentLabel?: string;
   connectionId: string;
   database?: string;
   /** The form's saved id: a saved field seed is sent by reference (#2477). */
@@ -95,6 +104,7 @@ function FieldInput({
   label,
   value,
   onChange,
+  parentLabel,
   connectionId,
   database,
   widgetId,
@@ -182,17 +192,16 @@ function FieldInput({
   const optionsFetching =
     fetching || (serverFiltered && searchTerm !== debouncedSearch);
 
-  // Clear cascading child when parent changes. Also drop the typed search
-  // term, so it can't keep filtering the option set the new parent loads.
+  // Drop the typed search term when the parent changes, so it can't keep
+  // filtering the option set the new parent loads.
   const prevParentValue = useRef(parentValue);
   useEffect(() => {
-    if (field.parentParameterName && prevParentValue.current !== parentValue) {
+    if (prevParentValue.current !== parentValue) {
       prevParentValue.current = parentValue;
       setSearchTerm("");
       setDebouncedSearch("");
-      onChange(field.parameterName, undefined);
     }
-  }, [field.parentParameterName, parentValue, field.parameterName, onChange]);
+  }, [parentValue]);
 
   // Show inline error when a seed query fails (e.g. bad SQL, connection down)
   if (needsSeed && seedError && !loading) {
@@ -227,32 +236,34 @@ function FieldInput({
       const selectValue =
         value !== undefined && value !== null ? String(value) : "";
       return (
-        <ParamSelector
-          {...label}
-          required={field.required}
-          parameterName={field.parameterName}
-          options={options}
-          value={selectValue}
-          onChange={(v) => {
-            if (!v) {
-              onChange(field.parameterName, undefined);
-              return;
-            }
-            const opt = options.find((o) => o.value === v);
-            onChange(
-              field.parameterName,
-              opt?.rawValue !== undefined ? opt.rawValue : v,
-            );
-          }}
-          placeholder={field.placeholder}
-          loading={loading}
-          fetching={optionsFetching}
-          searchable={field.searchable}
-          onSearch={field.searchable ? setSearchTerm : undefined}
-          serverFiltered={serverFiltered}
-          parentValue={parentValue}
-          parentParameterName={field.parentParameterName}
-        />
+        <ParamLabelScope parentLabel={parentLabel}>
+          <ParamSelector
+            {...label}
+            required={field.required}
+            parameterName={field.parameterName}
+            options={options}
+            value={selectValue}
+            onChange={(v) => {
+              if (!v) {
+                onChange(field.parameterName, undefined);
+                return;
+              }
+              const opt = options.find((o) => o.value === v);
+              onChange(
+                field.parameterName,
+                opt?.rawValue !== undefined ? opt.rawValue : v,
+              );
+            }}
+            placeholder={field.placeholder}
+            loading={loading}
+            fetching={optionsFetching}
+            searchable={field.searchable}
+            onSearch={field.searchable ? setSearchTerm : undefined}
+            serverFiltered={serverFiltered}
+            parentValue={parentValue}
+            parentParameterName={field.parentParameterName}
+          />
+        </ParamLabelScope>
       );
     }
 
@@ -461,6 +472,12 @@ export function FormWidgetRenderer({
   // Seed form fields from external parameters (click-actions, selectors, etc.)
   // Fields the user has manually changed are NOT overwritten by external params.
   const allParams = useParameterValues();
+  // As of the latest render: the reset after a submit runs when the write
+  // finishes, and a parameter may have changed by then.
+  const allParamsRef = useRef(allParams);
+  useEffect(() => {
+    allParamsRef.current = allParams;
+  }, [allParams]);
   const touchedFields = useRef(new Set<string>());
 
   // Stable key of external param values for fields in this form. JSON, not a
@@ -470,49 +487,52 @@ export function FormWidgetRenderer({
   );
 
   // Sync local values when fields change OR when matching external params change.
-  // number-range fields default to [rangeMin, rangeMax] so buildFormParams always
-  // includes param_X_min / param_X_max even when the user hasn't moved the slider.
-  const fieldKey = fields.map((f) => f.parameterName).join(",");
+  const fieldKey = fields
+    .map(
+      (f) =>
+        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}`,
+    )
+    .join(",");
+  const lastSeed = useRef<FormSeed>({ fields: [], dashboardValues: {} });
   useEffect(() => {
-    setLocalValues((prev) => {
-      const next: Record<string, unknown> = {};
-      for (const f of fields) {
-        if (
-          touchedFields.current.has(f.parameterName) &&
-          prev[f.parameterName] !== undefined
-        ) {
-          // User manually changed this field — preserve their value
-          next[f.parameterName] = prev[f.parameterName];
-        } else if (allParams[f.parameterName] !== undefined) {
-          next[f.parameterName] = allParams[f.parameterName];
-        } else if (prev[f.parameterName] !== undefined) {
-          next[f.parameterName] = prev[f.parameterName];
-        } else if (f.parameterType === "number-range") {
-          next[f.parameterName] = [f.rangeMin ?? 0, f.rangeMax ?? 100];
-        } else {
-          next[f.parameterName] = undefined;
-        }
-      }
-      return next;
-    });
+    // Read and replaced here: the updater below runs later, maybe twice.
+    const seen = lastSeed.current;
+    const now = { fields, dashboardValues: allParams };
+    lastSeed.current = now;
+    setLocalValues((prev) =>
+      seedFormValues(prev, seen, now, touchedFields.current),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldKey, paramSeedKey]);
 
-  const handleFieldChange = useCallback((name: string, value: unknown) => {
-    touchedFields.current.add(name);
-    localValuesRef.current = { ...localValuesRef.current, [name]: value };
-    setLocalValues((prev) => ({ ...prev, [name]: value }));
-    setSuccessMessage(null);
-    setErrorMessage(null);
-    const withoutName = (prev: Record<string, string>) => {
-      if (!prev[name]) return prev;
-      const next = { ...prev };
-      delete next[name];
-      return next;
-    };
-    setFieldErrors(withoutName);
-    setServerFieldErrors(withoutName);
-  }, []);
+  const handleFieldChange = useCallback(
+    (name: string, value: unknown) => {
+      // An emptied field holds nothing of the user's: it follows its dashboard
+      // parameter again.
+      if (isParamUnset(value)) touchedFields.current.delete(name);
+      else touchedFields.current.add(name);
+      const change = (values: Record<string, unknown>) =>
+        cascade(
+          fields,
+          values,
+          { ...values, [name]: value },
+          touchedFields.current,
+        );
+      localValuesRef.current = change(localValuesRef.current);
+      setLocalValues(change);
+      setSuccessMessage(null);
+      setErrorMessage(null);
+      const withoutName = (prev: Record<string, string>) => {
+        if (!prev[name]) return prev;
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      };
+      setFieldErrors(withoutName);
+      setServerFieldErrors(withoutName);
+    },
+    [fields],
+  );
 
   // Refs for text inputs — used to flush pending debounce on blur and submit
   const textInputRefs = useRef(new Map<string, DebouncedTextInputHandle>());
@@ -588,7 +608,13 @@ export function FormWidgetRenderer({
           const msg = chartOptions.successMessage as string | undefined;
           setSuccessMessage(msg || "Form submitted successfully");
           if (chartOptions.resetOnSuccess !== false) {
-            setLocalValues({});
+            touchedFields.current.clear();
+            // A draft typed while the write was in flight would overwrite the
+            // reset, even one that leaves the field's value as it was.
+            for (const handle of textInputRefs.current.values()) {
+              handle.cancel();
+            }
+            setLocalValues(formInitialValues(fields, allParamsRef.current));
           }
           // Widget queries are keyed by what they run, never by widget id
           // (#1799): resolve each id to its widget and invalidate the prefix
@@ -718,6 +744,11 @@ export function FormWidgetRenderer({
                     }}
                     value={localValues[field.parameterName]}
                     onChange={handleFieldChange}
+                    parentLabel={
+                      fields.find(
+                        (f) => f.parameterName === field.parentParameterName,
+                      )?.label || undefined
+                    }
                     connectionId={connectionId}
                     database={database}
                     widgetId={widgetId}

@@ -24,6 +24,9 @@ vi.mock("next-auth/react", () => ({
 
 // TextInputParameter is what the real DebouncedTextInput renders.
 vi.mock("@neoboard/components", async () => ({
+  ParamLabelScope: (p: { parentLabel?: string; children: React.ReactNode }) => (
+    <div data-parent-label={p.parentLabel}>{p.children}</div>
+  ),
   Field: (await import("@/__tests__/helpers/field-stub")).FieldStub,
   TextInputParameter: ({
     parameterName,

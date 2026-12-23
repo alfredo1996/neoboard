@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { buildFormParams, formParamNames } from "@/lib/widget/form-field-def";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import {
+  buildFormParams,
+  cascade,
+  formInitialValues,
+  seedFormValues,
+  formParamNames,
+} from "@/lib/widget/form-field-def";
 import type { FormFieldDef } from "@/lib/widget/form-field-def";
 
 describe("buildFormParams", () => {
@@ -261,5 +267,237 @@ describe("formParamNames", () => {
 
   it("names nothing for no fields", () => {
     expect(formParamNames([]).size).toBe(0);
+  });
+});
+
+describe("a relative date field (#2779)", () => {
+  const field: FormFieldDef = {
+    id: "f",
+    label: "When",
+    parameterName: "when",
+    parameterType: "date-relative",
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("sends the preset key and the range it means on the day of the submit", () => {
+    vi.useFakeTimers({ now: new Date(2026, 2, 10, 12) });
+    expect(buildFormParams([field], { when: "yesterday" })).toEqual({
+      param_when: "yesterday",
+      param_when_from: "2026-03-09",
+      param_when_to: "2026-03-09",
+    });
+  });
+
+  it("sends all three as null when optional and empty", () => {
+    expect(buildFormParams([field], {})).toEqual({
+      param_when: null,
+      param_when_from: null,
+      param_when_to: null,
+    });
+  });
+
+  it("sends nothing when required and empty", () => {
+    expect(buildFormParams([{ ...field, required: true }], {})).toEqual({});
+  });
+
+  it("allows the write route to bind all three", () => {
+    expect([...formParamNames([field])].sort()).toEqual([
+      "param_when",
+      "param_when_from",
+      "param_when_to",
+    ]);
+  });
+});
+
+describe("formInitialValues (#2779)", () => {
+  const fields: FormFieldDef[] = [
+    { id: "a", label: "A", parameterName: "a", parameterType: "text" },
+    {
+      id: "b",
+      label: "B",
+      parameterName: "b",
+      parameterType: "number-range",
+      rangeMin: 1,
+      rangeMax: 5,
+    },
+    { id: "c", label: "C", parameterName: "c", parameterType: "number-range" },
+  ];
+
+  it("starts a slider on its range and takes a dashboard parameter first", () => {
+    expect(formInitialValues(fields, {})).toEqual({
+      a: undefined,
+      b: [1, 5],
+      c: [0, 100],
+    });
+    expect(formInitialValues(fields, { a: "x", b: [2, 3] })).toEqual({
+      a: "x",
+      b: [2, 3],
+      c: [0, 100],
+    });
+  });
+});
+
+describe("cascade", () => {
+  const field = (parameterName: string, parentParameterName?: string) =>
+    ({
+      parameterName,
+      parentParameterName,
+      parameterType: "cascading-select",
+    }) as FormFieldDef;
+  const fields = [
+    field("street", "town"),
+    field("town", "country"),
+    field("country"),
+  ];
+
+  it("empties grandchildren listed before their parents", () => {
+    const before = { street: "s", town: "t", country: "IT" };
+
+    expect(cascade(fields, before, { ...before, country: "FR" })).toEqual({
+      street: undefined,
+      town: undefined,
+      country: "FR",
+    });
+  });
+
+  const jan = { from: "2026-01-01", to: "2026-01-31" };
+  const feb = { from: "2026-02-01", to: "2026-02-28" };
+  it.each([
+    ["a date-range parent changes", jan, feb, undefined],
+    ["a date-range parent is rewritten as it was", jan, { ...jan }, "t"],
+    ["a number comes back as its text", 1, "1", "t"],
+  ])("treats the child right when %s", (_what, was, is, expected) => {
+    const before = { country: was, town: "t" };
+
+    expect(cascade(fields, before, { country: is, town: "t" }).town).toBe(
+      expected,
+    );
+  });
+});
+
+describe("seedFormValues (#2779)", () => {
+  const field = (
+    parameterName: string,
+    parentParameterName?: string,
+    parameterType: FormFieldDef["parameterType"] = "cascading-select",
+  ) => ({ parameterName, parentParameterName, parameterType }) as FormFieldDef;
+
+  it.each([
+    ["retyped", [field("note", undefined, "date")]],
+    ["removed and added again", []],
+  ])("follows the dashboard again once a field is %s", (_what, between) => {
+    const fields = [field("note", undefined, "text")];
+    const seed = (f: FormFieldDef[], note: string) => ({
+      fields: f,
+      dashboardValues: { note },
+    });
+    const touched = new Set(["note"]);
+    const step = seedFormValues(
+      { note: "typed" },
+      seed(fields, "a"),
+      seed(between, "a"),
+      touched,
+    );
+    const back = between.length ? between : fields;
+    const added = seedFormValues(
+      step,
+      seed(between, "a"),
+      seed(back, "a"),
+      touched,
+    );
+
+    const after = seedFormValues(
+      added,
+      seed(back, "a"),
+      seed(back, "b"),
+      touched,
+    );
+
+    expect(after.note).toBe("b");
+  });
+
+  it.each([
+    ["the dashboard's own parent keeps", "IT", "Rome"],
+    ["a parent the viewer picked loses", "FR", undefined],
+  ])(
+    "a child retyped under %s the dashboard's value",
+    (_what, country, town) => {
+      const dashboardValues = { country: "IT", town: "Rome" };
+      const form = (type: FormFieldDef["parameterType"]) => ({
+        fields: [field("country"), field("town", "country", type)],
+        dashboardValues,
+      });
+
+      const next = seedFormValues(
+        { country, town },
+        form("select"),
+        form("cascading-select"),
+        new Set(["country"]),
+      );
+
+      expect(next).toEqual({ country, town });
+    },
+  );
+
+  // Listed children first: each one settles after its parent.
+  const chain = [field("town", "region", "select"), field("region", "country")];
+  const fields = [...chain, field("country")];
+  const it1 = { country: "IT", region: "IT-r", town: "IT-t" };
+  const picked = { country: "FR" };
+
+  it.each([
+    [
+      "the child alone moves under a picked parent",
+      picked,
+      { ...it1, region: "IT-r2" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the whole chain moves under a picked grandparent",
+      picked,
+      { country: "DE", region: "DE-r", town: "DE-t" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the grandchild alone moves under an emptied parent",
+      picked,
+      { ...it1, town: "IT-t2" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the dashboard agrees with the picked parent",
+      picked,
+      { country: "FR", region: "FR-r", town: "FR-t" },
+      { country: "FR", region: "FR-r", town: "FR-t" },
+    ],
+    [
+      "nothing was picked",
+      {},
+      { country: "DE", region: "DE-r", town: "DE-t" },
+      { country: "DE", region: "DE-r", town: "DE-t" },
+    ],
+    [
+      "the viewer picked the children too",
+      { country: "FR", region: "FR-r", town: "FR-t" },
+      { ...it1, region: "IT-r2", town: "IT-t2" },
+      { country: "FR", region: "FR-r", town: "FR-t" },
+    ],
+  ])("seeds a chain right when %s", (_what, pick, dashboard, expected) => {
+    // The viewer picks top down, as the form's own change handler does.
+    const touched = new Set<string>();
+    let prev: Record<string, unknown> = it1;
+    for (const [name, value] of Object.entries(pick)) {
+      touched.add(name);
+      prev = cascade(fields, prev, { ...prev, [name]: value }, touched);
+    }
+
+    const next = seedFormValues(
+      prev,
+      { fields, dashboardValues: it1 },
+      { fields, dashboardValues: dashboard },
+      touched,
+    );
+
+    expect(next).toEqual(expected);
   });
 });
