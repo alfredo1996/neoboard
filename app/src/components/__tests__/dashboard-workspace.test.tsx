@@ -17,6 +17,7 @@ import { useWidgetQuery } from "@/hooks/use-widget-query";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { useDashboardStore } from "@/stores/dashboard-store";
+import { ownSavedVersions } from "@/hooks/use-dashboards";
 import { useParameterStore } from "@/stores/parameter-store";
 import { scrollToWidgetWhenReady } from "@/lib/widget/scroll-to-widget";
 import type { ConfirmDialogProps } from "@neoboard/components";
@@ -149,9 +150,11 @@ vi.mock("next-auth/react", () => ({
 
 const mockUseDashboard = vi.fn();
 const mockMutateAsync = vi.fn().mockResolvedValue({});
+const mockToast = vi.fn();
 const mockUpdateMutate = vi.fn();
 let mockSavePending = false;
-vi.mock("@/hooks/use-dashboards", () => ({
+vi.mock("@/hooks/use-dashboards", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-dashboards")>()),
   useDashboard: () => mockUseDashboard(),
   useUpdateDashboard: () => ({
     mutate: mockUpdateMutate,
@@ -451,7 +454,7 @@ vi.mock("@neoboard/components", () => {
       ) : null;
     },
     focusedMenuTrigger: () => menuTrigger,
-    useToast: () => ({ toast: vi.fn(), dismiss: vi.fn() }),
+    useToast: () => ({ toast: mockToast, dismiss: vi.fn() }),
     cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   };
 });
@@ -532,6 +535,7 @@ beforeEach(() => {
   useParameterStore.getState().setDefaultSeeds([]);
   useParameterStore.getState().clearAll();
   testQueryClient.current!.clear();
+  ownSavedVersions.clear();
   vi.clearAllMocks();
   mockUseDashboard.mockImplementation(() => ({
     data: dashboard,
@@ -1246,26 +1250,47 @@ describe("DashboardWorkspace", () => {
     expect(screen.queryByTestId("page-tabs")).toBeNull();
   });
 
-  // ── Version bump banner (view mode only) ────────────────────────────
-  it("announces another user's save in view mode", () => {
-    sessionStorage.setItem("__nb_dash_ver_d1", "1");
-    const bumped = makeDashboard();
-    bumped.version = 2;
-    dashboard = bumped;
+  // ── Someone else saved while the page is open (#2790) ───────────────
+  it.each([
+    ["announces a save that changes an open view page", false, 1],
+    ["stays quiet about it in edit mode", true, 0],
+  ])("%s", (_name, editMode, times) => {
+    if (editMode) pathname = "/d1/edit";
+    const { rerender } = render(
+      <DashboardWorkspace id="d1" editMode={editMode} />,
+    );
+    // What a fresh load shows is up to date: nothing to announce.
+    expect(mockToast).not.toHaveBeenCalled();
 
-    render(<DashboardWorkspace id="d1" editMode={false} />);
-    expect(screen.getByText("Dashboard updated by Alice")).toBeInTheDocument();
+    dashboard = { ...makeDashboard(), version: 2 };
+    rerender(<DashboardWorkspace id="d1" editMode={editMode} />);
+
+    expect(mockToast).toHaveBeenCalledTimes(times);
+    if (times) {
+      expect(mockToast).toHaveBeenCalledWith({
+        title: "Dashboard updated by Alice",
+      });
+    }
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   });
 
-  it("does not announce a version bump in edit mode", () => {
-    sessionStorage.setItem("__nb_dash_ver_d1", "1");
-    const bumped = makeDashboard();
-    bumped.version = 2;
-    dashboard = bumped;
-
+  // The hook records every own save (toolbar, refresh interval, list rename),
+  // before the refetch that carries it lands.
+  it("does not announce an own save, left before its refetch lands", () => {
     pathname = "/d1/edit";
-    render(<DashboardWorkspace id="d1" editMode={true} />);
-    expect(screen.queryByText(/Dashboard updated by/)).toBeNull();
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode />);
+    ownSavedVersions.set("d1", 2);
+    pathname = "/d1";
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+
+    dashboard = { ...makeDashboard(), version: 2 };
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+    expect(mockToast).not.toHaveBeenCalled();
+
+    // Someone else's save on top of it still is.
+    dashboard = { ...makeDashboard(), version: 3 };
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+    expect(mockToast).toHaveBeenCalledOnce();
   });
 
   // ── Readers never reach the editor ──────────────────────────────────
@@ -1438,6 +1463,27 @@ describe("DashboardWorkspace", () => {
     render(<DashboardWorkspace id="d1" editMode={false} />);
     fireEvent.keyDown(document, { key: "s", metaKey: true });
     expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("Cmd+S does not save the dashboard under the widget editor (#2790)", () => {
+    pathname = "/d1/edit";
+    render(<DashboardWorkspace id="d1" editMode={true} />);
+    fireEvent.click(screen.getByTestId("act-edit"));
+
+    fireEvent.keyDown(document, { key: "s", metaKey: true });
+
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("leaving edit mode closes the widget editor for good (#2790)", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
+    fireEvent.click(screen.getByTestId("act-edit"));
+
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+    rerender(<DashboardWorkspace id="d1" editMode={true} />);
+
+    expect(screen.queryByTestId("widget-editor-modal")).toBeNull();
   });
 
   it("Cmd+Shift+N opens the widget editor in edit mode", () => {
@@ -2292,7 +2338,7 @@ describe("DashboardWorkspace", () => {
 
     expect(screen.getByTestId("assign-panel")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("toggle-public"));
-    expect(mockUpdateMutate).toHaveBeenCalledWith(
+    expect(mockMutateAsync).toHaveBeenCalledWith(
       { id: "d1", isPublic: true },
       expect.anything(),
     );
@@ -2311,19 +2357,6 @@ describe("DashboardWorkspace", () => {
     render(<DashboardWorkspace id="d1" editMode={false} />);
     await userEvent.click(screen.getByRole("link", { name: "Dashboards" }));
     expect(mockPush).toHaveBeenCalledWith("/");
-  });
-
-  it("dismissing the version banner stores the seen version", async () => {
-    sessionStorage.setItem("__nb_dash_ver_d1", "1");
-    const bumped = makeDashboard();
-    bumped.version = 2;
-    dashboard = bumped;
-
-    render(<DashboardWorkspace id="d1" editMode={false} />);
-    await userEvent.click(screen.getByText("Refresh"));
-
-    expect(sessionStorage.getItem("__nb_dash_ver_d1")).toBe("2");
-    expect(screen.queryByText(/Dashboard updated by/)).toBeNull();
   });
 });
 
@@ -2598,7 +2631,7 @@ describe("DashboardWorkspace undo and redo (#2353)", () => {
     pathname = "/d1/edit";
     const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
     fireEvent.click(screen.getByTestId("toggle-public"));
-    const options = mockUpdateMutate.mock.calls[0][1] as {
+    const options = mockMutateAsync.mock.calls[0][1] as {
       onSuccess: (r: unknown) => void;
     };
     act(() => options.onSuccess({ version: 3 }));
@@ -2615,7 +2648,7 @@ describe("DashboardWorkspace undo and redo (#2353)", () => {
     const { rerender } = render(<DashboardWorkspace id="d1" editMode={true} />);
     renameFirstPage();
     fireEvent.click(screen.getByTestId("toggle-public"));
-    const options = mockUpdateMutate.mock.calls[0][1] as {
+    const options = mockMutateAsync.mock.calls[0][1] as {
       onSuccess: (r: unknown) => void;
     };
     act(() => options.onSuccess({ version: 2 }));

@@ -28,7 +28,7 @@ import {
 interface DashboardAssignPanelProps {
   readonly dashboardId: string;
   readonly isPublic: boolean;
-  readonly onTogglePublic: (value: boolean) => void;
+  readonly onTogglePublic: (value: boolean) => Promise<unknown>;
 }
 
 export function DashboardAssignPanel({
@@ -43,6 +43,18 @@ export function DashboardAssignPanel({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"viewer" | "editor">("viewer");
   const [error, setError] = useState<string | null>(null);
+
+  // The switch shows the server's state, so a refusal only needs saying (#2790).
+  async function handleTogglePublic(value: boolean) {
+    setError(null);
+    try {
+      await onTogglePublic(value);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to change public access",
+      );
+    }
+  }
 
   async function handleAssign(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -72,7 +84,7 @@ export function DashboardAssignPanel({
             stateLabel
             id="public-toggle"
             checked={isPublic}
-            onCheckedChange={onTogglePublic}
+            onCheckedChange={(value) => void handleTogglePublic(value)}
           />
         </div>
       </div>

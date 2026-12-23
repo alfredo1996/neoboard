@@ -76,7 +76,10 @@ beforeEach(() => {
 
 vi.mock("@/hooks/use-dashboards", () => ({
   useDashboards: () => ({ data: dashboards, isLoading: dashboardsLoading }),
-  useCreateDashboard: () => idle,
+  useCreateDashboard: () => ({
+    ...idle,
+    mutateAsync: () => Promise.reject(new Error(DENIED)),
+  }),
   useDeleteDashboard: () => ({
     ...idle,
     mutate: deleteMutate,
@@ -506,6 +509,18 @@ describe("DashboardListPage create — the name hint", () => {
         "A dashboard named “Movie Analytics” already exists. You can still create another with this name.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("DashboardListPage create — a refused create (#2790)", () => {
+  it("says why in the dialog", async () => {
+    render(<DashboardListPage />);
+    const input = document.getElementById("dashboard-name")!;
+    fireEvent.change(input, { target: { value: "Ops" } });
+
+    fireEvent.submit(input);
+
+    expect(await screen.findByText(DENIED)).toBeTruthy();
   });
 });
 

@@ -19,7 +19,7 @@ export function DashboardShareSheet({
 }: Readonly<{
   dashboardId: string;
   isPublic: boolean;
-  onTogglePublic: (value: boolean) => void;
+  onTogglePublic: (value: boolean) => Promise<unknown>;
   label: string;
   /** Icon-only below xl, so a crowded header's actions do not wrap it taller (#2353). */
   compact?: boolean;

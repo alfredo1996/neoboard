@@ -84,6 +84,7 @@ import { ParameterConfigSection } from "./widget-editor/parameter-config-section
 import { StylingRulesEditor } from "./widget-editor/styling-rules-editor";
 import {
   useWidgetEditorStore,
+  editorHasEdits,
   editorSnapshot,
 } from "@/stores/widget-editor-store";
 import { DatabaseSelector } from "./widget-editor/database-selector";
@@ -158,6 +159,13 @@ function connectionForTemplate(
     return t.connectionId;
   }
   return connections.find((c) => c.type === t.connectorType)?.id ?? "";
+}
+
+/** Take what the editor holds now as what it opened with. */
+function markOpened() {
+  useWidgetEditorStore.setState({
+    openedWith: editorSnapshot(useWidgetEditorStore.getState()),
+  });
 }
 
 export function WidgetEditorModal({
@@ -238,7 +246,6 @@ export function WidgetEditorModal({
     setSection(next);
     setModelRequested(false);
   };
-  const openedWithRef = useRef<string | null>(null);
   useEffect(() => {
     if (!open) return;
     setSection("data");
@@ -267,12 +274,26 @@ export function WidgetEditorModal({
       }
     }
     // What the editor opened with, taken once opening has settled (#2054).
-    openedWithRef.current = null;
-    const settled = setTimeout(() => {
-      openedWithRef.current = editorSnapshot(useWidgetEditorStore.getState());
-    }, 0);
-    return () => clearTimeout(settled);
+    const settled = setTimeout(markOpened, 0);
+    return () => {
+      clearTimeout(settled);
+      // Closed, however: nothing left for the leave guard to hold.
+      useWidgetEditorStore.setState({ openedWith: null });
+    };
   }, [open, mode, widget, templateProp]);
+
+  // Cmd+S has nothing to save from here (the dashboard's is off under the
+  // editor, #2790), and the browser's Save page is not wanted either.
+  useEffect(() => {
+    if (!open) return;
+    const swallow = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener("keydown", swallow);
+    return () => document.removeEventListener("keydown", swallow);
+  }, [open]);
 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // A save can close the editor under the question (run-and-save's shortcut
@@ -283,11 +304,7 @@ export function WidgetEditorModal({
   // button and a click outside (Radix), and Cancel. With edits since the
   // editor opened, it asks first.
   const requestClose = useCallback(() => {
-    const openedWith = openedWithRef.current;
-    if (
-      openedWith !== null &&
-      editorSnapshot(useWidgetEditorStore.getState()) !== openedWith
-    ) {
+    if (editorHasEdits(useWidgetEditorStore.getState())) {
       returnFocusRef.current = document.activeElement as HTMLElement | null;
       setConfirmDiscard(true);
     } else {
@@ -558,14 +575,10 @@ export function WidgetEditorModal({
         // The template is what the editor opened with, not an edit (#2085),
         // unless the user already edited: the connection, database and write
         // switch they picked survive the template, and still count.
-        const untouched =
-          editorSnapshot(useWidgetEditorStore.getState()) ===
-          openedWithRef.current;
+        const before = useWidgetEditorStore.getState();
+        const untouched = editorSnapshot(before) === before.openedWith;
         applyTemplate(initialTemplate);
-        if (untouched)
-          openedWithRef.current = editorSnapshot(
-            useWidgetEditorStore.getState(),
-          );
+        if (untouched) markOpened();
       }, 0);
     }
     if (!open) initialTemplateAppliedRef.current = undefined;

@@ -14,7 +14,11 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Pencil, Plus } from "lucide-react";
-import { useDashboard, useUpdateDashboard } from "@/hooks/use-dashboards";
+import {
+  useDashboard,
+  useUpdateDashboard,
+  ownSavedVersions,
+} from "@/hooks/use-dashboards";
 import { getShownWidgetQueryData } from "@/hooks/use-widget-query";
 import { PREVIEW_ROW_LIMIT } from "@/components/widget-editor/use-auto-preview";
 import { useConnections } from "@/hooks/use-connections";
@@ -233,6 +237,9 @@ export function DashboardWorkspace({
     setLayout(migrateLayout(dashboard.layoutJson), page);
     // `storeDirty`: undoing back to clean applies a bump skipped while dirty.
   }, [dashboard, setLayout, initialPage, storeLoaded, storeDirty]);
+
+  // The version this page last showed (#2790).
+  const seenVersionRef = useRef<{ id: string; version: number } | null>(null);
 
   // Our own save or Public toggle bumps the version; adopt it so the refetch
   // does not reload the store and wipe the undo history (#2353).
@@ -530,27 +537,23 @@ export function DashboardWorkspace({
   );
 
   // ── Another user saved while we're viewing ──────────────────────────
-  const [versionBumpMsg, setVersionBumpMsg] = useState<string | null>(null);
+  // The page renders the new version as it arrives, so this only says why it
+  // changed. A fresh load has seen nothing, and says nothing (#2790).
   const dashboardVersion = dashboard?.version;
   const dashboardUpdatedBy = dashboard?.updatedByName;
 
-  /* eslint-disable react-hooks/set-state-in-effect -- intentional: reacts to external version bump */
   useEffect(() => {
-    // Edit mode has the optimistic lock for this; a banner announcing our own
-    // save would just be noise.
-    if (editMode || dashboardVersion === undefined) return;
-    const key = `__nb_dash_ver_${id}`;
-    const stored = sessionStorage.getItem(key);
-    if (stored === null) {
-      sessionStorage.setItem(key, String(dashboardVersion));
-    } else if (dashboardVersion > Number(stored)) {
-      sessionStorage.setItem(key, String(dashboardVersion));
-      const who = dashboardUpdatedBy ?? "someone";
-      setVersionBumpMsg(`Dashboard updated by ${who}`);
-    }
+    if (dashboardVersion === undefined) return;
+    const seen = seenVersionRef.current;
+    seenVersionRef.current = { id, version: dashboardVersion };
+    // Edit mode has the optimistic lock for this.
+    if (editMode || seen?.id !== id || dashboardVersion <= seen.version) return;
+    if (dashboardVersion <= (ownSavedVersions.get(id) ?? 0)) return;
+    toast({
+      title: `Dashboard updated by ${dashboardUpdatedBy ?? "someone"}`,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only fire on version change
   }, [dashboardVersion, editMode]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // ── Editor (edit mode) ──────────────────────────────────────────────
   const queryClient = useQueryClient();
@@ -781,6 +784,10 @@ export function DashboardWorkspace({
     if (!canEdit) router.replace(`/${id}`, { scroll: false });
   }, [editMode, settled, canEdit, id, router]);
 
+  // Nor does the editor: left open (Back, then Leave), it would be there again
+  // on the next Edit (#2790).
+  if (!editMode && editorOpen) setEditorOpen(false);
+
   // The history lives for one edit session: the workspace stays mounted
   // across the edit/view toggle, so empty it when edit mode ends (#2353).
   useEffect(() => {
@@ -820,7 +827,8 @@ export function DashboardWorkspace({
       handler: () => {
         void handleSave();
       },
-      disabled: !editMode,
+      // Under the widget editor it would save without the editor's changes.
+      disabled: !editMode || editorOpen,
     },
     {
       shortcut: "Cmd+Shift+N",
@@ -830,6 +838,13 @@ export function DashboardWorkspace({
     // No Escape here: the widget editor handles its own, and asks before
     // dropping unsaved edits (#2054).
   ]);
+
+  // A promise, so the sharing panel can say when it is refused (#2790).
+  const togglePublic = (value: boolean) =>
+    updateDashboard.mutateAsync(
+      { id, isPublic: value },
+      { onSuccess: adoptSavedVersion },
+    );
 
   const widgetCount = activeLayout.pages.reduce(
     (n, p) => n + p.widgets.length,
@@ -912,12 +927,7 @@ export function DashboardWorkspace({
             onAddPage={activeLayout.pages.length < 2 ? addPage : undefined}
             isAdmin={isAdmin}
             isPublic={dashboard.isPublic ?? false}
-            onTogglePublic={(value) =>
-              updateDashboard.mutate(
-                { id, isPublic: value },
-                { onSuccess: adoptSavedVersion },
-              )
-            }
+            onTogglePublic={togglePublic}
             isSaving={updateDashboard.isPending}
             onAddWidget={openAddWidget}
             onSave={handleSave}
@@ -941,9 +951,7 @@ export function DashboardWorkspace({
             filters={filtersButton}
             dashboardId={id}
             isAdmin={isAdmin}
-            onTogglePublic={(value) =>
-              updateDashboard.mutate({ id, isPublic: value })
-            }
+            onTogglePublic={togglePublic}
             canEdit={canEdit}
             isFetching={isFetching}
             refetchInterval={viewRefetchInterval}
@@ -952,29 +960,6 @@ export function DashboardWorkspace({
             onDashboards={() => router.push("/")}
             onEdit={() => startTransition(enterEditMode)}
           />
-        )}
-
-        {!editMode && versionBumpMsg && (
-          <div className="bg-blue-50 dark:bg-blue-950 border-b border-blue-200 dark:border-blue-800 px-4 py-2 text-sm text-blue-700 dark:text-blue-300 flex items-center justify-between">
-            <span>{versionBumpMsg}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-blue-700 dark:text-blue-300"
-              onClick={() => {
-                setVersionBumpMsg(null);
-                if (dashboardVersion !== undefined) {
-                  sessionStorage.setItem(
-                    `__nb_dash_ver_${id}`,
-                    String(dashboardVersion),
-                  );
-                }
-                router.refresh();
-              }}
-            >
-              Refresh
-            </Button>
-          </div>
         )}
 
         {editMode && saveError && (
