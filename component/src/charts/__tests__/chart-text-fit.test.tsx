@@ -164,6 +164,44 @@ describe("donut centre (#2792)", () => {
     }
   });
 
+  // The legend lifts the ring to 45% of the height; the text goes with it.
+  it.each([
+    [
+      "eight slices",
+      "abcdefgh".split("").map((name) => ({ name, value: 9 })),
+      true,
+    ],
+    ["labels off", slices, false],
+  ])(
+    "keeps the caption in the hole under a legend, %s",
+    (_, data, showLabel) => {
+      const texts = draw(
+        <PieChart
+          data={data}
+          donut
+          showLabel={showLabel}
+          donutCenterText={caption}
+        />,
+        300,
+        200,
+      );
+      const cy = 0.45 * 200;
+      const total = texts.find((t) => t.size > 12)!;
+      const lines = texts.filter((t) => t.size === 12 && t.x === 150);
+      expect(lines).toHaveLength(2);
+      // Centred on the ring: as far above its centre as below it.
+      expect((total.y + lines[1].y) / 2).toBeCloseTo(cy, -1);
+      const hole = 0.48 * 100;
+      for (const line of lines) {
+        const reach = Math.max(
+          Math.abs(line.left - 150),
+          Math.abs(line.right - 150),
+        );
+        expect(Math.hypot(reach, line.y - cy), line.text).toBeLessThan(hole);
+      }
+    },
+  );
+
   it("draws only the total in the hole when the labels are centred", () => {
     const texts = draw(
       <PieChart data={slices} donut labelPosition="center" />,

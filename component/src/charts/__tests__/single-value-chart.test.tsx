@@ -360,4 +360,61 @@ describe("SingleValueChart in a narrow card", () => {
     // Whatever still does not fit ends in an ellipsis, never a cut digit.
     expect(figure).toHaveClass("truncate");
   });
+
+  it("leaves room for descenders in the clipped figure", () => {
+    render(<SingleValueChart value={95} suffix=" kg/day" />);
+    expect(screen.getByTitle("95 kg/day")).toHaveClass(
+      "py-[0.15em]",
+      "-my-[0.15em]",
+    );
+  });
+
+  it("fits the figure again once an error clears", () => {
+    layout(177, 205);
+    const { rerender } = render(
+      <SingleValueChart value="1234567" error={new Error("boom")} />,
+    );
+    rerender(<SingleValueChart value="1234567" />);
+    expect(screen.getByTitle("1234567").style.fontSize).toBe("29px");
+  });
+
+  it("lets a text value wrap at its own size", () => {
+    layout(177, 600);
+    const text = "Delivery delayed in the northern region";
+    const { rerender } = render(<SingleValueChart value="1234567" />);
+    rerender(<SingleValueChart value={text} />);
+    const figure = screen.getByTitle(text);
+    expect(figure).not.toHaveClass("truncate");
+    expect(figure.style.fontSize).toBe("");
+  });
+
+  // Resizing the observed element inside its own observer callback raises
+  // "ResizeObserver loop completed with undelivered notifications".
+  it("refits a frame after a resize, not inside the observer callback", () => {
+    let notify = () => {};
+    let frame = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      frame = callback;
+      return 1;
+    });
+    layout(300, 205);
+    render(<SingleValueChart value="1234567" />);
+    const figure = screen.getByTitle("1234567");
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(177);
+    notify();
+    expect(figure.style.fontSize).toBe("");
+    frame();
+    expect(figure.style.fontSize).toBe("29px");
+    vi.unstubAllGlobals();
+  });
 });

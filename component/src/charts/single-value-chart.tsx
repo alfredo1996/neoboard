@@ -56,15 +56,17 @@ const MIN_FIGURE_PX = 14;
 
 /**
  * Shrinks a one-line figure until it fits its box (#2792). Measured on the
- * element, so it holds for every size class, font and card width.
+ * element, so it holds for every size class, font and card width. Text that
+ * can wrap (`oneLine` false) keeps its size.
  */
-function useFitFigure(refitOn: string) {
+function useFitFigure(oneLine: boolean, refitOn: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const figure = ref.current;
     if (!figure) return;
     const fit = () => {
       figure.style.fontSize = "";
+      if (!oneLine) return;
       const { clientWidth, scrollWidth } = figure;
       if (scrollWidth <= clientWidth) return;
       const base = Number.parseFloat(getComputedStyle(figure).fontSize);
@@ -72,12 +74,21 @@ function useFitFigure(refitOn: string) {
       figure.style.fontSize = `${Math.max(MIN_FIGURE_PX, size)}px`;
     };
     fit();
-    const observer = new ResizeObserver(fit);
+    // A frame later: resizing the observed element inside the callback raises
+    // "ResizeObserver loop completed with undelivered notifications".
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
     observer.observe(figure);
     // A web font that arrives late is wider than the fallback it replaces.
     void document.fonts?.ready.then(fit);
-    return () => observer.disconnect();
-  }, [refitOn]);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [oneLine, refitOn]);
   return ref;
 }
 
@@ -119,7 +130,13 @@ function SingleValueChart({
 
   const figureText =
     value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
-  const figureRef = useFitFigure(`${loading}:${fontSize}:${figureText}`);
+  // A number, or a word with nowhere to break, is one line; a sentence wraps.
+  const oneLine = typeof value !== "string" || !/[ \t\n]/.test(value.trim());
+  // `error` is in the key: the figure it replaces mounts anew when it clears.
+  const figureRef = useFitFigure(
+    oneLine,
+    `${!!error}:${loading}:${fontSize}:${figureText}`,
+  );
 
   if (error) {
     return (
@@ -204,7 +221,10 @@ function SingleValueChart({
               title={figureText || undefined}
               className={cn(
                 valueSizeClass,
-                "truncate font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
+                // The padding keeps descenders inside the clipped box; the
+                // margin takes it back out of the layout.
+                oneLine && "truncate py-[0.15em] -my-[0.15em]",
+                "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
             >

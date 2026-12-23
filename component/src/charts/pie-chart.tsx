@@ -236,6 +236,13 @@ function PieChart({
     const underTotal = donut && !compact && labelPosition === "center";
     const sliceLabels = effectiveShowLabel && !underTotal;
 
+    // The ring sits higher when a legend takes the bottom; the text is centred
+    // on it (#2792). Unmeasured, there is no ring centre to aim at.
+    const centerY = effectiveShowLegend ? 0.45 : 0.5;
+    const textAt = height
+      ? { x: width / 2, y: centerY * height }
+      : { left: "center", top: "middle" };
+
     return {
       tooltip: {
         trigger: "item",
@@ -271,7 +278,7 @@ function PieChart({
           type: "pie",
           roseType: roseMode ? ("radius" as const) : undefined,
           radius: donut ? ["48%", "66%"] : "70%",
-          center: ["50%", effectiveShowLegend ? "45%" : "50%"],
+          center: ["50%", `${centerY * 100}%`],
           data: coloredData.map((d, i) => {
             if (fits[i]) return d;
             if (rooms[i] < oneChar) return { ...d, label: { show: false } };
@@ -318,11 +325,11 @@ function PieChart({
             graphic: [
               {
                 type: "text",
-                left: "center",
-                top: effectiveShowLegend ? "42%" : "middle",
+                ...textAt,
                 style: {
                   text: centre.text,
                   align: "center",
+                  verticalAlign: "middle",
                   fontFamily: CHART_FONT_FAMILY,
                   fontSize: Math.min(20, centre.size),
                   fontWeight: 600,
