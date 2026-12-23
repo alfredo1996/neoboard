@@ -2151,6 +2151,10 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
       "RETURN '$neodash_ab', {neodash_a: 1}",
     ],
     ["the name is no map key", "MATCH (neodash_a) RETURN '$neodash_a'"],
+    [
+      "nothing can run the string",
+      "WITH {neodash_a: 1} AS m RETURN toUpper('$neodash_a'), m.neodash_a",
+    ],
   ])("leaves the key alone when %s", (_n, query) => {
     expect(convert(query)).toBe(query.replaceAll("$neodash_", "$param_"));
   });
@@ -2268,6 +2272,10 @@ describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
     ["a list of maps", [{ name: "x" }]],
     ["a map with its integers and dates", { n: int(1), since: date(9) }],
     ["a point", { x: 1, y: 2, srid: int(4326) }],
+    [
+      "a map with date fields and others",
+      { year: 2025, month: 5, day: 30, label: "fiscal" },
+    ],
   ])("keeps %s as the default, as saved", (_n, value) => {
     const { opts, notes } = convert(value);
     expect(opts.defaultValue).toEqual(value);

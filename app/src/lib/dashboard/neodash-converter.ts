@@ -74,10 +74,14 @@ const NOT_CODE = new RegExp(
 
 const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
 
+/** A namespaced call, `apoc.cypher.run(`: only such a call runs a string. */
+const NAMESPACED_CALL = /\.\w+\s*\(/;
+
 /**
  * Rename map keys with their parameters (#2750): `apoc.cypher.run` and
  * `apoc.when` take `{name: $name}` and read `$name` in a string. A key is
- * renamed only when a string of the query reads `$key`.
+ * renamed only when a string of the query reads `$key` and the query has a call
+ * that can run it.
  */
 function renameMapKeys(
   query: string,
@@ -98,6 +102,7 @@ function renameMapKeys(
       return (s.startsWith("/") ? " " : "_").repeat(s.length);
     })
     .join("");
+  if (!NAMESPACED_CALL.test(code)) return query;
   let out = "";
   let from = 0;
   for (const m of code.matchAll(/([{,]\s*)(\w+)(?=\s*:)/g)) {
@@ -1003,8 +1008,22 @@ function readInteger(v: unknown): number | undefined {
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
+/** The fields of a date and a datetime as NeoDash saves them. */
+const DATE_FIELDS = new Set([
+  "year",
+  "month",
+  "day",
+  "hour",
+  "minute",
+  "second",
+  "nanosecond",
+  "timeZoneOffsetSeconds",
+  "timeZoneId",
+]);
+
 /** A date or datetime as NeoDash saves it, as the YYYY-MM-DD a Date selector stores. */
 function readDate(v: Record<string, unknown>): string | undefined {
+  if (!Object.keys(v).every((k) => DATE_FIELDS.has(k))) return undefined;
   const [year, month, day] = [v.year, v.month, v.day].map(readInteger);
   if (year === undefined || month === undefined || day === undefined) {
     return undefined;
