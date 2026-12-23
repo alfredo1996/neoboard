@@ -217,7 +217,7 @@ describe("handleRouteError", () => {
     });
 
   describe("transient connector errors", () => {
-    // #2781 — the browser re-sends a 503 by itself and the client retried it,
+    // #2781: the browser re-sends a 408 by itself and the client retried it,
     // so one timed-out statement ran again and again.
     it.each([
       ["with how long it ran", { elapsedMs: 30_041 }, { afterSeconds: 30 }],
@@ -252,16 +252,6 @@ describe("handleRouteError", () => {
       expect(res.headers.get("Retry-After")).toBe("3");
       // What tells it from a full queue's 503 (#2803).
       expect(body.error.details).toEqual({ reason: "transient" });
-    });
-
-    it("says the route's own words for a transient failure, when it has them (#2803)", async () => {
-      const res = await handleRouteError(
-        classified({ transient: true }, "lost db-prod-1.internal"),
-        "Write query execution failed",
-        { safeMessage: true, transientMessage: "It may have been saved." },
-      );
-      expect(res.status).toBe(503);
-      expect((await res.json()).error.message).toBe("It may have been saved.");
     });
 
     it("preserves the original message on transient 503 so the UI can show it", async () => {

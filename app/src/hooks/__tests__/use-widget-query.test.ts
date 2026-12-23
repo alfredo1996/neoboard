@@ -54,7 +54,7 @@ describe("shouldRetryWidgetQuery", () => {
     );
   });
 
-  // Above maxPerUser the scheduler answers the overflow widgets with 408
+  // Above maxPerUser the scheduler answers the overflow widgets with 503
   // before their requests reach the connector. Once a sibling has proven the
   // connector dead, re-queueing behind the next batch of connect timeouts is
   // a second request per cycle for nothing — the issue's storm, one tier up.

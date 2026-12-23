@@ -496,6 +496,12 @@ describe("the query operations document what their routes send (#1966)", () => {
     expect(write.description).toMatch(/503[^.]*transient[^.]*(twice|again)/);
   });
 
+  it("names every status a write that may have been saved can carry (#2803)", () => {
+    expect(write.description).toMatch(
+      /502[^.]*504[^.]*500[^.]*may or may not have been saved/,
+    );
+  });
+
   it("documents no 408 anywhere, which a browser may send again (#2803)", () => {
     expect(JSON.stringify(SPEC)).not.toMatch(/408|RequestTimeout/);
   });

@@ -949,8 +949,8 @@ const SPEC = {
           `The rows a write returns are capped like a read's, at the connection's \`maxRows\` or ${DEFAULT_MAX_ROWS}, and \`meta.truncated\` is present, and true, when there were more; the write itself is never cut short.\n\n` +
           "A write always runs at scheduler priority 1; `x-query-priority` is not read. " +
           "A 503 with `queue_timeout` (`Retry-After: 5`) or `queue_full` means the write never started. " +
-          "A 503 with `transient` (`Retry-After: 3`), a 502 or a 504 can arrive after the database applied the write, so retrying it may run the write twice. " +
-          "So can a 500 from the server's own deadline, which fails a write the connector has not answered within its longest configured timeout (at least 30 seconds) plus 10 seconds while the connector may still commit it: retrying it may run the write twice. " +
+          "A 503 with `transient` (`Retry-After: 3`), a 502, a 504 or a 500 can arrive after the database applied the write, so retrying it may run the write twice; the error message then says that it may or may not have been saved. " +
+          "One such 500 is the server's own deadline, which fails a write the connector has not answered within its longest configured timeout (at least 30 seconds) plus 10 seconds while the connector may still commit it: retrying it may run the write twice. " +
           "A write is never shed. " +
           "Unknown body keys are stripped, not rejected: a `rowLimit` or `database` sent here is ignored.",
         parameters: [REQUEST_ID_HEADER],

@@ -225,11 +225,6 @@ interface RouteErrorOptions {
    * at fault is the caller's 422 `QUERY_ERROR` (#2053). Off everywhere else.
    */
   callerStatement?: boolean;
-  /**
-   * What to say instead for a transient connector failure: a route that writes
-   * cannot know whether the database applied it (#2803).
-   */
-  transientMessage?: string;
 }
 
 /**
@@ -284,7 +279,7 @@ async function connectorResponse(
   error: unknown,
   classification: ConnectorErrorClassification | undefined,
   fallbackMsg: string,
-  { safeMessage, callerStatement, transientMessage }: RouteErrorOptions,
+  { safeMessage, callerStatement }: RouteErrorOptions,
 ): Promise<ReturnType<typeof apiError> | undefined> {
   const message = clientMessage(error, fallbackMsg, safeMessage === true);
   // A connector nobody can reach — unroutable host, refused port, bad
@@ -307,7 +302,7 @@ async function connectorResponse(
   if (classification?.transient) {
     return apiError(
       "SERVICE_UNAVAILABLE",
-      transientMessage ?? message,
+      message,
       { reason: "transient" },
       { "Retry-After": "3" },
     );

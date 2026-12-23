@@ -159,14 +159,14 @@ describe("noteQueryOutcome (#1678)", () => {
     expect(store().getStatus("fresh")).toBe("unknown");
   });
 
-  // Above maxPerUser, the scheduler answers a widget with 408/503 before its
+  // Above maxPerUser, the scheduler answers a widget with 503 before its
   // request ever reaches the connector. That says nothing about the
   // connector, so it must not clear a flag a sibling's 502 just set — or
   // every gated widget flips back to "Waiting for parameters…" once per
   // refresh cycle.
   it.each([
     [
-      "a queue timeout (408)",
+      "a queue timeout (503)",
       () => new ClientQueueTimeoutError("queued", 5000),
     ],
     ["a full queue (503)", () => new QueueFullError("busy", 2000)],

@@ -102,6 +102,23 @@ function logWriteFailure(
   );
 }
 
+const MAY_HAVE_BEEN_SAVED_MESSAGE =
+  "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.";
+
+/**
+ * A connection can drop, or time run out, after the database applied a write
+ * (#2803). So every connector failure may have been saved, except one whose
+ * classification says nothing ran: a rejected statement, credentials, a URI,
+ * or a host that cannot be reached.
+ */
+function mayHaveBeenSaved(error: unknown): boolean {
+  const c = classificationOf(error);
+  if (!c || c.statementFault || c.blockedWrite) return false;
+  const type = `${c.type}`;
+  if (type === "AUTHENTICATION" || type === "BAD_URI") return false;
+  return type !== "NETWORK" || c.transient;
+}
+
 function formMatchesPage(
   saved: string,
   query: string | undefined,
@@ -277,13 +294,13 @@ async function handleWriteQuery(request: Request): Promise<Response> {
         : undefined;
       response = apiError(described.code, described.message, details);
     } else {
-      response = await handleRouteError(error, "Write query execution failed", {
-        safeMessage: true,
-        callerStatement: true,
-        // A connection can drop after the database applied the write (#2803).
-        transientMessage:
-          "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.",
-      });
+      response = await handleRouteError(
+        error,
+        mayHaveBeenSaved(error)
+          ? MAY_HAVE_BEEN_SAVED_MESSAGE
+          : "Write query execution failed",
+        { safeMessage: true, callerStatement: true },
+      );
     }
     logWriteFailure(error, response.status, requestId);
     return response;

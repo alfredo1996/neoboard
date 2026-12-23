@@ -11,6 +11,28 @@ import {
 } from "./fixtures";
 
 /**
+ * Counts the occurrences of `marker` in a byte stream, one that a TCP chunk
+ * boundary splits included, each once.
+ */
+function occurrences(marker: string) {
+  const needle = Buffer.from(marker);
+  let tail = Buffer.alloc(0);
+  return (chunk: Buffer) => {
+    const seen = Buffer.concat([tail, chunk]);
+    // Shorter than the marker, so no whole occurrence is counted twice.
+    tail = seen.subarray(Math.max(0, seen.length - needle.length + 1));
+    let found = 0;
+    for (
+      let at = seen.indexOf(needle);
+      at >= 0;
+      at = seen.indexOf(needle, at + 1)
+    )
+      found += 1;
+    return found;
+  };
+}
+
+/**
  * A TCP proxy in front of PostgreSQL that drops the connection once it has
  * forwarded a statement holding `marker`, before any answer, and counts how
  * often that statement was sent.
@@ -20,6 +42,7 @@ async function droppingProxy(marker: string) {
   const sockets = new Set<Socket>();
   const server = createServer((app) => {
     const db = connect(Number(TEST_PG_PORT), "localhost");
+    const marked = occurrences(marker);
     const drop = () => {
       app.destroy();
       db.destroy();
@@ -30,10 +53,11 @@ async function droppingProxy(marker: string) {
       socket.on("close", drop);
     }
     db.pipe(app);
-    app.on("data", (chunk) => {
+    app.on("data", (chunk: Buffer) => {
       db.write(chunk);
-      if (chunk.includes(marker)) {
-        sent += 1;
+      const found = marked(chunk);
+      if (found > 0) {
+        sent += found;
         setTimeout(drop, 300);
       }
     });
@@ -111,7 +135,7 @@ test("a form submit whose connection drops is sent once and says it may have bee
     );
 
     await page.goto(`/${dashboard.id}`);
-    const submit = page.getByRole("button", { name: "Submit" });
+    const submit = page.getByRole("button", { name: "Submit", exact: true });
     await expect(submit).toBeVisible({ timeout: 15_000 });
     // Requests first, so the submit goes out on a reused connection.
     await page.waitForLoadState("networkidle");
@@ -126,7 +150,10 @@ test("a form submit whose connection drops is sent once and says it may have bee
     expect(proxy.sent()).toBe(1);
     expect(response.status()).toBe(503);
     await expect(
-      page.getByText("may or may not have been saved"),
+      page.getByText(
+        "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.",
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(submit).toBeEnabled();
   } finally {

@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { toConnectorError, type ConnectorError } from "@neoboard/connection";
+import {
+  toConnectorError,
+  ConnectorError,
+  ConnectorErrorType,
+} from "@neoboard/connection";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import {
@@ -336,37 +340,202 @@ describe("POST /api/query/write", () => {
     expect(body.error.message).not.toMatch(/syntax error/i);
   });
 
-  // #2803 — a 408 was re-sent by the browser, so one submit wrote twice.
-  it("answers a dropped connection 503 and says the write may or may not have been saved", async () => {
-    mockRequireSession.mockResolvedValue(writerSession);
-    mockDashboardAndConnection();
-    mockDecryptJson.mockReturnValue({
-      uri: "postgresql://localhost",
-      username: "neoboard",
-      password: "pass",
-    });
-    mockExecuteQuery.mockRejectedValue(
+  // #2803: a write can be applied and still fail, so every failure that does
+  // not say "nothing ran" warns before a second submit.
+  describe("what a failed write says about whether it was saved (#2803)", () => {
+    const MAYBE =
+      "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.";
+    const FAILED = "Write query execution failed";
+    const from = (type: string, message: string, code?: string) =>
       toConnectorError(
-        "postgresql",
-        new Error("Connection terminated unexpectedly"),
-      ),
-    );
+        type,
+        Object.assign(new Error(message), code ? { code } : {}),
+      );
+    const queueError = (name: string, reason?: string) =>
+      Object.assign(new Error("queue is full"), { name, reason });
 
-    const res = await POST(
-      makeRequest({
-        connectionId: "c1",
-        query: "CREATE (n)",
-        widgetId: "w1",
-        dashboardId: "d1",
-      }),
-    );
-    expect(res.status).toBe(503);
-    expect((await res.json()).error).toEqual({
-      code: "SERVICE_UNAVAILABLE",
-      message:
-        "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.",
-      details: { reason: "transient" },
+    async function answer(error: unknown) {
+      mockRequireSession.mockResolvedValue(writerSession);
+      mockDashboardAndConnection();
+      mockDecryptJson.mockReturnValue({ uri: "fixturedb://localhost" });
+      mockExecuteQuery.mockRejectedValue(error);
+      const res = await POST(
+        makeRequest({
+          connectionId: "c1",
+          query: "CREATE (n)",
+          widgetId: "w1",
+          dashboardId: "d1",
+        }),
+      );
+      return { status: res.status, message: (await res.json()).error.message };
+    }
+
+    it.each([
+      [
+        "neo4j, a connection closed mid-write",
+        () =>
+          from(
+            "neo4j",
+            "Connection was closed by server",
+            "ServiceUnavailable",
+          ),
+        500,
+      ],
+      [
+        "neo4j, an expired session",
+        () =>
+          from(
+            "neo4j",
+            "Server at db:7687 no longer accepts writes",
+            "SessionExpired",
+          ),
+        500,
+      ],
+      [
+        "neo4j, a socket that timed out",
+        () => from("neo4j", "read ETIMEDOUT", "ServiceUnavailable"),
+        502,
+      ],
+      [
+        "neo4j, a statement timeout",
+        () =>
+          from(
+            "neo4j",
+            "The transaction has been terminated due to a timeout",
+            "Neo.ClientError.Transaction.TransactionTimedOut",
+          ),
+        504,
+      ],
+      [
+        "postgresql, a connection closed mid-write",
+        () => from("postgresql", "Connection terminated unexpectedly"),
+        503,
+      ],
+      [
+        "postgresql, a socket that timed out",
+        () => from("postgresql", "read ETIMEDOUT", "ETIMEDOUT"),
+        502,
+      ],
+      [
+        "postgresql, an admin shutdown",
+        () =>
+          from(
+            "postgresql",
+            "terminating connection due to administrator command",
+            "57P01",
+          ),
+        500,
+      ],
+      [
+        "postgresql, a crash shutdown",
+        () =>
+          from(
+            "postgresql",
+            "terminating connection because of crash of another server process",
+            "57P02",
+          ),
+        500,
+      ],
+      [
+        "postgresql, a statement timeout",
+        () =>
+          from(
+            "postgresql",
+            "canceling statement due to statement timeout",
+            "57014",
+          ),
+        504,
+      ],
+      [
+        "the server's own deadline",
+        () =>
+          new ConnectorError("The connector did not answer within 40000 ms", {
+            type: ConnectorErrorType.TIMEOUT,
+            transient: false,
+          }),
+        500,
+      ],
+    ])("%s: may have been saved", async (_case, error, status) => {
+      expect(await answer(error())).toEqual({ status, message: MAYBE });
     });
+
+    it.each([
+      [
+        "neo4j, a refused host",
+        () =>
+          from(
+            "neo4j",
+            "Failed to connect to server. Caused by: connect ECONNREFUSED",
+            "ServiceUnavailable",
+          ),
+        502,
+        FAILED,
+      ],
+      [
+        "postgresql, a refused host",
+        () => from("postgresql", "connect ECONNREFUSED", "ECONNREFUSED"),
+        502,
+        FAILED,
+      ],
+      [
+        "neo4j, wrong credentials",
+        () =>
+          from(
+            "neo4j",
+            "The client is unauthorized",
+            "Neo.ClientError.Security.Unauthorized",
+          ),
+        502,
+        FAILED,
+      ],
+      [
+        "postgresql, wrong credentials",
+        () => from("postgresql", "password authentication failed", "28P01"),
+        502,
+        FAILED,
+      ],
+      [
+        "a malformed URI",
+        () => from("neo4j", "Unknown scheme: nope"),
+        500,
+        FAILED,
+      ],
+      [
+        "neo4j, a rejected statement",
+        () =>
+          from(
+            "neo4j",
+            "Invalid input",
+            "Neo.ClientError.Statement.SyntaxError",
+          ),
+        422,
+        FAILED,
+      ],
+      [
+        "postgresql, a rejected statement",
+        () => from("postgresql", "syntax error", "42601"),
+        422,
+        FAILED,
+      ],
+      [
+        "a full queue",
+        () => queueError("QueueRejectedError", "queue_full"),
+        503,
+        "queue is full",
+      ],
+      [
+        "a queue timeout",
+        () => queueError("QueueTimeoutError"),
+        503,
+        "The server was busy and the query waited too long in the queue, so it did not run. Try again.",
+      ],
+      ["an error no connector raised", () => new Error("boom"), 500, FAILED],
+    ])(
+      "%s: says nothing of the kind",
+      async (_case, error, status, message) => {
+        expect(await answer(error())).toEqual({ status, message });
+      },
+    );
   });
 
   it("answers a statement fault 422 QUERY_ERROR, still with only the fallback message (#2053)", async () => {
