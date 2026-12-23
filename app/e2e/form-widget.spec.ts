@@ -8,6 +8,7 @@ import {
   saveDashboard,
   typeInEditor,
   uid,
+  putPage,
   editingCrumb,
   dashboardCrumb,
 } from "./fixtures";
@@ -1382,5 +1383,113 @@ test.describe("Required form field (#2335)", () => {
     } finally {
       await page.request.delete(`/api/dashboards/${id}`);
     }
+  });
+});
+
+test.describe("Dropdown list inside the widget editor (#2774)", () => {
+  let dashboardCleanup: (() => Promise<void>) | undefined;
+
+  test.afterEach(async () => {
+    await dashboardCleanup?.();
+  });
+
+  test("Refresh widgets scrolls by wheel and touch, the page stays put, Escape and an outside click close only the list", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Popover Scroll ${uid()}`,
+    );
+    dashboardCleanup = cleanup;
+    // Enough other widgets to overflow the 300px list.
+    const targets = Array.from({ length: 20 }, (_, i) => ({
+      id: `md-${i}`,
+      chartType: "markdown",
+      connectionId: "conn-neo4j-001",
+      query: "",
+      settings: { title: `Target ${i}`, chartOptions: { content: "x" } },
+    }));
+    const form = {
+      id: "form",
+      chartType: "form",
+      connectionId: "conn-neo4j-001",
+      query: "CREATE (n:PopoverScrollE2E {name: $param_name}) RETURN n",
+      settings: {
+        title: "Scroll Form",
+        formFields: [
+          {
+            id: "f-name",
+            label: "Name",
+            parameterName: "name",
+            parameterType: "text",
+          },
+        ],
+      },
+    };
+    await putPage(
+      page.request,
+      id,
+      [form, ...targets],
+      [form, ...targets].map((w, i) => ({
+        i: w.id,
+        x: 0,
+        y: i * 6,
+        w: 12,
+        h: 6,
+      })),
+    );
+    await page.goto(`/${id}/edit`);
+    await page
+      .getByRole("button", { name: "Widget actions", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Edit Widget", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Edit Widget",
+      exact: true,
+    });
+    await dialog.getByRole("tab", { name: "Behavior", exact: true }).click();
+
+    const trigger = dialog.getByRole("combobox", {
+      name: "Refresh widgets",
+      exact: true,
+    });
+    const list = page.getByRole("listbox").filter({ hasText: "Target 19" });
+    const scrollTop = () => list.evaluate((el) => el.scrollTop);
+    await trigger.click();
+    await expect(list).toBeVisible();
+
+    await list.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(scrollTop).toBeGreaterThan(0);
+
+    // A finger drag, which the dialog's scroll lock cancels on its own path.
+    // Sent as an event: Chrome's synthetic touch gesture scrolls nothing on
+    // CI's Linux. dispatchEvent returns false once a listener cancels it.
+    const touchMoveKept = await list.evaluate((el) =>
+      el.dispatchEvent(
+        new Event("touchmove", { bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(touchMoveKept).toBe(true);
+
+    // The dialog's scroll lock is still on while the list is open.
+    await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(list).toBeVisible();
+    // A bare corner of the dialog: the open list covers part of it.
+    await dialog.click({ position: { x: 8, y: 8 } });
+    await expect(list).toBeHidden();
+    await expect(dialog).toBeVisible();
   });
 });
