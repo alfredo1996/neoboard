@@ -781,19 +781,24 @@ export function FormWidgetRenderer({
           </p>
         )}
         {staleShown && !dirty && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              // Edits made after the error would be lost by a reload.
-              if (!useDashboardStore.getState().hasUnsavedChanges()) {
-                globalThis.location.reload();
-              }
-            }}
-          >
-            Reload
-          </Button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                // Edits made after the error would be lost by a reload.
+                if (!useDashboardStore.getState().hasUnsavedChanges()) {
+                  globalThis.location.reload();
+                }
+              }}
+            >
+              Reload
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Reloading clears what you typed.
+            </span>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

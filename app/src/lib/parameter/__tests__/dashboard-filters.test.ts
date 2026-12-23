@@ -372,6 +372,25 @@ describe("buildFilterBar chip words (#2628)", () => {
     },
   );
 
+  // #2799: a table click stores its date as text, under the clicked words.
+  it.each([
+    ["date", "day", "2026-02-03", "2026-02-03", "Feb 3, 2026"],
+    ["date", "day", "2026-02-03", "03/02", "Feb 3, 2026"],
+    ["date", "month", "2026-02", "2026-02", "February 2026"],
+    ["date", "day", "soon", "Soon", "Soon"],
+    ["select", "day", "2026-02-03", "03/02", "03/02"],
+  ])(
+    "a clicked value on a %s selector (%s, %s as %j) reads %s",
+    (parameterType, granularity, value, label, text) => {
+      expect(
+        chip(
+          { parameterType, granularity },
+          { type: "text", sourceType: "click-action", value, label },
+        ).value,
+      ).toBe(text);
+    },
+  );
+
   it("a Month single date chip reads the field's long text", () => {
     expect(
       chip(

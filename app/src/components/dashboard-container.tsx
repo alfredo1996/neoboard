@@ -13,7 +13,7 @@ import { useFilterLit } from "@/hooks/use-filter-lit";
 import { useWidgetSourceLine } from "@/hooks/use-widget-source-line";
 import { interpolateTitle } from "@/lib/widget/interpolate-title";
 import { cardLook } from "@/lib/widget/card-look";
-import { paramLabel } from "@/lib/parameter/param-label";
+import { filterNameOf, paramLabel } from "@/lib/parameter/param-label";
 import { ConnectionNamesProvider } from "@/components/connection-names-context";
 import { GraphExpansionAccessProvider } from "@/components/graph-expansion-access-context";
 import { buildExportData } from "@/lib/widget/card-utils";
@@ -42,6 +42,7 @@ import {
   useParameterValues,
 } from "@/stores/parameter-store";
 import { shouldShowRefreshButton } from "@/lib/query/resolve-cache-options";
+import { useWidgetRunStore } from "@/stores/widget-run-store";
 import {
   Copy,
   Download,
@@ -312,7 +313,8 @@ export function DashboardContainer({
   const parameters = useParameterStore((s) => s.parameters);
   // Subscribed, so a title re-reads when a selector turns optional (#2628).
   const optional = useParameterStore((s) => s.optionalNames);
-  const labelOf = (n: string) => paramLabel(n, parameterSourceMap);
+  const labelOf = (n: string) =>
+    paramLabel(filterNameOf(n, parameterSourceMap), parameterSourceMap);
   const displayTitle = (widget: DashboardWidget) =>
     interpolateTitle(
       getWidgetDisplayTitle(widget),
@@ -510,6 +512,10 @@ export function DashboardContainer({
                       onRefresh={
                         showRefresh
                           ? () => {
+                              // A paused Manual Run card has no live query to
+                              // invalidate: start it, as Run Query does (#2799).
+                              if (chartOpts.manualRun === true)
+                                useWidgetRunStore.getState().markRan(widget.id);
                               // Refetch every params variant of this widget's query:
                               // the hook merges $param_xxx values into `params` at
                               // call time, so only the prefix is known here.
