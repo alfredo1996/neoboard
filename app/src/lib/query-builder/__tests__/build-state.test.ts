@@ -112,6 +112,11 @@ describe("the names drawn on the map", () => {
     const g = modelGraph([ent("s.films"), ent("s.movies", "films")]);
     expect(g.nodes.map((n) => n.label)).toEqual(["s.films", "films"]);
   });
+
+  it("never draws two keys alike when a full key is another's short name", () => {
+    const g = modelGraph([ent("s.a"), ent("s.b", "a"), ent("s.s.a")]);
+    expect(g.nodes.map((n) => n.label)).toEqual(["s.a", "a", "s.s.a"]);
+  });
 });
 
 describe("modelGraph placement", () => {
