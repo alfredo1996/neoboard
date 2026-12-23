@@ -187,12 +187,28 @@ test.describe("Auto-refresh on a map", () => {
         return Math.round(Math.abs((a?.x ?? 0) - (b?.x ?? 0)));
       };
 
-      const fitted = await spread();
-      await map.locator(".leaflet-control-zoom-out").click();
-      await expect.poll(spread).toBeLessThan(fitted * 0.6);
-      // Leaflet drops this class when the zoom has finished animating.
-      await expect(map.locator(".leaflet-zoom-anim")).toHaveCount(0);
-      const zoomed = await spread();
+      // The spread once it has stopped changing: no zoom is in progress.
+      const settled = async () => {
+        let value = 0;
+        await expect(async () => {
+          const before = await spread();
+          await page.waitForTimeout(500);
+          value = await spread();
+          expect(value).toBe(before);
+        }).toPass();
+        return value;
+      };
+
+      const fitted = await settled();
+      // Leaflet drops a click that lands while it is animating a zoom, so
+      // click until one takes.
+      await expect(async () => {
+        await map.locator(".leaflet-control-zoom-out").click();
+        await expect
+          .poll(spread, { timeout: 1_000 })
+          .toBeLessThan(fitted * 0.6);
+      }).toPass();
+      const zoomed = await settled();
       await markers
         .first()
         .evaluate((el) => el.setAttribute("data-kept", "yes"));

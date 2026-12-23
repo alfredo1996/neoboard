@@ -742,6 +742,37 @@ describe("MapChart", () => {
       expect(mockFitBounds).not.toHaveBeenCalled();
     });
 
+    // A real invalidateSize can emit its own `moveend` before the fit starts.
+    it("does not take the fit for a move when the re-measure ends first", () => {
+      mockInvalidateSize.mockImplementationOnce(() => emit("moveend"));
+      const { rerender } = mountFitted();
+      rerender(<MapChart markers={changed()} autoFitBounds />);
+      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    // `properties` is typed unknown, so a caller can hand over any value.
+    it.each([
+      ["a BigInt", { n: BigInt(1) }, { n: BigInt(2) }],
+      ["a key that appears holding undefined", {}, { n: undefined }],
+    ])("tells rows apart by %s", (_, before, after) => {
+      const at = (properties: Record<string, unknown>) => [
+        { id: "1", lat: 10, lng: 20, properties },
+      ];
+      const { rerender } = render(<MapChart markers={at(before)} />);
+      vi.clearAllMocks();
+      rerender(<MapChart markers={at(after)} />);
+      expect(L.circleMarker).toHaveBeenCalledTimes(1);
+    });
+
+    it("draws a marker whose properties refer to themselves", () => {
+      const properties: Record<string, unknown> = {};
+      properties.self = properties;
+      render(
+        <MapChart markers={[{ id: "1", lat: 10, lng: 20, properties }]} />,
+      );
+      expect(L.circleMarker).toHaveBeenCalledTimes(1);
+    });
+
     it("does not count a resize as a move", () => {
       const { rerender } = mountFitted();
       // invalidateSize emits move and moveend, never movestart.

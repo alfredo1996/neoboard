@@ -152,6 +152,22 @@ function buildClusterIcon(count: number, dark: boolean) {
 /** A single marker's clickable circle is never smaller than this diameter. */
 const MARKER_HIT_DIAMETER = 24;
 
+/**
+ * What two sets of markers are compared by. `properties` is typed unknown:
+ * JSON alone throws on a BigInt and drops a key holding undefined, and a
+ * cycle has no content to compare, so that array only equals itself.
+ */
+function markersContentKey(markers: MapMarker[]): unknown {
+  try {
+    return JSON.stringify(markers, (_, v: unknown) => {
+      if (typeof v === "bigint") return `\u0000bigint ${v}`;
+      return v === undefined ? "\u0000undefined" : v;
+    });
+  } catch {
+    return markers;
+  }
+}
+
 function buildPropertiesTooltip(
   marker: MapMarker,
   locale: string | undefined,
@@ -224,7 +240,7 @@ function MapChart({
   // A refresh hands over a new array with the same rows. Keep the previous one
   // while the content is equal, so neither the layer nor the view changes.
   const markersKey = useMemo(
-    () => JSON.stringify(finiteMarkers),
+    () => markersContentKey(finiteMarkers),
     [finiteMarkers],
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
