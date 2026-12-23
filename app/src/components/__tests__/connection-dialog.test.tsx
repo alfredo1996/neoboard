@@ -171,6 +171,8 @@ describe("ConnectionDialog — create", () => {
 
     expect(byId("conn-endpoint-error")).toBeNull();
     expect(byId("conn-name-error")).toBeInTheDocument();
+    type("conn-name", "Books");
+    expect(byId("conn-name-error")).toBeNull();
   });
 
   it("keeps Advanced Settings open while the field whose error opened it is corrected", () => {
