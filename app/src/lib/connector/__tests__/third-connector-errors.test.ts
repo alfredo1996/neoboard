@@ -115,9 +115,9 @@ describe("a third connector's errors classify through ITS hook (#1903)", () => {
     expect((await res.json()).error.details).toEqual({ reason: "network" });
   });
 
-  it("what it calls transient is retried: 408 + Retry-After", async () => {
+  it("what it calls transient is retried: 503 + Retry-After", async () => {
     const res = await handleRouteError(await failure("SELECT busy"), "x");
-    expect(res.status).toBe(408);
+    expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("3");
   });
 

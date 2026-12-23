@@ -88,7 +88,7 @@ export async function POST(
       );
     } catch (testError) {
       // Backpressure is not a verdict on the connection: the probe never
-      // reached it. Let handleRouteError answer 503 / 408 as it does for a
+      // reached it. Let handleRouteError answer 503 as it does for a
       // query, so the page can say "busy, try again" instead of "failed".
       if (isQueueRejected(testError) || isQueueTimeout(testError)) {
         throw testError;

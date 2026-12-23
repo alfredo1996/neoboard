@@ -14,9 +14,9 @@ import {
   resolveQueryTimeout,
   wrapError,
 } from "@neoboard/connector-sdk";
-import neo4j, { ManagedTransaction } from "neo4j-driver";
+import neo4j, { ManagedTransaction, Session, Transaction } from "neo4j-driver";
 import { Neo4jAuthenticationModule } from "./Neo4jAuthenticationModule";
-import { Driver } from "neo4j-driver-core";
+import { Driver, type TransactionConfig } from "neo4j-driver-core";
 import { Neo4jRecordParser } from "./Neo4jRecordParser";
 import { toNeo4jParams } from "./coerce-params";
 import { optionalString } from "../config-bag";
@@ -34,6 +34,30 @@ const INTROSPECTION_TX_CONFIG = { timeout: DEFAULT_CONNECTION_CONFIG.timeout };
 
 const ABORTED = () =>
   new ConnectorError("The query was aborted", ConnectorErrorType.QUERY);
+
+/**
+ * One write, sent once (#2803). The driver's executeWrite sends the statement
+ * again after a dropped connection even with `maxTransactionRetryTime: 0` (its
+ * check is `elapsed > max`, and no time has passed at the first failure), so a
+ * drop at COMMIT saved a row twice. An explicit transaction is never re-run.
+ */
+async function writeOnce<R>(
+  session: Session,
+  work: (tx: Transaction) => Promise<R>,
+  txConfig: TransactionConfig,
+): Promise<R> {
+  const tx = await session.beginTransaction(txConfig);
+  try {
+    const result = await work(tx);
+    await tx.commit();
+    return result;
+  } catch (error) {
+    // A failed commit leaves nothing open. A rollback's own failure must not
+    // hide why the write failed.
+    if (tx.isOpen()) await tx.rollback().catch(() => {});
+    throw error;
+  }
+}
 
 /**
  * Neo4jConnectionModule
@@ -74,7 +98,8 @@ export class Neo4jConnectionModule extends ConnectionModule {
   }
 
   /**
-   * Executes a Cypher query in a managed transaction (read or write mode).
+   * Executes a Cypher query in a transaction: a read in a managed one, a write
+   * in an explicit one that is never re-run (see `writeOnce`).
    * Supports success and failure callbacks.
    *
    * @param queryParams - An object containing the Cypher query and parameters.
@@ -128,9 +153,6 @@ export class Neo4jConnectionModule extends ConnectionModule {
       database: config.database ?? this.database,
     });
     const isWrite = config.accessMode === "WRITE";
-    const execute = isWrite
-      ? session.executeWrite.bind(session)
-      : session.executeRead.bind(session);
     // Reads only (#2444): closing the session closes its open transaction, and
     // the server terminates the query. The read then rejects and settles.
     const signal = isWrite ? undefined : config.signal;
@@ -140,39 +162,40 @@ export class Neo4jConnectionModule extends ConnectionModule {
     signal?.addEventListener("abort", closeOnAbort, { once: true });
     try {
       if (signal?.aborted) throw ABORTED();
-      const { rows: records, truncated } = await execute(
-        async (tx: ManagedTransaction) => {
-          if (isWrite) {
-            // Writes must run to completion so every side effect executes — but
-            // that argues for DRAINING the stream, not for retaining it. The
-            // old code awaited tx.run(), which buffers every record into
-            // QueryResult.records before the slice, so one Form submit against
-            // a large table could exhaust the heap shared by every tenant on
-            // the process (#1298). Draining pulls each record — all side
-            // effects run — while keeping only rowLimit of them.
-            return drainRetainingUpTo(
-              tx.run(query, boundParams),
-              config.rowLimit,
-            );
-          }
-          // Reads stream lazily: do NOT await tx.run(...) (awaiting buffers the
-          // whole result set). The Result is async-iterable, so stop after
-          // rowLimit + 1 records (the MAX_ROWS+1 truncation probe) — peak memory
-          // stays bounded regardless of how many rows match.
-          const res = tx.run(query, boundParams);
-          return collectUpToLimit(res, config.rowLimit);
-        },
-        {
-          // Sets dbms.transaction.timeout for this transaction: an explicit
-          // per-query config.timeout, else this connection's own queryTimeout,
-          // else the documented default. A falsy value would mean the server
-          // default (unlimited on Neo4j 5) or no timeout at all, so it never
-          // reaches the driver (#1302, #1898).
-          timeout: resolveQueryTimeout(config.timeout, this.queryTimeout),
-          // Note: this covers the entire transaction lifecycle, not just query execution.
-          // Very long-running queries within the timeout window will still complete.
-        },
-      );
+      const work = (tx: ManagedTransaction | Transaction) => {
+        if (isWrite) {
+          // Writes must run to completion so every side effect executes — but
+          // that argues for DRAINING the stream, not for retaining it. The
+          // old code awaited tx.run(), which buffers every record into
+          // QueryResult.records before the slice, so one Form submit against
+          // a large table could exhaust the heap shared by every tenant on
+          // the process (#1298). Draining pulls each record — all side
+          // effects run — while keeping only rowLimit of them.
+          return drainRetainingUpTo(
+            tx.run(query, boundParams),
+            config.rowLimit,
+          );
+        }
+        // Reads stream lazily: do NOT await tx.run(...) (awaiting buffers the
+        // whole result set). The Result is async-iterable, so stop after
+        // rowLimit + 1 records (the MAX_ROWS+1 truncation probe) — peak memory
+        // stays bounded regardless of how many rows match.
+        const res = tx.run(query, boundParams);
+        return collectUpToLimit(res, config.rowLimit);
+      };
+      const txConfig: TransactionConfig = {
+        // Sets dbms.transaction.timeout for this transaction: an explicit
+        // per-query config.timeout, else this connection's own queryTimeout,
+        // else the documented default. A falsy value would mean the server
+        // default (unlimited on Neo4j 5) or no timeout at all, so it never
+        // reaches the driver (#1302, #1898).
+        timeout: resolveQueryTimeout(config.timeout, this.queryTimeout),
+        // Note: this covers the entire transaction lifecycle, not just query execution.
+        // Very long-running queries within the timeout window will still complete.
+      };
+      const { rows: records, truncated } = isWrite
+        ? await writeOnce(session, work, txConfig)
+        : await session.executeRead(work, txConfig);
       // Streamed count is capped at rowLimit + 1, which yields the same status
       // as the true count would (> rowLimit ⇒ truncated).
       const rowCount = truncated ? config.rowLimit + 1 : records.length;

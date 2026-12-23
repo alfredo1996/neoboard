@@ -268,9 +268,9 @@ function timeoutDetails(error: unknown): { afterSeconds: number } | undefined {
  *
  * Unavailable is decided BEFORE transient, and must stay that way: a connect
  * timeout is, by its wording, also transient, so every widget on a dead
- * connection used to get 408 + Retry-After and retry three times, each attempt
+ * connection used to get a retryable status + Retry-After and retry three times, each attempt
  * waiting the full connect timeout, and the dashboard never settled (#1678).
- * 502 carries no Retry-After — the client only auto-retries 503/408 — so this
+ * 502 carries no Retry-After — the client only auto-retries 503 — so this
  * is one request per widget per refresh cycle, and `reason` lets the UI show
  * the matching hint. A statement fault is decided last: it only ever lowers a
  * 500 to a 422.
@@ -288,19 +288,24 @@ async function connectorResponse(
   if (unavailable) {
     return apiError("CONNECTOR_UNAVAILABLE", message, { reason: unavailable });
   }
-  // A statement that ran out of time (#2781). Not a 408 and no Retry-After:
+  // A statement that ran out of time (#2781). Not a 503 and no Retry-After:
   // the browser and the client would each run it again.
   if (classification?.transient && `${classification.type}` === "TIMEOUT") {
     return apiError("QUERY_TIMEOUT", message, timeoutDetails(error));
   }
   // Other transient failures — a dropped connection, a busy pool.
   // These look like 500s but a quick retry usually succeeds, so respond with
-  // 408 + Retry-After so the client can transparently retry before showing
-  // the user an error. Which errors those are is the connector's call.
+  // 503 + Retry-After so the client can transparently retry a read before
+  // showing the user an error. Never 408: the browser re-sends one by itself,
+  // and a write ran twice (#2803). Which errors those are is the connector's
+  // call.
   if (classification?.transient) {
-    return apiError("REQUEST_TIMEOUT", message, undefined, {
-      "Retry-After": "3",
-    });
+    return apiError(
+      "SERVICE_UNAVAILABLE",
+      message,
+      { reason: "transient" },
+      { "Retry-After": "3" },
+    );
   }
   // The statement's own fault — a typo, a missing column (#2053). The
   // caller's to fix, so a 422 and a warn without the stack: at error level an
@@ -365,11 +370,11 @@ export async function handleRouteError(
     );
   }
   if (isQueueTimeout(error)) {
-    // 408 with Retry-After so auto-refreshers know when to try again. The
-    // statement never started, so a re-sent request runs nothing twice.
+    // 503 with Retry-After so auto-refreshers know when to try again. The
+    // statement never started, and the words say so.
     return apiError(
-      "REQUEST_TIMEOUT",
-      error.message,
+      "SERVICE_UNAVAILABLE",
+      "The server was busy and the query waited too long in the queue, so it did not run. Try again.",
       { reason: "queue_timeout" },
       { "Retry-After": "5" },
     );

@@ -376,7 +376,7 @@ describe("POST /api/connections/[id]/test — scheduling (#1426)", () => {
     await second;
   });
 
-  it("answers a queue timeout with 408, not a failed test", async () => {
+  it("answers a queue timeout with 503, not a failed test", async () => {
     registry.resetSchedulerRegistry();
     registry.setDefaultSchedulerOptions({
       maxConcurrent: 1,
@@ -389,8 +389,8 @@ describe("POST /api/connections/[id]/test — scheduling (#1426)", () => {
     await tick();
 
     const res = await probe("second", undefined, "user-2");
-    expect(res.status).toBe(408);
-    expect((await res.json()).error.code).toBe("REQUEST_TIMEOUT");
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("SERVICE_UNAVAILABLE");
 
     probes[0].finish(true);
     await first;

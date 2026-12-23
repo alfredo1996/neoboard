@@ -51,7 +51,7 @@ sequenceDiagram
         TQ->>API: POST /api/query
         API->>API: requireSession() + decrypt credentials
         API->>MW: runPipeline(ctx), priority from x-query-priority
-        MW->>MW: Scheduler waits for a slot on this connection (P1 > P2 > P3; 503 if the queue is full, 408 if the wait runs out)
+        MW->>MW: Scheduler waits for a slot on this connection (P1 > P2 > P3; 503 if the queue is full or the wait runs out)
         MW->>QE: executeQuery(type, credentials, queryParams)
         QE->>QE: Get/create cached connection module
         QE->>CM: runQuery(query, params, config)

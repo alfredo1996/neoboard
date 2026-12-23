@@ -147,8 +147,8 @@ export default function ConnectionsPage() {
    * Probe one connection: a row's Test, "Test all", a connection just created
    * or edited (#1426), or the arrival run and its refresh (#2168).
    *
-   * Resolves "busy" when the scheduler turned the probe away (503 queue full,
-   * 408 queue timeout). That probe never reached the database, so it is no
+   * Resolves "busy" when the scheduler turned the probe away (503 queue full
+   * or queue timeout). That probe never reached the database, so it is no
    * verdict: the row goes back to what it showed before — "Not checked" if
    * nothing — and never to "Error".
    *

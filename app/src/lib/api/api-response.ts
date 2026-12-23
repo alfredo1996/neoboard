@@ -22,7 +22,6 @@ export type ApiErrorCode =
   | "INTERNAL_ERROR"
   | "TENANT_MISMATCH"
   | "ENTERPRISE_REQUIRED"
-  | "REQUEST_TIMEOUT"
   | "SERVICE_UNAVAILABLE"
   /**
    * The connector says the statement itself is at fault: a syntax error, a
@@ -31,15 +30,18 @@ export type ApiErrorCode =
   | "QUERY_ERROR"
   /**
    * The user's connector cannot be reached or refuses the credentials
-   * (#1678). Deliberately NOT a 408/503: those carry Retry-After and the
-   * client auto-retries them, which against a dead host is a retry storm.
+   * (#1678). Deliberately NOT a 503: that carries Retry-After and the client
+   * auto-retries it, which against a dead host is a retry storm.
    */
   | "CONNECTOR_UNAVAILABLE"
   /**
    * The statement ran out of time on the database (#2781). Deliberately NOT a
-   * 408: the browser re-sends one by itself, so the statement ran again.
+   * 408: the browser re-sends one by itself, so the statement ran again. No
+   * code here answers 408, for that reason (#2803).
    */
-  | "QUERY_TIMEOUT";
+  | "QUERY_TIMEOUT"
+  /** The model provider did not answer in time (#2803). */
+  | "PROVIDER_TIMEOUT";
 
 const ERROR_STATUS: Record<ApiErrorCode, number> = {
   UNAUTHORIZED: 401,
@@ -52,11 +54,11 @@ const ERROR_STATUS: Record<ApiErrorCode, number> = {
   INTERNAL_ERROR: 500,
   TENANT_MISMATCH: 403,
   ENTERPRISE_REQUIRED: 402,
-  REQUEST_TIMEOUT: 408,
   SERVICE_UNAVAILABLE: 503,
   QUERY_ERROR: 422,
   CONNECTOR_UNAVAILABLE: 502,
   QUERY_TIMEOUT: 504,
+  PROVIDER_TIMEOUT: 504,
 };
 
 /** Every code apiError can send — the OpenAPI spec documents exactly these (#1961). */
@@ -94,7 +96,7 @@ export function apiList(
  * without a second round-trip.
  *
  * Optional `headers` lets callers attach response headers such as
- * `Retry-After` for 503/408 backpressure responses so clients can
+ * `Retry-After` for 503 backpressure responses so clients can
  * schedule retries without hard-failing the user.
  */
 export function apiError(

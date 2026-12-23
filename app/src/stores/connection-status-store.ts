@@ -73,7 +73,7 @@ interface ConnectionStatusStore {
    * dead connector and will therefore never arrive. Anything else — rows, or
    * a query the database itself rejected — proves the connector answered,
    * and clears a flag this path (or the Connections page) had set. Scheduler
-   * backpressure (408/503) is neither: that request never reached the
+   * backpressure (503) is neither: that request never reached the
    * connector, so it is no information at all. It never writes a verdict
    * for a connection nobody has flagged: that is the Connections page's
    * probe to run, not a dashboard's side effect.

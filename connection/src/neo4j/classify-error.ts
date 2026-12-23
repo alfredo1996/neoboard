@@ -21,9 +21,11 @@ const { AUTHENTICATION, BAD_URI, CONNECTION, NETWORK, QUERY, TIMEOUT } =
 
 /**
  * A statement the server rejected. That is the statement's own fault whatever
- * its message says: a missing `$param_timeout` is not a timeout (#1898).
+ * its message says: a missing `$param_timeout` is not a timeout (#1898). So is
+ * one the user's role may not run, as PostgreSQL's 42501 is.
  */
 const STATEMENT_FAULT: ErrorSignals = {
+  codes: ["Neo.ClientError.Security.Forbidden"],
   codePrefixes: ["Neo.ClientError.Statement."],
 };
 

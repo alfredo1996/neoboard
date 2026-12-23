@@ -32,7 +32,7 @@ import type {
  * #128) can log it.
  *
  * `QueueRejectedError` and `QueueTimeoutError` from the scheduler are
- * re-thrown unchanged. The route handler maps them to 503 and 408
+ * re-thrown unchanged. The route handler maps both to 503
  * HTTP responses via handleRouteError.
  */
 

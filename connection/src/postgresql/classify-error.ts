@@ -39,11 +39,14 @@ const AUTHENTICATION_PHRASES: ErrorSignals = {
 };
 
 /**
- * Classes 22 (data exception), 23 (integrity constraint violation) and 42
- * (syntax error or access rule violation): the statement's own fault, whatever
- * its message says — `column "timeout" does not exist` is not a timeout.
+ * Classes 22 (data exception), 23 (integrity constraint violation), 42 (syntax
+ * error or access rule violation) and P0 (a trigger's or function's RAISE
+ * EXCEPTION): the statement's own fault, whatever its message says — `column
+ * "timeout" does not exist` is not a timeout.
  */
-const STATEMENT_SQLSTATES: ErrorSignals = { codePrefixes: ["22", "23", "42"] };
+const STATEMENT_SQLSTATES: ErrorSignals = {
+  codePrefixes: ["22", "23", "42", "P0"],
+};
 
 /** The same, for a message that arrives without its SQLSTATE. */
 const STATEMENT_PHRASES: ErrorSignals = {

@@ -55,6 +55,34 @@ describe("use-write-query-execution", () => {
       });
     });
 
+    it("sends a write answered 503 once, and passes the server's words on (#2803)", async () => {
+      const message = "It may or may not have been saved.";
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: null,
+            error: {
+              code: "SERVICE_UNAVAILABLE",
+              message,
+              details: { reason: "transient" },
+            },
+            meta: null,
+          }),
+          { status: 503, headers: { "Retry-After": "3" } },
+        ),
+      );
+      const config = useWriteQueryExecution() as unknown as {
+        mutationFn: (i: Record<string, unknown>) => Promise<unknown>;
+        retry?: unknown;
+      };
+      await expect(
+        config.mutationFn({ connectionId: "c1", query: "q" }),
+      ).rejects.toMatchObject({ name: "ClientQueueTimeoutError", message });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      // A mutation is not retried unless it asks to be.
+      expect(config.retry).toBeUndefined();
+    });
+
     it("sends the hash of a saved form's text, not the text, so a 12 KB query stays under 1 KB (#2486)", async () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
         mockResponse({ data: {}, error: null, meta: {} }),

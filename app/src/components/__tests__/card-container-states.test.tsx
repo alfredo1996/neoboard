@@ -373,10 +373,10 @@ describe("CardContainer — connector unavailable (#1678)", () => {
     expect(screen.queryByText("Connector unavailable")).toBeNull();
   });
 
-  // Above maxPerUser the overflow widgets get a 408 from the scheduler, and
+  // Above maxPerUser the overflow widgets get a 503 from the scheduler, and
   // shouldRetryWidgetQuery refuses the retry once the connection is flagged.
   // The card must then say what its siblings say, not "Server timed out".
-  it("names the connector, not the queue, when a 408 lands on a connection a sibling has flagged", () => {
+  it("names the connector, not the queue, when a queue timeout lands on a connection a sibling has flagged", () => {
     useConnectionStatusStore
       .getState()
       .setStatus("conn-1", "error", hintForConnectionErrorCode("network"));
@@ -794,7 +794,7 @@ describe("CardContainer", () => {
     },
   );
 
-  it("does not blame the queue for a connector's transient 408 (#2781)", async () => {
+  it("does not blame the queue for a connector's transient 503 (#2781)", async () => {
     const { ClientQueueTimeoutError } = await import("@/lib/api/api-client");
     mockUseWidgetQuery.mockReturnValue({
       isPending: false,

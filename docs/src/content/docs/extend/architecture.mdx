@@ -77,7 +77,7 @@ When a widget renders its data, here is the full path. Where each limit is enfor
 7. **Scheduler** (`app/src/lib/query/scheduler.ts`, one per connection via `scheduler-registry.ts`). Each connection has its own budget, so a slow connector cannot starve another. It enforces:
    - a cap on queries running at once, and a smaller cap per user;
    - round-robin between users inside a priority tier, with P1 always ahead of P2 and P2 ahead of P3;
-   - a limit on how many wait, and how long they wait. A full queue answers 503, a wait that runs out answers 408;
+   - a limit on how many wait, and how long they wait. A full queue answers 503, and so does a wait that runs out;
    - shedding: once the queue passes a fill threshold, new P3 requests are refused to protect P1 and P2.
 
    The caps are runtime settings (see [Runtime Settings, Editions and Extensions](#runtime-settings-editions-and-extensions)).

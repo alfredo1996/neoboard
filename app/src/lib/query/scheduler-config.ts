@@ -9,7 +9,7 @@ import { SETTINGS, getSetting } from "@/lib/settings/core";
  *   QUERY_MAX_CONCURRENT    max parallel queries per connector     (default: 10)
  *   QUERY_MAX_PER_USER      max parallel queries per user per conn (default: 5)
  *   QUERY_MAX_QUEUE_DEPTH   max queued before 503                  (default: 200)
- *   QUERY_QUEUE_TIMEOUT_MS  max wait in queue before 408           (default: 15000)
+ *   QUERY_QUEUE_TIMEOUT_MS  max wait in queue before 503           (default: 15000)
  *   QUERY_SHED_THRESHOLD    queue fill ratio that sheds P3         (default: 0.8)
  */
 export function readSchedulerConfig(): SchedulerOptions {
