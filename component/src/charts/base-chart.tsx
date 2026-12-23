@@ -384,6 +384,11 @@ function BaseChart({
   );
 }
 
+/** What an exported image is painted on: the ground of the current theme. */
+function exportBackground(): string {
+  return isDarkMode() ? "#0a0f1e" : "#ffffff";
+}
+
 /**
  * Export an ECharts chart to SVG by creating an offscreen instance with the
  * SVG renderer and the same options as the visible chart.
@@ -418,7 +423,11 @@ function exportChartToSvg(container: HTMLElement): string | null {
       height,
       ...(ecLocale ? { locale: ecLocale } : {}),
     });
-    svgInstance.setOption(options);
+    // The live options carry the theme's transparent background (#2798).
+    svgInstance.setOption({
+      ...options,
+      backgroundColor: exportBackground(),
+    });
 
     const svgEl = offscreen.querySelector("svg");
     if (!svgEl) return null;
@@ -441,11 +450,10 @@ function exportChartToSvg(container: HTMLElement): string | null {
 function exportChartToPng(container: HTMLElement): string | null {
   const instance = echarts.getInstanceByDom(container);
   if (!instance) return null;
-  const backgroundColor = isDarkMode() ? "#0a0f1e" : "#ffffff";
   return instance.getDataURL({
     type: "png",
     pixelRatio: 2,
-    backgroundColor,
+    backgroundColor: exportBackground(),
   });
 }
 

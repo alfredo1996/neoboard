@@ -137,7 +137,7 @@ export const singleValuePlugin = defineChartPlugin({
     supportsClickAction: false,
     supportsStyling: true,
     supportsCardBackground: true,
-    isECharts: true,
+    isECharts: false,
     requiresQuery: true,
   },
 });

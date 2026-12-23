@@ -4,7 +4,7 @@ const h = vi.hoisted(() => {
   const mockGetInstanceByDom = vi.fn();
   const mockOffscreenSetOption = vi.fn();
   const mockOffscreenDispose = vi.fn();
-  const mockGetOption = vi.fn(() => ({ title: { text: "Test" } }));
+  const mockGetOption = vi.fn((): object => ({ title: { text: "Test" } }));
   const mockGetDataURL = vi.fn(() => "data:image/png;base64,STUB");
   const state: { initSideEffect: ((el: HTMLElement) => void) | null } = {
     initSideEffect: (offscreen) => {
@@ -93,6 +93,7 @@ describe("exportChartToSvg", () => {
   });
 
   afterEach(() => {
+    document.documentElement.classList.remove("dark");
     document
       .querySelectorAll('div[style*="-9999px"]')
       .forEach((el) => el.remove());
@@ -108,6 +109,23 @@ describe("exportChartToSvg", () => {
     expect(result).toContain("<svg");
     expect(h.mockOffscreenDispose).toHaveBeenCalledTimes(1);
     expect(document.querySelector('div[style*="-9999px"]')).toBeNull();
+  });
+
+  // Without one the dark theme's near-white labels vanish on a white page.
+  it.each([
+    ["light", "#ffffff"],
+    ["dark", "#0a0f1e"],
+  ])("paints the %s theme's background, as the PNG does", (theme, color) => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    // The live chart's own options carry the theme's transparent background.
+    h.mockGetOption.mockReturnValue({ backgroundColor: "transparent" });
+    h.mockGetInstanceByDom.mockReturnValue(makeVisibleChartStub());
+
+    exportChartToSvg(document.createElement("div"));
+
+    expect(h.mockOffscreenSetOption).toHaveBeenCalledWith(
+      expect.objectContaining({ backgroundColor: color }),
+    );
   });
 
   it("returns null when no chart instance is found", () => {
