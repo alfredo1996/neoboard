@@ -1468,16 +1468,14 @@ test.describe("Dropdown list inside the widget editor (#2774)", () => {
     await expect.poll(scrollTop).toBeGreaterThan(0);
 
     // A finger drag, which the dialog's scroll lock cancels on its own path.
-    await list.evaluate((el) => (el.scrollTop = 0));
-    const box = (await list.boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.synthesizeScrollGesture", {
-      x: Math.round(box.x + box.width / 2),
-      y: Math.round(box.y + box.height / 2),
-      yDistance: -150,
-      gestureSourceType: "touch",
-    });
-    await expect.poll(scrollTop).toBeGreaterThan(0);
+    // Sent as an event: Chrome's synthetic touch gesture scrolls nothing on
+    // CI's Linux. dispatchEvent returns false once a listener cancels it.
+    const touchMoveKept = await list.evaluate((el) =>
+      el.dispatchEvent(
+        new Event("touchmove", { bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(touchMoveKept).toBe(true);
 
     // The dialog's scroll lock is still on while the list is open.
     await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
