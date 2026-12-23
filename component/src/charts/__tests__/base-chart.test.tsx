@@ -1,5 +1,6 @@
 import { render, screen, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { EChartsOption } from "echarts";
 import * as echartsCore from "echarts/core";
 import { BaseChart } from "../base-chart";
 import { INK, SURFACE_COLOR } from "../theme";
@@ -16,6 +17,7 @@ const mockShowLoading = vi.fn();
 const mockHideLoading = vi.fn();
 const mockClear = vi.fn();
 const mockDispatch = vi.fn();
+const mockGetOption = vi.fn();
 
 vi.mock("../palettes", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../palettes")>();
@@ -36,6 +38,7 @@ vi.mock("echarts/core", () => {
     getZr: () => ({ on: vi.fn(), off: vi.fn(), setCursorStyle: vi.fn() }),
     clear: mockClear,
     dispatchAction: mockDispatch,
+    getOption: mockGetOption,
   }));
   return { use, init, registerTheme, default: { use, init, registerTheme } };
 });
@@ -319,7 +322,110 @@ describe("BaseChart", () => {
     );
   });
 
+  // --- The viewer's zoom, legend choice and map view survive an update (#2777) ---
+
+  describe("updating a chart already on screen", () => {
+    const bars = (values: number[], extra: object = {}): EChartsOption => ({
+      tooltip: { formatter: (v: unknown) => String(v) },
+      legend: {},
+      xAxis: { type: "category" as const },
+      yAxis: { type: "value" as const },
+      series: [{ type: "bar" as const, data: values }],
+      ...extra,
+    });
+    // What ECharts reports after the viewer zoomed, hid a series and panned.
+    const viewed = {
+      dataZoom: [{ start: 20, end: 60, startValue: 2, endValue: 6 }],
+      legend: [{ selected: { alpha: false } }],
+      series: [{ type: "map", center: [10, 20], zoom: 3 }],
+    };
+    const update = (first: EChartsOption, next: EChartsOption, zoom = true) => {
+      // ECharts names the axis of each window.
+      const axis = "yAxis" in first && !("xAxis" in first) ? "y" : "x";
+      mockGetOption.mockReturnValue({
+        ...viewed,
+        dataZoom: [{ ...viewed.dataZoom[0], [`${axis}AxisIndex`]: 0 }],
+      });
+      const { rerender } = render(
+        <BaseChart options={first} enableDataZoom={zoom} />,
+      );
+      rerender(<BaseChart options={next} enableDataZoom={zoom} />);
+      return mockSetOption.mock.calls.at(-1)!;
+    };
+
+    it("merges an option equal in content, so the open tooltip stays", () => {
+      const next = bars([1, 2]);
+      const [applied, opts] = update(bars([1, 2]), next);
+      expect(opts).toEqual({ notMerge: false });
+      // The new closures still apply: they may capture a changed setting.
+      expect(applied.tooltip.formatter).toBe(
+        (next.tooltip as { formatter: unknown }).formatter,
+      );
+      expect(applied.dataZoom[0]).toMatchObject({ start: 20, end: 60 });
+    });
+
+    it("keeps the zoom window and the legend choice over changed rows", () => {
+      const [applied, opts] = update(bars([1, 2]), bars([3, 4, 5]));
+      expect(opts).toEqual({ notMerge: true });
+      expect(applied.dataZoom).toEqual([
+        { type: "inside", xAxisIndex: 0, start: 20, end: 60 },
+      ]);
+      expect(applied.legend.selected).toEqual({ alpha: false });
+    });
+
+    it("keeps a map series' centre and zoom over changed values", () => {
+      const map = (value: number) => ({
+        series: [{ type: "map" as const, data: [{ name: "IT", value }] }],
+      });
+      const [applied] = update(map(1), map(2), false);
+      expect(applied.series[0]).toMatchObject({ center: [10, 20], zoom: 3 });
+    });
+
+    // A scroll window set in rows stays in rows, not in percent (Gantt).
+    it("keeps a window declared in values as values", () => {
+      const list = (names: string[]) => ({
+        yAxis: { type: "category" as const, data: names },
+        dataZoom: [
+          {
+            type: "slider" as const,
+            yAxisIndex: 0,
+            startValue: 0,
+            endValue: 14,
+          },
+          { type: "inside" as const, yAxisIndex: 0 },
+        ],
+      });
+      const [applied] = update(list(["a"]), list(["a", "b"]), false);
+      expect(applied.dataZoom[0]).toMatchObject({ startValue: 2, endValue: 6 });
+      expect(applied.dataZoom[0]).not.toHaveProperty("start");
+    });
+
+    it.each([
+      ["series type", { series: [{ type: "line" as const, data: [1] }] }],
+      ["axis type", { xAxis: { type: "time" as const } }],
+    ])("starts fresh on a different %s", (_, change) => {
+      const [applied, opts] = update(bars([1]), bars([1], change));
+      expect(opts).toEqual({ notMerge: true });
+      expect(applied.dataZoom[0]).not.toHaveProperty("start");
+      expect(applied.legend).toEqual({});
+    });
+  });
+
   // --- DataZoom ---
+
+  it.each([
+    ["category x", "category", "value", { type: "inside", xAxisIndex: 0 }],
+    ["time x", "time", "value", { type: "inside", xAxisIndex: 0 }],
+    ["horizontal bar", "value", "category", { type: "inside", yAxisIndex: 0 }],
+  ] as const)("zooms only the data axis: %s", (_, x, y, expected) => {
+    render(
+      <BaseChart
+        options={{ xAxis: { type: x }, yAxis: { type: y } }}
+        enableDataZoom
+      />,
+    );
+    expect(mockSetOption.mock.calls[0][0].dataZoom).toEqual([expected]);
+  });
 
   it("does not include dataZoom by default", () => {
     render(<BaseChart options={{ title: { text: "Test" } }} />);
