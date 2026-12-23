@@ -766,6 +766,7 @@ export default function DashboardListPage() {
   const updateDashboard = useUpdateDashboard();
   const [newName, setNewName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
@@ -832,14 +833,22 @@ export default function DashboardListPage() {
       return;
     }
     setNameError(null);
-    const dashboard = await createDashboard.mutateAsync({ name: newName });
-    setNewName("");
-    setShowCreate(false);
-    router.push(`/${dashboard.id}/edit`);
+    setCreateError(null);
+    try {
+      const dashboard = await createDashboard.mutateAsync({ name: newName });
+      setNewName("");
+      setShowCreate(false);
+      router.push(`/${dashboard.id}/edit`);
+    } catch (err) {
+      setCreateError(
+        err instanceof Error ? err.message : "Failed to create dashboard",
+      );
+    }
   }
 
   const openCreate: MouseEventHandler<HTMLButtonElement> = (e) => {
     setReturnFocusTo(e.currentTarget);
+    setCreateError(null);
     setShowCreate(true);
   };
 
@@ -977,6 +986,11 @@ export default function DashboardListPage() {
                   autoFocus
                 />
               </Field>
+              {createError && (
+                <Alert variant="destructive" className="mt-3">
+                  <AlertDescription>{createError}</AlertDescription>
+                </Alert>
+              )}
             </div>
             <DialogFooter>
               <Button

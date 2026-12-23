@@ -110,6 +110,9 @@ export interface QueryHistoryEntry {
 const MAX_QUERY_HISTORY = 10;
 
 export interface WidgetEditorState {
+  /** `editorSnapshot` of what the open editor started with; null while it is
+   *  closed or still loading. */
+  openedWith: string | null;
   // ── Widget identity ─────────────────────────────────────────────
   chartType: string;
   connectionId: string;
@@ -314,6 +317,7 @@ const NOT_EDITS = new Set([
   "connectorChanged",
   "describeNote",
   "describeUnrun",
+  "openedWith",
 ]);
 
 /**
@@ -332,12 +336,21 @@ export function editorSnapshot(s: WidgetEditorState): string {
   );
 }
 
+/**
+ * Whether the open editor holds unsaved work: the one answer for its own close
+ * question and for the leave guard (#2790).
+ */
+export function editorHasEdits(s: WidgetEditorState): boolean {
+  return s.openedWith !== null && editorSnapshot(s) !== s.openedWith;
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
 
 function getInitialState() {
   return {
+    openedWith: null as string | null,
     chartType: "table",
     connectionId: "",
     query: "",

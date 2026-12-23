@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useUnsavedChangesWarning } from "../use-unsaved-changes-warning";
 import { useDashboardStore } from "../../stores/dashboard-store";
+import {
+  editorSnapshot,
+  useWidgetEditorStore,
+} from "../../stores/widget-editor-store";
 
 // #2325: one guard for every way out of a dirty editor.
 const layout = {
@@ -24,6 +28,7 @@ function makeDirty() {
 describe("useUnsavedChangesWarning (#2325)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    useWidgetEditorStore.setState({ openedWith: null });
     useDashboardStore.getState().reset();
     useDashboardStore.getState().setLayout(layout);
     window.history.replaceState(null, "", "/d1/edit");
@@ -183,5 +188,57 @@ describe("useUnsavedChangesWarning (#2325)", () => {
     });
     expect(result.current.showNavWarning).toBe(false);
     expect(useDashboardStore.getState().savedLayout).toBeNull();
+  });
+
+  // #2790: what is typed in the widget editor is unsaved work too.
+  function editInEditor() {
+    act(() => {
+      useWidgetEditorStore.getState().resetForAdd();
+      useWidgetEditorStore.setState({
+        openedWith: editorSnapshot(useWidgetEditorStore.getState()),
+      });
+    });
+    act(() => useWidgetEditorStore.getState().setTitle("typed"));
+  }
+
+  function leavePrevented() {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+
+  it("guards an edited widget editor over a clean dashboard", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const { result } = renderHook(() => useUnsavedChangesWarning());
+    const before = window.history.length;
+    expect(leavePrevented()).toBe(false);
+    editInEditor();
+    expect(leavePrevented()).toBe(true);
+    expect(window.history).toHaveLength(before + 1);
+    popstate();
+    expect(result.current.showNavWarning).toBe(true);
+
+    const len = window.history.length;
+    act(() => result.current.confirmNavigation());
+    // Discarded, both of them: nothing is held again on the way out.
+    expect(window.history).toHaveLength(len);
+    expect(back).toHaveBeenCalledOnce();
+    expect(leavePrevented()).toBe(false);
+    popstate();
+    expect(result.current.showNavWarning).toBe(false);
+    // A back() that went nowhere leaves the editor open: what is typed next
+    // is guarded again.
+    act(() => useWidgetEditorStore.getState().setTitle("typed after"));
+    expect(leavePrevented()).toBe(true);
+  });
+
+  it("Back past a held entry whose edits were dropped goes on, unasked", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const { result } = renderHook(() => useUnsavedChangesWarning());
+    editInEditor();
+    act(() => useWidgetEditorStore.setState({ openedWith: null }));
+    popstate();
+    expect(result.current.showNavWarning).toBe(false);
+    expect(back).toHaveBeenCalledOnce();
   });
 });

@@ -9,6 +9,7 @@ import {
   editingCrumb,
   dashboardCrumb,
 } from "./fixtures";
+import type { Response } from "@playwright/test";
 
 test.describe("Dashboard viewer — uncovered states", () => {
   test.beforeEach(async ({ authPage }) => {
@@ -110,7 +111,7 @@ test.describe("Dashboard viewer — uncovered states", () => {
     await expect(page.getByText("Movie Analytics")).not.toBeVisible();
   });
 
-  test("does NOT show 'Dashboard updated by' banner after a self-save + revisit (#904)", async ({
+  test("does NOT show 'Dashboard updated by' message after a self-save + revisit (#904)", async ({
     page,
   }) => {
     // Create a fresh dashboard
@@ -132,42 +133,51 @@ test.describe("Dashboard viewer — uncovered states", () => {
     ]);
     // The id from the create response, deleted however the test ends (#1784).
     const dashboardId = (await created.json()).data.id as string;
-    const versionKey = `__nb_dash_ver_${dashboardId}`;
 
     try {
       await page.waitForURL(/\/edit/, { timeout: 15_000 });
 
-      // Create lands in edit mode, which stores no version baseline. Visit
-      // view mode first so it does; without one, a missing #904 fix shows the
-      // banner only when view mode happens to render the cached pre-save
-      // version before the refetch (#1787).
+      // Create lands in edit mode. Visit view mode first, so the page has seen
+      // the pre-save version (#1787).
       await page.goto(`/${dashboardId}`);
       const editButton = page.getByRole("button", {
         name: "Edit",
         exact: true,
       });
       await expect(editButton).toBeVisible({ timeout: 15_000 });
-      await page.waitForFunction(
-        (k) => sessionStorage.getItem(k) !== null,
-        versionKey,
-      );
       await editButton.click();
       await expect(editingCrumb(page)).toBeVisible({ timeout: 15_000 });
 
-      // Save — bumps the version server-side. With #904's fix, the hook's
-      // onSuccess writes the new version to sessionStorage so the subsequent
-      // view-mode load sees a fresh baseline and doesn't fire the banner.
-      const [saved] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            /\/api\/dashboards\/[\w-]+$/.test(r.url()) &&
-            r.request().method() === "PUT" &&
-            r.status() === 200,
-          { timeout: 10_000 },
-        ),
-        page.getByRole("button", { name: "Save" }).click(),
-      ]);
-      const savedVersion = String((await saved.json()).data.version);
+      // Save bumps the version server-side; our own save is not announced.
+      // The refetch that carries the new version is what could announce it, and
+      // only in view mode: hold it until the page is there.
+      const url = `/api/dashboards/${dashboardId}`;
+      const versionOf = async (r: Response) => {
+        const body = await r.json();
+        return (body.data ?? body).version as number;
+      };
+      let saved: number | undefined;
+      const put = page.waitForResponse(
+        (r) => r.url().endsWith(url) && r.request().method() === "PUT",
+        { timeout: 10_000 },
+      );
+      const refetched = page.waitForResponse(
+        async (r) =>
+          r.url().endsWith(url) &&
+          r.request().method() === "GET" &&
+          (await versionOf(r)) === saved,
+        { timeout: 10_000 },
+      );
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(`**${url}`, async (route) => {
+        if (route.request().method() === "GET") await held;
+        await route.fallback();
+      });
+      await page.getByRole("button", { name: "Save" }).click();
+      const putResponse = await put;
+      expect(putResponse.status()).toBe(200);
+      saved = await versionOf(putResponse);
 
       // Leave edit → view mode (the route where the version-bump effect runs)
       await dashboardCrumb(page).click();
@@ -180,15 +190,15 @@ test.describe("Dashboard viewer — uncovered states", () => {
         page.getByRole("button", { name: "Edit", exact: true }),
       ).toBeVisible({ timeout: 10_000 });
 
-      // View mode's baseline is now the saved version: written by #904's fix
-      // on save, or by the version-bump effect as it raises the banner.
-      await page.waitForFunction(
-        ([k, v]) => sessionStorage.getItem(k) === v,
-        [versionKey, savedVersion],
-      );
+      release();
+      await (await refetched).finished();
+      // Nothing on screen changes for an own save, so give the render that
+      // would have raised the message time to happen.
+      await page.waitForTimeout(1_000);
 
-      // Critical assertion: NO "Dashboard updated by" banner
-      await expect(page.getByText(/Dashboard updated by/i)).toHaveCount(0);
+      // Critical assertion: NO "Dashboard updated by" message. Counted once:
+      // the toast closes itself, so a retrying assertion would wait it out.
+      expect(await page.getByText(/Dashboard updated by/i).count()).toBe(0);
     } finally {
       await page.request.delete(`/api/dashboards/${dashboardId}`);
     }

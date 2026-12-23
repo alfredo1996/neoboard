@@ -505,6 +505,19 @@ describe("WidgetEditorModal — editor maximize (#1374)", () => {
     expect(title).toHaveAttribute("placeholder", "Untitled widget (optional)");
   });
 
+  // The dashboard's Cmd+S is off under the editor, and the browser's Save page
+  // is not wanted either (#2790).
+  it("swallows Cmd+S while open", () => {
+    renderModal();
+    const e = new KeyboardEvent("keydown", {
+      key: "s",
+      metaKey: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
   it("starts collapsed: preview mounted, query box capped at 320px", () => {
     renderModal();
     expect(screen.getByTestId("widget-preview")).toBeInTheDocument();

@@ -17,6 +17,7 @@ const {
   useDashboard,
   useCreateDashboard,
   useUpdateDashboard,
+  ownSavedVersions,
   useDeleteDashboard,
   useDuplicateDashboard,
   useImportDashboard,
@@ -296,68 +297,12 @@ describe("use-dashboards", () => {
       );
     });
 
-    // Helper: stub both `window` (for the gate) and the bare `sessionStorage`
-    // global (which the hook calls directly, matching the codebase's usage in
-    // `[id]/page.tsx`). Node test env doesn't provide either.
-    function withMockSessionStorage(
-      run: (setItem: ReturnType<typeof vi.fn>) => void,
-    ) {
-      const setItem = vi.fn();
-      vi.stubGlobal("window", {
-        sessionStorage: { setItem, getItem: vi.fn(), removeItem: vi.fn() },
-      });
-      vi.stubGlobal("sessionStorage", {
-        setItem,
-        getItem: vi.fn(),
-        removeItem: vi.fn(),
-      });
-      try {
-        run(setItem);
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    }
-
-    it("onSuccess writes new version to sessionStorage", () => {
-      withMockSessionStorage((setItem) => {
-        const config = useUpdateDashboard() as unknown as {
-          onSuccess: (
-            result: { version: number },
-            variables: { id: string },
-          ) => void;
-        };
-        config.onSuccess({ version: 42 }, { id: "d-xyz" });
-        expect(setItem).toHaveBeenCalledWith("__nb_dash_ver_d-xyz", "42");
-      });
-    });
-
-    it("onSuccess skips sessionStorage write when result has no version", () => {
-      withMockSessionStorage((setItem) => {
-        const config = useUpdateDashboard() as unknown as {
-          onSuccess: (
-            result: { version?: number },
-            variables: { id: string },
-          ) => void;
-        };
-        config.onSuccess({}, { id: "d-no-version" });
-        expect(setItem).not.toHaveBeenCalled();
-      });
-    });
-
-    it("onSuccess skips sessionStorage write when version is not a number", () => {
-      withMockSessionStorage((setItem) => {
-        const config = useUpdateDashboard() as unknown as {
-          onSuccess: (
-            result: { version: unknown },
-            variables: { id: string },
-          ) => void;
-        };
-        config.onSuccess(
-          { version: "8" as unknown as number },
-          { id: "d-bad" },
-        );
-        expect(setItem).not.toHaveBeenCalled();
-      });
+    it("onSuccess records the saved version as this tab's own (#904)", () => {
+      const config = useUpdateDashboard() as unknown as {
+        onSuccess: (r: unknown, v: { id: string }) => void;
+      };
+      config.onSuccess({ version: 8 }, { id: "d-abc" });
+      expect(ownSavedVersions.get("d-abc")).toBe(8);
     });
   });
 

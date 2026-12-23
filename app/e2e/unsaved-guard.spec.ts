@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
-import { test, expect, ALICE, createTestDashboard, uid } from "./fixtures";
+import {
+  test,
+  expect,
+  ALICE,
+  createTestDashboard,
+  putPage,
+  uid,
+} from "./fixtures";
 import { openAccountMenu } from "./pages/sidebar";
 
 // #2325: every way out of a dirty editor asks first, and Stay keeps the edit.
@@ -208,4 +215,99 @@ test.describe("Cancel button in edit mode (#2352)", () => {
       await cleanup();
     }
   });
+});
+
+// #2790: what is typed in the widget editor is unsaved work, though the
+// dashboard itself is still clean.
+test("widget editor edits: Cmd+S, reload and Back lose nothing unasked", async ({
+  authPage,
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await authPage.login(ALICE.email, ALICE.password);
+  const { id, cleanup } = await createTestDashboard(
+    page.request,
+    `Guard ${uid()}`,
+  );
+  try {
+    await putPage(
+      page.request,
+      id,
+      [
+        {
+          id: "w-md",
+          chartType: "markdown",
+          connectionId: "",
+          query: "",
+          settings: { title: "Notes", chartOptions: { content: "# Hello" } },
+        },
+      ],
+      [{ i: "w-md", x: 0, y: 0, w: 6, h: 4 }],
+    );
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PUT") writes.push(r.url());
+    });
+    const editor = page.getByRole("dialog", {
+      name: "Edit Widget",
+      exact: true,
+    });
+    const openEditor = async () => {
+      await page
+        .getByRole("button", { name: "Widget actions", exact: true })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Edit Widget", exact: true })
+        .click();
+      await expect(editor).toBeVisible();
+    };
+    await page.goto(`/${id}`);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${id}/edit`));
+    await openEditor();
+    const title = editor.getByLabel("Widget Title");
+    await title.fill("Typed");
+
+    await title.press("ControlOrMeta+s");
+    await expect(editor).toBeVisible();
+
+    // Reload asks the browser's own question; dismissing it stays.
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => setTimeout(() => window.location.reload()));
+    const prompt = await asked;
+    expect(prompt.type()).toBe("beforeunload");
+    await prompt.dismiss();
+    await expect(title).toHaveValue("Typed");
+
+    await page.goBack();
+    await expect(leaveDialog(page)).toHaveCount(1);
+    await page.getByRole("button", { name: "Stay", exact: true }).click();
+    await expect(leaveDialog(page)).toHaveCount(0);
+    await expect(title).toHaveValue("Typed");
+
+    await page.goBack();
+    await page
+      .getByRole("button", { name: "Leave without saving", exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/${id}$`));
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${id}/edit`));
+    await expect(editor).toHaveCount(0);
+
+    // Discarded in the editor itself: one question, and Back is not dead.
+    await openEditor();
+    await expect(title).toHaveValue("Notes");
+    await title.fill("Again");
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Discard changes", exact: true })
+      .click();
+    await expect(editor).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/${id}$`));
+    await expect(leaveDialog(page)).toHaveCount(0);
+    expect(writes).toEqual([]);
+  } finally {
+    await cleanup();
+  }
 });

@@ -23,7 +23,7 @@ interface DashboardEditToolbarProps {
   /** Admins get the sharing sheet. */
   isAdmin: boolean;
   isPublic: boolean;
-  onTogglePublic: (value: boolean) => void;
+  onTogglePublic: (value: boolean) => Promise<unknown>;
   isSaving: boolean;
   onAddWidget: () => void;
   onSave: () => void;
