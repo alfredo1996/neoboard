@@ -2100,3 +2100,60 @@ describe("convertNeoDashWithNotes — set page actions (#2637)", () => {
     expect(ca.targetPageId).toBe(exp.layout.pages[2].id);
   });
 });
+
+describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
+  const convert = (query: string, params: Record<string, unknown> = {}) =>
+    convertNeoDash(
+      makeNeoDash([makeReport({ query })], { parameters: params }),
+    ).layout.pages.at(-1)!.widgets[0].query;
+
+  it.each([
+    [
+      "apoc.cypher.run",
+      'CALL apoc.cypher.run("RETURN $neodash_a", {neodash_a: $neodash_a}) YIELD value RETURN value',
+      'CALL apoc.cypher.run("RETURN $param_a", {param_a: $param_a}) YIELD value RETURN value',
+    ],
+    [
+      "apoc.when, several keys, a comment before one",
+      "CALL apoc.when(true, 'RETURN $neodash_a, $neodash_b', '', {neodash_a:$neodash_a,\n // the second\n neodash_b : 1}) YIELD value RETURN value",
+      "CALL apoc.when(true, 'RETURN $param_a, $param_b', '', {param_a:$param_a,\n // the second\n param_b : 1}) YIELD value RETURN value",
+    ],
+    [
+      "a map inside a sub-query",
+      `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: $neodash_a}) YIELD value RETURN value", {neodash_a: $neodash_a})`,
+      `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
+    ],
+  ])("renames the key with the parameter: %s", (_n, query, expected) => {
+    expect(convert(query)).toBe(expected);
+  });
+
+  it.each([
+    ["no string reads it", "RETURN {neodash_a: $neodash_a} AS m"],
+    [
+      "the key is read as a property",
+      "WITH {neodash_a: 1} AS m RETURN m.neodash_a, '$neodash_a'",
+    ],
+    ["the key is in a comment", "RETURN '$neodash_a' // {neodash_a: 1}"],
+    ["the key is data in a string", "RETURN '$neodash_a', '{neodash_a: 1}'"],
+    [
+      "another parameter is the one in the string",
+      "RETURN '$neodash_ab', {neodash_a: 1}",
+    ],
+    ["the name is no map key", "MATCH (neodash_a) RETURN '$neodash_a'"],
+  ])("leaves the key alone when %s", (_n, query) => {
+    expect(convert(query)).toBe(query.replaceAll("$neodash_", "$param_"));
+  });
+
+  it("renames the key again when a number becomes the range's upper bound", () => {
+    expect(
+      convert(
+        "CALL apoc.cypher.run('RETURN $neodash_n', {neodash_n: $neodash_n})",
+        {
+          neodash_n: 5,
+        },
+      ),
+    ).toBe(
+      "CALL apoc.cypher.run('RETURN $param_n_max', {param_n_max: $param_n_max})",
+    );
+  });
+});

@@ -54,12 +54,59 @@ const DOWNGRADED_TYPES: Record<string, string> = {
   "3d-graph": "graph (2D — 3D view lost)",
 };
 
+/** The spans of a query that are not code: comments, strings, quoted names. */
+const NOT_CODE =
+  /(\/\/[^\n]*|\/\*[^*]*(?:\*+[^*/][^*]*)*(?:\*+\/)?|'[^'\\]*(?:\\.[^'\\]*)*'?|"[^"\\]*(?:\\.[^"\\]*)*"?|`[^`]*`?)/g;
+
+const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
+
+/**
+ * Rename a map key with its parameter (#2750): `apoc.cypher.run` and
+ * `apoc.when` take `{name: $name}` and read `$name` in a string. A key is
+ * renamed only when a string of the query reads `$key`, and never when the
+ * query also reads it as a property (`m.key`).
+ */
+function renameMapKey(query: string, key: string, renamed: string): string {
+  const read = new RegExp(String.raw`\$${key}(?!\w)`);
+  const spans = query.split(NOT_CODE);
+  if (!spans.some((s) => isString(s) && read.test(s))) return query;
+  if (new RegExp(String.raw`\.\s*${key}(?!\w)`).test(query)) return query;
+  // Odd spans are not code: blanked (a comment) or filled (the rest) in place,
+  // so only a key in code is found, at its own offset.
+  const code = spans
+    .map((s, i) => {
+      if (i % 2 === 0) return s;
+      return (s.startsWith("/") ? " " : "_").repeat(s.length);
+    })
+    .join("");
+  const keys = new RegExp(String.raw`${key}(?<=[{,]\s*${key})(?=\s*:)`, "g");
+  let out = "";
+  let from = 0;
+  for (const { index } of code.matchAll(keys)) {
+    out += query.slice(from, index) + renamed;
+    from = index + key.length;
+  }
+  out += query.slice(from);
+  // A sub-query in a string can pass a map on to its own sub-query.
+  // ponytail: its strings must use the other quote; `\"` inside is not read.
+  return out.replaceAll(NOT_CODE, (s) =>
+    isString(s) ? s[0] + renameMapKey(s.slice(1), key, renamed) : s,
+  );
+}
+
 /**
  * Convert NeoDash parameter syntax to NeoBoard syntax.
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  return query.replaceAll("$neodash_", "$param_");
+  const names = new Set(
+    Array.from(query.matchAll(/\$neodash_(\w+)/g), (m) => m[1]),
+  );
+  let out = query;
+  for (const name of names) {
+    out = renameMapKey(out, `neodash_${name}`, `param_${name}`);
+  }
+  return out.replaceAll("$neodash_", "$param_");
 }
 
 // ---------------------------------------------------------------------------
@@ -802,22 +849,25 @@ function soleParent(
 
 function rewriteWidgetParams(
   w: DashboardWidget,
-  ref: RegExp,
-  replacement: string,
+  from: string,
+  to: string,
 ): void {
-  if (w.query) w.query = w.query.replaceAll(ref, replacement);
+  const ref = new RegExp(String.raw`\$param_${from}(?!\w)`, "g");
+  const rename = (q: string) =>
+    renameMapKey(q, `param_${from}`, `param_${to}`).replaceAll(
+      ref,
+      `$$param_${to}`,
+    );
+  if (w.query) w.query = rename(w.query);
   const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
   if (!opts) return;
-  // `$param_search` in a seed is the typed text, whatever a parameter is named.
-  const keepSearch = (m: string) =>
-    m === "$param_search" ? m : replacement.replaceAll("$$", "$");
   for (const k of CONTENT_KEYS) {
     const v = opts[k];
-    if (typeof v !== "string") continue;
-    opts[k] =
-      k === "seedQuery"
-        ? v.replaceAll(ref, keepSearch)
-        : v.replaceAll(ref, replacement);
+    // `$param_search` in a seed is the typed text, whatever a parameter is named.
+    if (typeof v !== "string" || (k === "seedQuery" && from === "search")) {
+      continue;
+    }
+    opts[k] = rename(v);
   }
 }
 
@@ -830,9 +880,8 @@ function bindToRangeMax(
   pages: { widgets: DashboardWidget[] }[],
   paramName: string,
 ): void {
-  const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    rewriteWidgetParams(w, ref, `$$param_${paramName}_max`);
+    rewriteWidgetParams(w, paramName, `${paramName}_max`);
   }
 }
 
@@ -857,9 +906,8 @@ function rangeFilterName(
     filterName += "_range";
   }
   if (filterName === paramName) return paramName;
-  const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    rewriteWidgetParams(w, ref, `$$param_${filterName}`);
+    rewriteWidgetParams(w, paramName, filterName);
   }
   notes.push(
     "Parameter $param_" +
