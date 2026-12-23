@@ -1579,3 +1579,150 @@ test.describe("Parameter widget types", () => {
     }
   });
 });
+
+// #2787: what a selector opens or shows has to fit where it is drawn.
+test.describe("Parameter widgets fit (#2787)", () => {
+  test.describe.configure({ timeout: 90_000 });
+
+  test.beforeEach(async ({ authPage }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+  });
+
+  const selector = (id: string, title: string, chartOptions: object) => ({
+    id,
+    chartType: "parameter-select",
+    connectionId: "conn-neo4j-001",
+    query: "",
+    settings: { title, chartOptions },
+  });
+
+  for (const [locale, today] of [
+    ["en-US", "Today"],
+    ["it-IT", "Oggi"],
+  ]) {
+    test(`the date-range popover stays inside the window (${locale})`, async ({
+      page,
+    }) => {
+      const { id, cleanup } = await createParamDashboard(
+        page.request,
+        `param-range-fit ${uid()}`,
+        {
+          widgets: [
+            selector("p-range", "Period", {
+              parameterType: "date-range",
+              parameterName: "d",
+            }),
+          ],
+          gridLayout: [{ i: "p-range", x: 0, y: 0, w: 4, h: 3 }],
+        },
+        { locale },
+      );
+      try {
+        await page.goto(`/${id}?param_d_from=2026-03-02&param_d_to=2026-04-20`);
+        const card = page.locator('[data-widget-id="p-range"]');
+        const chip = page
+          .getByRole("region", { name: "Active filters", exact: true })
+          .getByRole("button", { name: /^Period:/ });
+        const popover = page.getByRole("dialog").filter({
+          has: page.getByRole("button", { name: today, exact: true }),
+        });
+        const fits = async (width: number) => {
+          await expect(popover).toBeVisible();
+          // Measure once the zoom-in has ended and the popover is placed.
+          await popover.evaluate((el) =>
+            Promise.all(el.getAnimations().map((a) => a.finished)),
+          );
+          await expect
+            .poll(async () => {
+              const box = (await popover.boundingBox())!;
+              return box.x >= 0 && box.x + box.width <= width;
+            })
+            .toBe(true);
+          // The presets are a column beside the months, holding every label.
+          const presets = popover.getByRole("button", {
+            name: today,
+            exact: true,
+          });
+          expect((await presets.boundingBox())!.width).toBeLessThan(200);
+          expect(
+            await presets.evaluate((el) =>
+              [...el.parentElement!.children].every(
+                (b) => b.scrollWidth <= b.clientWidth,
+              ),
+            ),
+          ).toBe(true);
+        };
+
+        for (const width of [1440, 1024, 800]) {
+          await page.setViewportSize({ width, height: 900 });
+          await card
+            .getByRole("button", { name: "Period", exact: true })
+            .click();
+          await fits(width);
+          await page.keyboard.press("Escape");
+          await expect(popover).toBeHidden();
+
+          await chip.click();
+          await page
+            .getByRole("dialog", { name: "Period", exact: true })
+            // Inside a chip the trigger is named after the parameter.
+            .getByRole("button", { name: "D", exact: true })
+            .click();
+          await fits(width);
+          await page.keyboard.press("Escape");
+          await expect(popover).toBeHidden();
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        }
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
+  test("a long multi-select chip stays clear of the field's buttons", async ({
+    page,
+  }) => {
+    const long = "A rather long tag label number four, going along";
+    const { id, cleanup } = await createParamDashboard(
+      page.request,
+      `param-chip-fit ${uid()}`,
+      {
+        widgets: [
+          selector("p-tags", "Tags", {
+            parameterType: "multi-select",
+            parameterName: "tags",
+            seedQuery: `UNWIND ['${long}', 'Tag X'] AS v RETURN v AS value, v AS label`,
+          }),
+        ],
+        gridLayout: [{ i: "p-tags", x: 0, y: 0, w: 3, h: 4 }],
+      },
+    );
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`/${id}?param_tags=${encodeURIComponent(long)}`);
+      const card = page.locator('[data-widget-id="p-tags"]');
+      const remove = card.getByRole("button", {
+        name: `Remove ${long}`,
+        exact: true,
+      });
+      await expect(remove).toBeVisible({ timeout: 15_000 });
+      const clear = card.getByRole("button", { name: /^Clear/ });
+      await expect
+        .poll(async () => {
+          const chip = (await remove.boundingBox())!;
+          return chip.x + chip.width <= (await clear.boundingBox())!.x;
+        })
+        .toBe(true);
+      // The label gives way, not the remove button, and keeps its descenders.
+      expect((await remove.boundingBox())!.width).toBeCloseTo(16, 0);
+      expect(
+        await card
+          .getByTitle(long, { exact: true })
+          .evaluate((el) => el.scrollHeight <= el.clientHeight),
+      ).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  });
+});
