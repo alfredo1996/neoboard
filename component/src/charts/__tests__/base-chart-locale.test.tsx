@@ -163,6 +163,8 @@ describe("a locale change re-binds the replacement instance (#2483)", () => {
       "click",
       "dataZoom",
       "legendselectchanged",
+      // The cursor over a map region with no data (#2783).
+      "mousemove",
     ]);
     expect(second.showLoading).toHaveBeenCalled();
   });

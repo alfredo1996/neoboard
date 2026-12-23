@@ -10,7 +10,7 @@ import { getChartOptions } from "@neoboard/components";
 import type { MapMarker, StylingRule } from "@neoboard/components";
 import { defineChartPlugin } from "../registry";
 import { transformToMapData, validateMapData } from "./transform";
-import { type PluginProps } from "../utils";
+import { rawColumnsOf, type PluginProps } from "../utils";
 import { mapSettingsSchema } from "./settings";
 import { safeParseSettings } from "@/lib/plugin/safe-parse-settings";
 
@@ -54,6 +54,10 @@ function MapPluginComponent({
               onChartClick({
                 id: m.id,
                 label: m.label,
+                // The query's columns, which "Value from" offers; its own
+                // `id` or `label` wins over the marker's (#2783).
+                ...rawColumnsOf({ properties: m.properties }),
+                // The parsed numbers, whatever the columns are called.
                 lat: m.lat,
                 lng: m.lng,
               })

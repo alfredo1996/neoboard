@@ -1,6 +1,52 @@
 import { describe, it, expect, vi } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { render, renderHook } from "@testing-library/react";
+import type { MapMarker } from "@neoboard/components";
 import { useEChartsClick } from "../utils";
+import { mapPlugin } from "../map/component";
+import { transformToMapData } from "../map/transform";
+
+// The plugin's only dynamic child is the map: stand in for it and click.
+let clickMarker: ((m: MapMarker) => void) | undefined;
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function MapStub(props: { onMarkerClick?: (m: MapMarker) => void }) {
+      clickMarker = props.onMarkerClick;
+      return null;
+    },
+}));
+
+/** #2783 — a marker click sent id, label, lat and lng and dropped the row. */
+describe("map marker click payload (#2783)", () => {
+  function clickFirst(rows: Record<string, unknown>[]) {
+    const onChartClick = vi.fn();
+    const Map = mapPlugin.component;
+    const markers = transformToMapData(rows) as MapMarker[];
+    render(<Map data={markers} settings={{}} onChartClick={onChartClick} />);
+    clickMarker?.(markers[0]);
+    return onChartClick.mock.calls[0][0] as Record<string, unknown>;
+  }
+
+  it("carries the row's own columns beside the marker's fields", () => {
+    const row = { name: "Rome", city: "Roma", latitude: "41.9", lng: 12.5 };
+    expect(clickFirst([row])).toMatchObject({
+      name: "Rome",
+      city: "Roma",
+      id: "0",
+      label: "Rome",
+      lat: 41.9,
+    });
+  });
+
+  it("lets a column called id or label win, and keeps lat a number", () => {
+    const row = { name: "Rome", id: "it-1", label: "Capital", lat: "41.9" };
+    expect(clickFirst([{ ...row, lng: "12.5" }])).toMatchObject({
+      id: "it-1",
+      label: "Capital",
+      lat: 41.9,
+      lng: 12.5,
+    });
+  });
+});
 
 /**
  * #1589 — the click-action editor offers every raw query column as a Source

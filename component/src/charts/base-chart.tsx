@@ -43,6 +43,7 @@ import {
   withLocaleAxisFormatter,
 } from "./echarts-locale";
 import {
+  defaultCursorOverEmptyRegion,
   defaultCursorUnlessClickable,
   legendIsolateAction,
 } from "./chart-utils";
@@ -326,7 +327,7 @@ function BaseChart({
     }
     // The marks do nothing on click without a handler, so no hand (#2406).
     const detachCursor = onClick
-      ? null
+      ? defaultCursorOverEmptyRegion(instance)
       : defaultCursorUnlessClickable(instance);
     if (onDataZoom) {
       instance.on("dataZoom", onDataZoom);
@@ -342,7 +343,7 @@ function BaseChart({
     });
 
     return () => {
-      detachCursor?.();
+      detachCursor();
       instance.off("click");
       instance.off("dataZoom");
       instance.off("legendselectchanged");
