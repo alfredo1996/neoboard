@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import {
   flexRender,
   getCoreRowModel,
@@ -19,6 +20,7 @@ import type {
   Header,
   HeaderContext,
   SortingState,
+  Row,
   VisibilityState,
   RowSelectionState,
   ColumnFiltersState,
@@ -65,6 +67,20 @@ export type DataGridColumn<TData> = ColumnDef<TData, unknown>;
 
 /** Keyboard resize step, in px, for the column resize handle (#1283). */
 const RESIZE_STEP_PX = 16;
+
+/** Narrower than this and a column's own header has no room to be grabbed. */
+const MIN_COLUMN_PX = 40;
+
+/** Once a column was resized every column holds its width, and its content is
+ * cut to it: the value's own 240px cap goes, so a wider column shows more. */
+const SIZED_CELL =
+  "overflow-hidden text-ellipsis whitespace-nowrap [&_.truncate]:max-w-full [&_a]:max-w-full [&_a>span]:min-w-0";
+
+/** The tick column is as wide as its checkbox, resized table or not (#2789). */
+function widthClass(columnId: string, sized: boolean): string | undefined {
+  if (columnId === "select") return "w-10";
+  return sized ? SIZED_CELL : undefined;
+}
 
 /**
  * Fixed layout heights used when computing the dynamic page size from a
@@ -198,6 +214,8 @@ export interface DataGridColumnMeta {
   /** Right-aligned, tabular figures: the column holds numbers. */
   numeric?: boolean;
   formatNumber?: (value: number | string) => string;
+  /** For a group's figure: a count is a whole number whatever it counts. */
+  formatAggregate?: (value: number) => string;
 }
 type GridColumnMeta = DataGridColumnMeta;
 
@@ -245,6 +263,32 @@ function makeNumberFormatter(
           locale,
         });
   };
+}
+
+function formatCount(
+  value: number,
+  numberFormat: NumberFormat | undefined,
+  locale: string | undefined,
+): string {
+  return formatNumber(value, {
+    numberFormat: numberFormat === "plain" ? "plain" : "comma",
+    decimalPlaces: 0,
+    locale,
+  });
+}
+
+/**
+ * Rows carry no guaranteed key, so a selectable row is known by its content,
+ * and equal rows by their order (#2789). A changed value makes a new row.
+ */
+function contentRowIds<TData>(data: readonly TData[]): string[] {
+  const seen = new Map<string, number>();
+  return data.map((row) => {
+    const content = JSON.stringify(row);
+    const nth = seen.get(content) ?? 0;
+    seen.set(content, nth + 1);
+    return `${content}#${nth}`;
+  });
 }
 
 function columnId<TData>(col: ColumnDef<TData, unknown>): string {
@@ -342,7 +386,8 @@ export interface DataGridProps<TData> {
   decimalPlaces?: number;
   /**
    * A stable id per row. Without it rows are keyed by position, so a row
-   * inserted above moves focus and selection onto another record (#2123).
+   * inserted above moves focus onto another record (#2123). With selection on,
+   * the default is the row's content, so a tick follows its record (#2789).
    */
   getRowId?: (row: TData, index: number) => string;
 }
@@ -411,6 +456,106 @@ function CellLink({
       {children}
       <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
     </a>
+  );
+}
+
+/**
+ * A resize starts from the widths on screen, not from TanStack's 150px, so
+ * every column is held at its drawn width before one of them moves (#2789).
+ * Flushed, because the resize reads the sizes in the same event.
+ */
+function holdDrawnWidths<TData>(
+  table: Table<TData>,
+  headers: Header<TData, unknown>[],
+  handle: HTMLElement,
+) {
+  const cells = handle.closest("tr")!.cells;
+  flushSync(() =>
+    table.setColumnSizing(
+      Object.fromEntries(
+        headers.map((h, i) => [
+          h.column.id,
+          cells[i].getBoundingClientRect().width || h.getSize(),
+        ]),
+      ),
+    ),
+  );
+}
+
+/** Calls `then` if the pointer is released where it was pressed. */
+function onReleaseInPlace(
+  press: React.MouseEvent | React.TouchEvent,
+  then: () => void,
+) {
+  const touch = "touches" in press;
+  const from = touch ? press.touches[0].clientX : press.clientX;
+  document.addEventListener(
+    touch ? "touchend" : "mouseup",
+    (release: MouseEvent | TouchEvent) => {
+      const at =
+        "changedTouches" in release ? release.changedTouches[0] : release;
+      if (at.clientX === from) then();
+    },
+    { once: true },
+  );
+}
+
+function ResizeHandle<TData>({
+  table,
+  headers,
+  header,
+}: Readonly<{
+  table: Table<TData>;
+  headers: Header<TData, unknown>[];
+  header: Header<TData, unknown>;
+}>) {
+  const { column } = header;
+  const name =
+    typeof column.columnDef.header === "string"
+      ? column.columnDef.header
+      : column.id;
+  // Back to the browser's layout, where every column fits its content.
+  const fit = () => table.resetColumnSizing(true);
+  const drag = (e: React.MouseEvent | React.TouchEvent) => {
+    const held = Object.keys(table.getState().columnSizing).length > 0;
+    holdDrawnWidths(table, headers, e.currentTarget as HTMLElement);
+    header.getResizeHandler()(e);
+    // A click that moved nothing resized nothing. Added after TanStack's own
+    // release listener, so the fit is the last word.
+    if (!held) onReleaseInPlace(e, fit);
+  };
+  return (
+    // #1283 item 3: this was a bare <div> with pointer handlers only — no
+    // role, no tab stop, no keyboard path to widen a truncated column, and the
+    // reset reachable only by double-click.
+    <button
+      type="button"
+      aria-label={`Resize ${name}`}
+      onMouseDown={drag}
+      onTouchStart={drag}
+      onDoubleClick={fit}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          holdDrawnWidths(table, headers, e.currentTarget);
+          const step = e.key === "ArrowLeft" ? -RESIZE_STEP_PX : RESIZE_STEP_PX;
+          const next = Math.max(MIN_COLUMN_PX, column.getSize() + step);
+          table.setColumnSizing((prev) => ({ ...prev, [column.id]: next }));
+        } else if (e.key === "Home" || e.key === "Escape") {
+          e.preventDefault();
+          fit();
+        }
+      }}
+      className={cn(
+        "absolute right-0 top-0 h-full w-2 cursor-col-resize select-none touch-none",
+        // Focus counterpart to the hover reveal — without it a keyboard user
+        // cannot see where they are. Inset: the cell clips once sized.
+        "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        column.getIsResizing()
+          ? "bg-primary opacity-100"
+          : "bg-border opacity-0 group-hover/header:opacity-50 hover:opacity-100",
+      )}
+    />
   );
 }
 
@@ -518,18 +663,26 @@ function DataGrid<TData>({
         if (!values) return col;
         const kind = inferColumnKind(values);
         const id = columnId(col);
+        const format = (v: number | string) => formatGridNumber(v, id);
         const meta: GridColumnMeta = {
           numeric: isNumericColumn(values, kind),
-          formatNumber: (v) => formatGridNumber(v, id),
+          formatNumber: format,
+          formatAggregate:
+            col.aggregationFn === "count"
+              ? (v) => formatCount(v, numberFormat, locale)
+              : format,
         };
         return {
-          sortingFn: sortingFnForKind<TData>(kind),
+          sortingFn: sortingFnForKind<TData>(
+            kind,
+            sorting.some((s) => s.id === id && s.desc),
+          ),
           sortDescFirst: sortDescFirstForKind(kind),
           ...col,
           meta: { ...meta, ...(col.meta as object | undefined) },
         };
       }),
-    [columns, data, formatGridNumber],
+    [columns, data, formatGridNumber, numberFormat, locale, sorting],
   );
 
   const ownFilterFns = React.useMemo(() => {
@@ -550,6 +703,8 @@ function DataGrid<TData>({
       enableSorting: false,
       enableHiding: false,
       enableColumnFilter: false,
+      enableResizing: false,
+      size: MIN_COLUMN_PX,
     };
     return [selectColumn, ...typedColumns];
   }, [typedColumns, enableSelection]);
@@ -574,10 +729,7 @@ function DataGrid<TData>({
     [formatGridNumber],
   );
 
-  const shownCell: ColumnDef<TData, unknown>["cell"] = ({
-    getValue,
-    column,
-  }) => {
+  const shownCell = ({ getValue, column }: CellContext<TData, unknown>) => {
     const v = getValue();
     if (typeof v === "number" && Number.isFinite(v)) {
       return formatGridNumber(v, column.id);
@@ -592,16 +744,28 @@ function DataGrid<TData>({
     return String(v as string | number | boolean | bigint);
   };
 
+  const aggregatedCell: ColumnDef<TData, unknown>["aggregatedCell"] = (ctx) => {
+    const v = ctx.getValue();
+    const format = (ctx.column.columnDef.meta as GridColumnMeta | undefined)
+      ?.formatAggregate;
+    return typeof v === "number" && format ? format(v) : shownCell(ctx);
+  };
+
+  const rowIds = React.useMemo(
+    () => (enableSelection && !getRowId ? contentRowIds(data) : undefined),
+    [enableSelection, getRowId, data],
+  );
+
   const table = useReactTable<TData>({
     data,
     columns: allColumns,
-    getRowId,
+    getRowId: rowIds ? (_, index) => rowIds[index] : getRowId,
     getCoreRowModel: getCoreRowModel(),
     enableSorting,
     enableColumnResizing,
     columnResizeMode: enableColumnResizing ? ("onChange" as const) : undefined,
     defaultColumn: {
-      ...(enableColumnResizing && { minSize: 50 }),
+      ...(enableColumnResizing && { minSize: MIN_COLUMN_PX }),
       // Every column's filter UI is one free-text <Input>, so the only filter
       // that can honour what the user typed is a case-insensitive substring.
       // TanStack's `filterFn: "auto"` instead picks from `flatRows[0]`
@@ -616,8 +780,8 @@ function DataGrid<TData>({
       // Numbers are formatted by the grid itself where a cell is drawn, so a
       // column's own `cell` renderer (the table widget's) cannot skip it.
       cell: shownCell,
-      // An aggregated figure reads like the column it sums.
-      aggregatedCell: shownCell,
+      // An aggregated figure reads like the column it sums; a count does not.
+      aggregatedCell,
     },
     enableGrouping,
     getPaginationRowModel: getPaginationRowModel(),
@@ -665,6 +829,24 @@ function DataGrid<TData>({
     table.setPageSize(effectivePageSize);
   }, [effectivePageSize, table]);
 
+  // A tick whose row is gone is dropped, so it cannot come back unasked. A
+  // group keeps its tick only while every record in it keeps one.
+  React.useEffect(() => {
+    setRowSelection((prev) => {
+      const rows = table.getCoreRowModel().rowsById;
+      const groups = table.getGroupedRowModel().rowsById;
+      const ids = Object.keys(prev);
+      const stillTicked = (row: Row<TData>) =>
+        row.getIsGrouped() || (row.id in prev && row.id in rows);
+      const kept = ids.filter(
+        (id) => id in rows || groups[id]?.getLeafRows().every(stillTicked),
+      );
+      return kept.length === ids.length
+        ? prev
+        : Object.fromEntries(kept.map((id) => [id, true]));
+    });
+  }, [data, table]);
+
   React.useEffect(() => {
     if (onSelectionChange) {
       const selectedRows = table
@@ -696,6 +878,13 @@ function DataGrid<TData>({
   const firstDataColumn = table
     .getVisibleLeafColumns()
     .find((c) => c.id !== "select")?.id;
+  // Until somebody resizes, the browser fits the columns to their content.
+  const { columnSizing } = table.getState();
+  const sized =
+    enableColumnResizing &&
+    table
+      .getVisibleLeafColumns()
+      .some((c) => c.id !== "select" && c.id in columnSizing);
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -742,7 +931,13 @@ function DataGrid<TData>({
       )}
       {toolbar?.(table)}
       <div>
-        <UITable>
+        <UITable
+          style={
+            sized
+              ? { tableLayout: "fixed", width: table.getTotalSize() }
+              : undefined
+          }
+        >
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <React.Fragment key={headerGroup.id}>
@@ -763,62 +958,16 @@ function DataGrid<TData>({
                           header.column.columnDef.meta as
                             GridColumnMeta | undefined
                         )?.numeric && "text-right",
+                        widthClass(header.column.id, sized),
                       )}
-                      style={
-                        enableColumnResizing
-                          ? { width: header.getSize() }
-                          : undefined
-                      }
+                      style={sized ? { width: header.getSize() } : undefined}
                     >
                       {renderHeader(header)}
                       {enableColumnResizing && header.column.getCanResize() && (
-                        // #1283 item 3: this was a bare <div> with pointer
-                        // handlers only — no role, no tab stop, no keyboard
-                        // path to widen a truncated column, and resetSize()
-                        // reachable only by double-click.
-                        <button
-                          type="button"
-                          aria-label={`Resize ${
-                            typeof header.column.columnDef.header === "string"
-                              ? header.column.columnDef.header
-                              : header.column.id
-                          }`}
-                          onMouseDown={header.getResizeHandler()}
-                          onTouchStart={header.getResizeHandler()}
-                          onDoubleClick={() => header.column.resetSize()}
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === "ArrowLeft" ||
-                              e.key === "ArrowRight"
-                            ) {
-                              e.preventDefault();
-                              const delta =
-                                e.key === "ArrowLeft"
-                                  ? -RESIZE_STEP_PX
-                                  : RESIZE_STEP_PX;
-                              const min = header.column.columnDef.minSize ?? 50;
-                              const next = Math.max(
-                                min,
-                                header.column.getSize() + delta,
-                              );
-                              table.setColumnSizing((prev) => ({
-                                ...prev,
-                                [header.column.id]: next,
-                              }));
-                            } else if (e.key === "Home" || e.key === "Escape") {
-                              e.preventDefault();
-                              header.column.resetSize();
-                            }
-                          }}
-                          className={cn(
-                            "absolute right-0 top-0 h-full w-2 cursor-col-resize select-none touch-none",
-                            // Focus counterpart to the hover reveal — without
-                            // it a keyboard user cannot see where they are.
-                            "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            header.column.getIsResizing()
-                              ? "bg-primary opacity-100"
-                              : "bg-border opacity-0 group-hover/header:opacity-50 hover:opacity-100",
-                          )}
+                        <ResizeHandle
+                          table={table}
+                          headers={headerGroup.headers}
+                          header={header}
                         />
                       )}
                     </TableHead>
@@ -836,7 +985,9 @@ function DataGrid<TData>({
                   : undefined;
                 return (
                   <TableRow
-                    key={row.id}
+                    // An id made from the content changes with a value, and
+                    // the row's DOM node and focus must not (#2106).
+                    key={rowIds && !isGrouped ? row.index : row.id}
                     data-state={row.getIsSelected() && "selected"}
                     style={rowStyle}
                     className={cn(
@@ -859,7 +1010,11 @@ function DataGrid<TData>({
                       // Grouped cell: show expand toggle + group value + count
                       if (cell.getIsGrouped()) {
                         return (
-                          <TableCell key={cell.id} colSpan={1}>
+                          <TableCell
+                            key={cell.column.id}
+                            colSpan={1}
+                            className={widthClass(cell.column.id, sized)}
+                          >
                             <button
                               type="button"
                               className="flex items-center gap-1 text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -887,9 +1042,10 @@ function DataGrid<TData>({
                       if (cell.getIsAggregated()) {
                         return (
                           <TableCell
-                            key={cell.id}
+                            key={cell.column.id}
                             className={cn(
                               numeric(cell.column) && "text-right tabular-nums",
+                              widthClass(cell.column.id, sized),
                             )}
                           >
                             {flexRender(
@@ -903,7 +1059,12 @@ function DataGrid<TData>({
 
                       // Placeholder cell in grouped rows
                       if (cell.getIsPlaceholder()) {
-                        return <TableCell key={cell.id} />;
+                        return (
+                          <TableCell
+                            key={cell.column.id}
+                            className={widthClass(cell.column.id, sized)}
+                          />
+                        );
                       }
 
                       // Normal data cell
@@ -932,7 +1093,7 @@ function DataGrid<TData>({
                         ) : null;
                       return (
                         <TableCell
-                          key={cell.id}
+                          key={cell.column.id}
                           className={cn(
                             // The first column and the figures read in ink,
                             // the other text one step down (#2222).
@@ -952,6 +1113,7 @@ function DataGrid<TData>({
                             // alignment; the button's ::after covers it, so
                             // the whole cell is still the target (#980).
                             cellClickable && "relative",
+                            widthClass(cell.column.id, sized),
                           )}
                           style={cellStyle}
                         >

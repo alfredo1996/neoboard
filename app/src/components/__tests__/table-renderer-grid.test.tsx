@@ -211,15 +211,15 @@ describe("TableRenderer across a refresh (#2106)", () => {
   });
 
   it.each([
-    { aggregationFn: "sum", text: "Σ 3" },
-    { aggregationFn: "mean", text: "μ 1.5" },
-  ])("labels a grouped $aggregationFn as $text", ({ aggregationFn, text }) => {
+    { aggregationFn: "sum", values: [1, 2], text: "Σ 3" },
+    { aggregationFn: "mean", values: [1, 2], text: "μ 1.5" },
+    // A count is whole whatever decimals the counted column has (#2789).
+    { aggregationFn: "count", values: [1.25, 2.5], text: "# 2" },
+  ])("labels a grouped $aggregationFn as $text", (row) => {
+    const { aggregationFn, values, text } = row;
     render(
       <TableRenderer
-        data={[
-          { g: "a", n: 1 },
-          { g: "a", n: 2 },
-        ]}
+        data={values.map((n) => ({ g: "a", n }))}
         settings={{
           ...settings,
           enableGrouping: true,

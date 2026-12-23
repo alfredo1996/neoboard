@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
 import { DataGrid } from "../data-grid";
@@ -202,6 +202,29 @@ describe("DataGrid", () => {
     },
   );
 
+  // The row's id is its content with selection on; its DOM node must not be.
+  it.each(["checkbox", "button"])(
+    "keeps a row's %s and its focus when a value in the row changes (#2789)",
+    (role) => {
+      const grid = (name: string) => (
+        <DataGrid
+          columns={columns}
+          data={[{ ...data[0], name }]}
+          enableSelection
+          onCellClick={() => {}}
+        />
+      );
+      const view = render(grid("Al"));
+      const inRow = () =>
+        within(screen.getAllByRole("row")[1]).getAllByRole(role)[0];
+      const node = inRow();
+      node.focus();
+      view.rerender(grid("Bo"));
+      expect(inRow()).toBe(node);
+      expect(document.activeElement).toBe(node);
+    },
+  );
+
   it("does not render checkboxes when enableSelection is false", () => {
     render(<DataGrid columns={columns} data={data} />);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -380,11 +403,11 @@ describe("DataGrid", () => {
       expect(handles.length).toBe(0);
     });
 
-    it("sets inline width on header cells when resizing is enabled", () => {
+    it("leaves the widths to the browser until a column is resized (#2789)", () => {
       render(<DataGrid columns={columns} data={data} enableColumnResizing />);
       const headers = document.querySelectorAll("th");
       for (const th of headers) {
-        expect(th.style.width).toBeTruthy();
+        expect(th.style.width).toBe("");
       }
     });
   });
@@ -646,5 +669,103 @@ describe("DataGrid address cells (#2630)", () => {
       />,
     );
     expect(screen.getByRole("link")).not.toHaveClass("text-ring");
+  });
+});
+
+describe("DataGrid row selection across a refresh (#2789)", () => {
+  type Row = { name: string };
+  const cols: ColumnDef<Row, unknown>[] = [
+    { accessorKey: "name", header: "Name" },
+  ];
+  const named = (...names: string[]) => names.map((name) => ({ name }));
+  /** The positions and names of the ticked rows. */
+  const ticked = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .flatMap((r, i) =>
+        r.dataset.state === "selected" ? [`${i} ${r.textContent}`] : [],
+      );
+  const tick = (user: ReturnType<typeof userEvent.setup>, row: number) =>
+    user.click(screen.getAllByRole("checkbox", { name: "Select row" })[row]);
+
+  it.each([
+    {
+      does: "follows its record when the rows change order",
+      before: ["Al", "Bo", "Cy"],
+      row: 1,
+      after: ["Cy", "Al", "Bo"],
+      expected: ["2 Bo"],
+    },
+    {
+      does: "stays on the same one of two equal rows",
+      before: ["Al", "Al", "Cy"],
+      row: 1,
+      after: ["Cy", "Al", "Al"],
+      expected: ["2 Al"],
+    },
+    {
+      does: "is cleared when its record is gone",
+      before: ["Al", "Bo", "Cy"],
+      row: 1,
+      after: ["Al", "Cy"],
+      expected: [],
+    },
+  ])("a tick $does", async ({ before, row, after, expected }) => {
+    const user = userEvent.setup();
+    const view = render(
+      <DataGrid columns={cols} data={named(...before)} enableSelection />,
+    );
+    await tick(user, row);
+    view.rerender(
+      <DataGrid columns={cols} data={named(...after)} enableSelection />,
+    );
+    expect(ticked()).toEqual(expected);
+  });
+
+  it.each([
+    { does: "stays ticked over equal data", n: [1, 2], header: "true" },
+    { does: "is cleared with its records", n: [3, 4], header: "false" },
+  ])("a ticked group $does", async ({ n, header }) => {
+    const user = userEvent.setup();
+    const grid = (values: number[]) => (
+      <DataGrid
+        columns={[
+          { accessorKey: "g", header: "G" },
+          { accessorKey: "n", header: "N" },
+        ]}
+        data={values.map((v) => ({ g: "a", n: v }))}
+        enableSelection
+        enableGrouping
+        initialGrouping={["g"]}
+      />
+    );
+    const view = render(grid([1, 2]));
+    const all = () => screen.getByRole("checkbox", { name: "Select all" });
+    await user.click(all());
+    view.rerender(grid(n));
+    expect(all().getAttribute("aria-checked")).toBe(header);
+    expect(screen.getAllByRole("row")[1].dataset.state === "selected").toBe(
+      header === "true",
+    );
+  });
+
+  it("does not tick a record that left and came back", async () => {
+    const user = userEvent.setup();
+    const onSelectionChange = vi.fn();
+    const grid = (data: Row[]) => (
+      <DataGrid
+        columns={cols}
+        data={data}
+        enableSelection
+        onSelectionChange={onSelectionChange}
+      />
+    );
+    const view = render(grid(named("Al", "Bo")));
+    await tick(user, 1);
+    view.rerender(grid(named("Al")));
+    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    view.rerender(grid(named("Al", "Bo")));
+    expect(ticked()).toEqual([]);
   });
 });
