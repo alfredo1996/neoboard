@@ -34,7 +34,12 @@ export type ApiErrorCode =
    * (#1678). Deliberately NOT a 408/503: those carry Retry-After and the
    * client auto-retries them, which against a dead host is a retry storm.
    */
-  | "CONNECTOR_UNAVAILABLE";
+  | "CONNECTOR_UNAVAILABLE"
+  /**
+   * The statement ran out of time on the database (#2781). Deliberately NOT a
+   * 408: the browser re-sends one by itself, so the statement ran again.
+   */
+  | "QUERY_TIMEOUT";
 
 const ERROR_STATUS: Record<ApiErrorCode, number> = {
   UNAUTHORIZED: 401,
@@ -51,6 +56,7 @@ const ERROR_STATUS: Record<ApiErrorCode, number> = {
   SERVICE_UNAVAILABLE: 503,
   QUERY_ERROR: 422,
   CONNECTOR_UNAVAILABLE: 502,
+  QUERY_TIMEOUT: 504,
 };
 
 /** Every code apiError can send — the OpenAPI spec documents exactly these (#1961). */

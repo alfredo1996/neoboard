@@ -8,7 +8,9 @@ import {
   SEEDED_PG_OPTION,
   uid,
   editingCrumb,
+  TEST_PG_PORT,
 } from "./fixtures";
+import { Client } from "pg";
 import type { APIRequestContext } from "@playwright/test";
 
 /**
@@ -135,16 +137,89 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
     // The driver/route must fail fast, not hang the full 3s. Allow some
     // overhead for round-trip + error handling — 5s is a generous ceiling.
     expect(elapsed).toBeLessThan(5_000);
-    // Driver-level statement timeout is classified as transient by the
-    // route handler, which returns 408 + Retry-After so clients can back
-    // off. Whether it is transient is the connector's call (classifyError).
-    expect(res.status()).toBe(408);
-    expect(res.headers()["retry-after"]).toBe("3");
+    // A statement timeout is a 504 with no Retry-After: a 408 is re-sent by
+    // the browser itself (#2781). Calling it one is the connector's job.
+    expect(res.status()).toBe(504);
+    expect(res.headers()["retry-after"]).toBeUndefined();
 
     const body = await res.json();
+    expect(body.error?.code).toBe("QUERY_TIMEOUT");
     expect(body.error?.message).toBeTruthy();
     // The message should be a human string, not a stack trace.
     expect(body.error?.message).not.toMatch(/\s+at\s.+:\d+:\d+/);
+  });
+
+  // #2781 — the card's one request came back 408, so the browser re-sent it
+  // and the client retried it: one statement ran again and again.
+  test("a widget over the statement timeout runs once and says it timed out", async ({
+    page,
+  }) => {
+    const marker = `e2e-timeout-once-${uid()}`;
+    const createRes = await page.request.post("/api/connections", {
+      data: {
+        name: `e2e-pg-timeout-once-${uid()}`,
+        type: "postgresql",
+        config: {
+          uri: `postgresql://localhost:${TEST_PG_PORT}`,
+          username: "neoboard",
+          password: "neoboard",
+          database: "movies",
+          statementTimeout: 2000,
+        },
+      },
+    });
+    expect(createRes.ok()).toBeTruthy();
+    const connectionId = (await createRes.json()).data.id as string;
+
+    // Each run holds a backend for the whole 2 s, so sampling sees them all.
+    const db = new Client({
+      connectionString: `postgresql://neoboard:neoboard@localhost:${TEST_PG_PORT}/movies`,
+    });
+    await db.connect();
+    const runs = new Set<string>();
+    let sampling = true;
+    const sampler = (async () => {
+      while (sampling) {
+        const { rows } = await db.query<{ run: string }>(
+          "SELECT pid || ' ' || query_start::text AS run FROM pg_stat_activity " +
+            "WHERE state = 'active' AND pid <> pg_backend_pid() AND position($1 in query) > 0",
+          [marker],
+        );
+        for (const row of rows) runs.add(row.run);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    })();
+
+    let requests = 0;
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/query") requests++;
+    });
+    let dashboard: { cleanup: () => Promise<void> } | undefined;
+    try {
+      const created = await createSingleTableDashboard(
+        page.request,
+        `Timeout once ${uid()}`,
+        connectionId,
+        `SELECT 1 AS v FROM pg_sleep(10) -- ${marker}`,
+      );
+      dashboard = created;
+      await page.goto(`/${created.id}`);
+
+      await expect(
+        page.getByText("The query timed out after 2 s.", { exact: true }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByRole("button", { name: "Retry", exact: true }),
+      ).toBeVisible();
+      expect(requests).toBe(1);
+      expect(runs.size).toBe(1);
+    } finally {
+      sampling = false;
+      await sampler;
+      await db.end();
+      await dashboard?.cleanup();
+      await page.request.delete(`/api/connections/${connectionId}`);
+    }
   });
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -199,12 +274,12 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
     // Cypher's cancel cycle plus APOC plugin overhead is slower than PG —
     // allow up to 10s for the driver to abort and the route to respond.
     expect(elapsed).toBeLessThan(10_000);
-    // Neo4j transaction timeout is classified as transient and returns
-    // 408 + Retry-After (same path as PG statement timeout above).
-    expect(res.status()).toBe(408);
-    expect(res.headers()["retry-after"]).toBe("3");
+    // The same path as the PG statement timeout above (#2781).
+    expect(res.status()).toBe(504);
+    expect(res.headers()["retry-after"]).toBeUndefined();
 
     const body = await res.json();
+    expect(body.error?.code).toBe("QUERY_TIMEOUT");
     expect(body.error?.message).toBeTruthy();
     expect(body.error?.message).not.toMatch(/\s+at\s.+:\d+:\d+/);
   });

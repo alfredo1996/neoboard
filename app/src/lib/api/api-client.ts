@@ -30,15 +30,18 @@ export class QueueFullError extends Error {
 }
 
 /**
- * Thrown when the server responds with 408 REQUEST_TIMEOUT (queue waiter
- * timed out). Carries `retryAfterMs` like QueueFullError.
+ * Thrown when the server responds with 408 REQUEST_TIMEOUT: a queue waiter
+ * timed out (`queued`), or the connector judged a failure transient. Carries
+ * `retryAfterMs` like QueueFullError.
  */
 export class ClientQueueTimeoutError extends Error {
   readonly retryAfterMs: number;
-  constructor(message: string, retryAfterMs: number) {
+  readonly queued: boolean;
+  constructor(message: string, retryAfterMs: number, queued = false) {
     super(message);
     this.name = "ClientQueueTimeoutError";
     this.retryAfterMs = retryAfterMs;
+    this.queued = queued;
   }
 }
 
@@ -60,12 +63,32 @@ export class ConnectorUnavailableError extends Error {
 }
 
 /**
+ * Thrown on 504 QUERY_TIMEOUT: the statement ran out of time on the database
+ * (#2781). Never retried — it would run again and time out again.
+ */
+export class QueryTimeoutError extends Error {
+  readonly afterSeconds?: number;
+  constructor(message: string, afterSeconds?: number) {
+    super(message);
+    this.name = "QueryTimeoutError";
+    this.afterSeconds = afterSeconds;
+  }
+}
+
+/**
  * Turn an error envelope into the Error the caller should throw. Typed for
  * CONNECTOR_UNAVAILABLE so the widget layer can recognise it; a plain Error
  * carrying the message for everything else.
  */
 function envelopeError(error: ApiEnvelopeError): Error {
   const message = error.message || error.code;
+  if (error.code === "QUERY_TIMEOUT") {
+    const seconds = error.details?.afterSeconds;
+    return new QueryTimeoutError(
+      message,
+      typeof seconds === "number" ? seconds : undefined,
+    );
+  }
   if (error.code === "CONNECTOR_UNAVAILABLE") {
     // The route emits exactly two reasons; anything else is a network fault.
     const reason =
@@ -149,9 +172,10 @@ async function throwIfBackpressure(res: Response): Promise<void> {
     (res.status === 503
       ? "Server busy, try again in a moment"
       : "Server timed out, retrying…");
-  throw res.status === 503
-    ? new QueueFullError(msg, retryAfterMs)
-    : new ClientQueueTimeoutError(msg, retryAfterMs);
+  if (res.status === 503) throw new QueueFullError(msg, retryAfterMs);
+  const queued =
+    isEnvelope(body) && body.error?.details?.reason === "queue_timeout";
+  throw new ClientQueueTimeoutError(msg, retryAfterMs, queued);
 }
 
 const RAW_STATUS_HINTS: Record<number, string> = {
