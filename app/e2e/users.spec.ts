@@ -62,26 +62,6 @@ test.describe("User management", () => {
     await expect(page.getByText(`test-${timestamp}@example.com`)).toBeVisible();
   });
 
-  test("a cancelled Create user form opens again empty (#2795)", async ({
-    page,
-  }) => {
-    await waitForUsersTable(page);
-    const open = page
-      .getByRole("button", { name: "Create user", exact: true })
-      .first();
-    await open.click();
-    const dialog = page.getByRole("dialog");
-    await dialog.locator("#user-name").fill("Left Behind");
-    await dialog.locator("#user-password").fill("made-up-value");
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toBeHidden();
-
-    await open.click();
-
-    await expect(dialog.locator("#user-name")).toHaveValue("");
-    await expect(dialog.locator("#user-password")).toHaveValue("");
-  });
-
   test("should change a user's role from the row menu", async ({ page }) => {
     // Wait for user data to load
     await waitForUsersTable(page);

@@ -130,13 +130,14 @@ export default function UsersPage() {
   const focusOpener = () => returnFocus(returnFocusTo, headingRef.current);
   const openCreate: MouseEventHandler<HTMLButtonElement> = (e) => {
     setReturnFocusTo(e.currentTarget);
-    // A create refused after the dialog closed left its error behind.
-    setCreateError(null);
     setShowCreate(true);
   };
   const [createError, setCreateError] = useState<string | null>(null);
+  // Counts closes: a create answered after one must not touch the next form.
+  const createAttempt = useRef(0);
   // Every way out of the dialog: a typed password must not wait in it (#2795).
   const closeCreate = () => {
+    createAttempt.current += 1;
     setShowCreate(false);
     setForm(EMPTY_USER_FORM);
     setCreateError(null);
@@ -438,14 +439,16 @@ export default function UsersPage() {
   async function handleCreate(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setCreateError(null);
+    const attempt = createAttempt.current;
     try {
       const created = await createUser.mutateAsync(form);
-      closeCreate();
+      if (attempt === createAttempt.current) closeCreate();
       toast({
         title: "User created",
         description: `${created.name ?? created.email} has been added as a ${created.role}.`,
       });
     } catch (err) {
+      if (attempt !== createAttempt.current) return;
       setCreateError(
         err instanceof Error ? err.message : "Failed to create user",
       );

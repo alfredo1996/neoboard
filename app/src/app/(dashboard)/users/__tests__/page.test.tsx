@@ -720,22 +720,36 @@ describe("UsersPage — a closed Create user dialog forgets (#2795)", () => {
     },
   );
 
-  it("shows no error from a create refused after the dialog closed", async () => {
-    let refuse!: (e: Error) => void;
-    mockCreateUser.mockReturnValue(
-      new Promise((_, reject) => {
-        refuse = reject;
-      }),
-    );
-    render(<UsersPage />);
-    openAndSubmit();
-    close.Cancel();
+  // The dialog is open again when the old request answers.
+  it.each(["refused", "accepted"])(
+    "leaves a reopened form alone when the cancelled create is %s",
+    async (answer) => {
+      let succeed!: (user: { name: string }) => void;
+      let refuse!: (e: Error) => void;
+      mockCreateUser.mockReturnValue(
+        new Promise((resolve, reject) => {
+          succeed = resolve;
+          refuse = reject;
+        }),
+      );
+      render(<UsersPage />);
+      openAndSubmit();
+      close.Cancel();
+      reopen();
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "Next" },
+      });
 
-    await act(async () => refuse(new Error("too short")));
+      await act(async () =>
+        answer === "refused"
+          ? refuse(new Error("too short"))
+          : succeed({ name: "Zed" }),
+      );
 
-    expect(reopen()).toEqual(["", "", ""]);
-    expect(screen.queryByText("too short")).not.toBeInTheDocument();
-  });
+      expect(screen.getByLabelText("Name")).toHaveValue("Next");
+      expect(screen.queryByText("too short")).not.toBeInTheDocument();
+    },
+  );
 });
 
 // #2146: Create User and Temporary Password have no Trigger either.

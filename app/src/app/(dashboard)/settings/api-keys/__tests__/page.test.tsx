@@ -356,7 +356,7 @@ it("Cancel on Create API key puts focus back on its button (#2146)", () => {
 });
 
 // #2795: the picker offers no past time. The route is what refuses one.
-it("starts the expiry picker at the local time now (#2795)", () => {
+it("starts the expiry picker at the next local minute (#2795)", () => {
   vi.useFakeTimers({ now: new Date(2026, 0, 5, 9, 7, 30) });
   mockKeys = [makeKey({})];
   render(<ApiKeysPage />);
@@ -364,7 +364,7 @@ it("starts the expiry picker at the local time now (#2795)", () => {
 
   expect(screen.getByLabelText(/Expires at/)).toHaveAttribute(
     "min",
-    "2026-01-05T09:07",
+    "2026-01-05T09:08",
   );
   vi.useRealTimers();
 });

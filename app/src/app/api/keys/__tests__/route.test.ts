@@ -477,11 +477,11 @@ describe("POST /api/keys", () => {
     );
   });
 
-  // #2795: the date field's clock and the server's need not agree to the second.
+  // #2795: sign-in refuses a key from its expiry on, so no past one is admitted.
   const past = "Expiry date must be in the future";
   it.each([
     ["an hour ago", -3_600_000, 400, past, 0],
-    ["half a minute ago, a clock a little apart", -30_000, 201, undefined, 1],
+    ["half a minute ago", -30_000, 400, past, 0],
     ["an hour from now", 3_600_000, 201, undefined, 1],
   ])(
     "answers an expiry %s (%i ms): %i",
