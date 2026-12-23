@@ -11,13 +11,14 @@ import { MockDialogContent } from "@/__tests__/helpers/dialog-mocks";
 
 let mockKeys: ApiKeyListItem[] = [];
 const mockCreateKey = vi.fn();
+let mockCreateError: Error | null = null;
 
 vi.mock("@/hooks/use-api-keys", () => ({
   useApiKeys: () => ({ data: mockKeys, isLoading: false }),
   useCreateApiKey: () => ({
     mutateAsync: mockCreateKey,
     isPending: false,
-    error: null,
+    error: mockCreateError,
     reset: vi.fn(),
   }),
   useRevokeApiKey: () => ({ mutate: vi.fn(), isPending: false }),
@@ -373,17 +374,25 @@ it("names its two inputs and marks only the expiry as optional (#2217)", () => {
   expect(screen.queryByText("*")).not.toBeInTheDocument();
 });
 
-// The dialog already renders the mutation's error: the throw must stop there.
-// An uncaught one fails the run.
-it("leaves nothing uncaught when the key is refused (#2790)", async () => {
+// The dialog renders the mutation's error, and the throw must stop there: an
+// uncaught one fails the run.
+it("says why the key is refused, and leaves nothing uncaught (#2790)", async () => {
   mockKeys = [makeKey({})];
-  mockCreateKey.mockRejectedValueOnce(new Error("Boom-500"));
+  // TanStack holds the error in `error` and rejects `mutateAsync` with it.
+  mockCreateKey.mockImplementationOnce(() => {
+    mockCreateError = new Error("Boom-500");
+    return Promise.reject(mockCreateError);
+  });
   render(<ApiKeysPage />);
   fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
 
   fireEvent.click(screen.getByRole("button", { name: "Generate key" }));
   await new Promise((resolve) => setTimeout(resolve, 0));
+  // The mocked hook does not re-render on its own.
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci2" } });
 
   expect(mockCreateKey).toHaveBeenCalledOnce();
+  expect(screen.getByText("Boom-500")).toBeInTheDocument();
+  mockCreateError = null;
 });

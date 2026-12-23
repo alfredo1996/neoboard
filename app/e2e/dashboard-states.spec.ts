@@ -9,6 +9,7 @@ import {
   editingCrumb,
   dashboardCrumb,
 } from "./fixtures";
+import type { Response } from "@playwright/test";
 
 test.describe("Dashboard viewer — uncovered states", () => {
   test.beforeEach(async ({ authPage }) => {
@@ -148,16 +149,35 @@ test.describe("Dashboard viewer — uncovered states", () => {
       await expect(editingCrumb(page)).toBeVisible({ timeout: 15_000 });
 
       // Save bumps the version server-side; our own save is not announced.
-      await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            /\/api\/dashboards\/[\w-]+$/.test(r.url()) &&
-            r.request().method() === "PUT" &&
-            r.status() === 200,
-          { timeout: 10_000 },
-        ),
-        page.getByRole("button", { name: "Save" }).click(),
-      ]);
+      // The refetch that carries the new version is what could announce it, and
+      // only in view mode: hold it until the page is there.
+      const url = `/api/dashboards/${dashboardId}`;
+      const versionOf = async (r: Response) => {
+        const body = await r.json();
+        return (body.data ?? body).version as number;
+      };
+      let saved: number | undefined;
+      const put = page.waitForResponse(
+        (r) => r.url().endsWith(url) && r.request().method() === "PUT",
+        { timeout: 10_000 },
+      );
+      const refetched = page.waitForResponse(
+        async (r) =>
+          r.url().endsWith(url) &&
+          r.request().method() === "GET" &&
+          (await versionOf(r)) === saved,
+        { timeout: 10_000 },
+      );
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(`**${url}`, async (route) => {
+        if (route.request().method() === "GET") await held;
+        await route.fallback();
+      });
+      await page.getByRole("button", { name: "Save" }).click();
+      const putResponse = await put;
+      expect(putResponse.status()).toBe(200);
+      saved = await versionOf(putResponse);
 
       // Leave edit → view mode (the route where the version-bump effect runs)
       await dashboardCrumb(page).click();
@@ -170,8 +190,15 @@ test.describe("Dashboard viewer — uncovered states", () => {
         page.getByRole("button", { name: "Edit", exact: true }),
       ).toBeVisible({ timeout: 10_000 });
 
-      // Critical assertion: NO "Dashboard updated by" message
-      await expect(page.getByText(/Dashboard updated by/i)).toHaveCount(0);
+      release();
+      await (await refetched).finished();
+      // Nothing on screen changes for an own save, so give the render that
+      // would have raised the message time to happen.
+      await page.waitForTimeout(1_000);
+
+      // Critical assertion: NO "Dashboard updated by" message. Counted once:
+      // the toast closes itself, so a retrying assertion would wait it out.
+      expect(await page.getByText(/Dashboard updated by/i).count()).toBe(0);
     } finally {
       await page.request.delete(`/api/dashboards/${dashboardId}`);
     }

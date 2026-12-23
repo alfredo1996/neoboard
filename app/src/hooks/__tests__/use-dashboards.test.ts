@@ -17,6 +17,7 @@ const {
   useDashboard,
   useCreateDashboard,
   useUpdateDashboard,
+  ownSavedVersions,
   useDeleteDashboard,
   useDuplicateDashboard,
   useImportDashboard,
@@ -294,6 +295,14 @@ describe("use-dashboards", () => {
         "/api/dashboards/d-abc",
         expect.objectContaining({ method: "PUT" }),
       );
+    });
+
+    it("onSuccess records the saved version as this tab's own (#904)", () => {
+      const config = useUpdateDashboard() as unknown as {
+        onSuccess: (r: unknown, v: { id: string }) => void;
+      };
+      config.onSuccess({ version: 8 }, { id: "d-abc" });
+      expect(ownSavedVersions.get("d-abc")).toBe(8);
     });
   });
 

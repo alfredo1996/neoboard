@@ -28,6 +28,7 @@ function makeDirty() {
 describe("useUnsavedChangesWarning (#2325)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    useWidgetEditorStore.setState({ openedWith: null });
     useDashboardStore.getState().reset();
     useDashboardStore.getState().setLayout(layout);
     window.history.replaceState(null, "", "/d1/edit");
@@ -225,6 +226,10 @@ describe("useUnsavedChangesWarning (#2325)", () => {
     expect(leavePrevented()).toBe(false);
     popstate();
     expect(result.current.showNavWarning).toBe(false);
+    // A back() that went nowhere leaves the editor open: what is typed next
+    // is guarded again.
+    act(() => useWidgetEditorStore.getState().setTitle("typed after"));
+    expect(leavePrevented()).toBe(true);
   });
 
   it("Back past a held entry whose edits were dropped goes on, unasked", () => {

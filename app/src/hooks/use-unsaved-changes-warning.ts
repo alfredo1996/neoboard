@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useDashboardStore } from "@/stores/dashboard-store";
 import {
   editorHasEdits,
+  editorSnapshot,
   useWidgetEditorStore,
 } from "@/stores/widget-editor-store";
 
@@ -86,7 +87,12 @@ export function useUnsavedChangesWarning() {
   const discardingRef = useRef(false);
   const discard = useCallback(() => {
     discardingRef.current = true;
-    useWidgetEditorStore.setState({ openedWith: null });
+    // An editor still open (a back() that goes nowhere) is clean as it
+    // stands, so what is typed next is guarded again.
+    const editor = useWidgetEditorStore.getState();
+    if (editor.openedWith !== null) {
+      useWidgetEditorStore.setState({ openedWith: editorSnapshot(editor) });
+    }
     useDashboardStore.getState().reset();
     discardingRef.current = false;
   }, []);

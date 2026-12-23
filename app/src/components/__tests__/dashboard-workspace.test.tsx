@@ -17,6 +17,7 @@ import { useWidgetQuery } from "@/hooks/use-widget-query";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { useDashboardStore } from "@/stores/dashboard-store";
+import { ownSavedVersions } from "@/hooks/use-dashboards";
 import { useParameterStore } from "@/stores/parameter-store";
 import { scrollToWidgetWhenReady } from "@/lib/widget/scroll-to-widget";
 import type { ConfirmDialogProps } from "@neoboard/components";
@@ -152,7 +153,8 @@ const mockMutateAsync = vi.fn().mockResolvedValue({});
 const mockToast = vi.fn();
 const mockUpdateMutate = vi.fn();
 let mockSavePending = false;
-vi.mock("@/hooks/use-dashboards", () => ({
+vi.mock("@/hooks/use-dashboards", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-dashboards")>()),
   useDashboard: () => mockUseDashboard(),
   useUpdateDashboard: () => ({
     mutate: mockUpdateMutate,
@@ -533,6 +535,7 @@ beforeEach(() => {
   useParameterStore.getState().setDefaultSeeds([]);
   useParameterStore.getState().clearAll();
   testQueryClient.current!.clear();
+  ownSavedVersions.clear();
   vi.clearAllMocks();
   mockUseDashboard.mockImplementation(() => ({
     data: dashboard,
@@ -1271,22 +1274,23 @@ describe("DashboardWorkspace", () => {
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   });
 
-  it("does not announce this page's own public toggle", async () => {
-    mockMutateAsync.mockImplementationOnce(
-      (_vars, opts: { onSuccess: (r: unknown) => void }) => {
-        opts.onSuccess({ version: 2 });
-        return Promise.resolve();
-      },
-    );
-    const { rerender } = render(
-      <DashboardWorkspace id="d1" editMode={false} />,
-    );
-    await userEvent.click(screen.getByTestId("toggle-public"));
-
-    dashboard = { ...makeDashboard(), version: 2, isPublic: true };
+  // The hook records every own save (toolbar, refresh interval, list rename),
+  // before the refetch that carries it lands.
+  it("does not announce an own save, left before its refetch lands", () => {
+    pathname = "/d1/edit";
+    const { rerender } = render(<DashboardWorkspace id="d1" editMode />);
+    ownSavedVersions.set("d1", 2);
+    pathname = "/d1";
     rerender(<DashboardWorkspace id="d1" editMode={false} />);
 
+    dashboard = { ...makeDashboard(), version: 2 };
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
     expect(mockToast).not.toHaveBeenCalled();
+
+    // Someone else's save on top of it still is.
+    dashboard = { ...makeDashboard(), version: 3 };
+    rerender(<DashboardWorkspace id="d1" editMode={false} />);
+    expect(mockToast).toHaveBeenCalledOnce();
   });
 
   // ── Readers never reach the editor ──────────────────────────────────

@@ -156,6 +156,12 @@ export function useCreateDashboard() {
   });
 }
 
+/**
+ * The newest version this tab saved, per dashboard: the workspace does not
+ * announce those (#904). In memory only, as a fresh load announces nothing.
+ */
+export const ownSavedVersions = new Map<string, number>();
+
 export function useUpdateDashboard() {
   const queryClient = useQueryClient();
 
@@ -198,7 +204,12 @@ export function useUpdateDashboard() {
       }
       return unwrapResponse(res);
     },
-    onSuccess: (_result, variables) => {
+    onSuccess: (result, variables) => {
+      // Recorded before the refetch that carries this version can land.
+      const version = (result as { version?: unknown } | undefined)?.version;
+      if (typeof version === "number") {
+        ownSavedVersions.set(variables.id, version);
+      }
       void queryClient.invalidateQueries({
         queryKey: ["dashboards", variables.id],
       });

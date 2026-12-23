@@ -14,7 +14,11 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Pencil, Plus } from "lucide-react";
-import { useDashboard, useUpdateDashboard } from "@/hooks/use-dashboards";
+import {
+  useDashboard,
+  useUpdateDashboard,
+  ownSavedVersions,
+} from "@/hooks/use-dashboards";
 import { getShownWidgetQueryData } from "@/hooks/use-widget-query";
 import { PREVIEW_ROW_LIMIT } from "@/components/widget-editor/use-auto-preview";
 import { useConnections } from "@/hooks/use-connections";
@@ -248,7 +252,6 @@ export function DashboardWorkspace({
       if (version !== loadedVersionRef.current + 1) return;
       loadedStampRef.current = `${id}:${version}`;
       loadedVersionRef.current = version;
-      seenVersionRef.current = { id, version };
     },
     [id],
   );
@@ -545,6 +548,7 @@ export function DashboardWorkspace({
     seenVersionRef.current = { id, version: dashboardVersion };
     // Edit mode has the optimistic lock for this.
     if (editMode || seen?.id !== id || dashboardVersion <= seen.version) return;
+    if (dashboardVersion <= (ownSavedVersions.get(id) ?? 0)) return;
     toast({
       title: `Dashboard updated by ${dashboardUpdatedBy ?? "someone"}`,
     });
