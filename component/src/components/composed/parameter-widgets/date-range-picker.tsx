@@ -185,7 +185,7 @@ function DateRangeParameter({
           <PopoverContent className="w-auto p-0" align="start" {...nameProps}>
             {isDay ? (
               <div className="flex">
-                <div className="border-r p-2 space-y-1">
+                <div className="flex flex-col gap-1 border-r p-2">
                   {DATE_PRESETS.map((preset) => (
                     <Button
                       key={preset.key}

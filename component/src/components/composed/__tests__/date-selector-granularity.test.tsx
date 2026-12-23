@@ -96,6 +96,19 @@ describe("date selectors' granularity (#2629)", () => {
     expect(onChange).toHaveBeenCalledWith("2019", "2019");
   });
 
+  // #2787: the ghost Button's hover fill must not take the selected fill's
+  // place under the pointer, where the text stays in the on-primary colour.
+  it.each([
+    ["March 2019", "bg-primary"],
+    ["All of 2019", "bg-primary"],
+    ["April 2019", "bg-accent"],
+  ])("%s keeps its fill under the pointer", (name, fill) => {
+    openRange("month", name === "All of 2019" ? "2019" : "2019-03", "2019-06");
+    const cell = screen.getByRole("button", { name });
+    expect(cell).toHaveClass(fill, `hover:${fill}`);
+    expect(cell).not.toHaveClass("hover:bg-active");
+  });
+
   it("a Year range yields YYYY for From and To, swapped when To is earlier", () => {
     const onChange = openRange("year");
     fireEvent.click(screen.getByRole("button", { name: "2024" }));
