@@ -292,6 +292,13 @@ function GanttChart({
       return group;
     };
 
+    // Whole hours: a time that moves at every refresh makes the option differ
+    // each time, which drops the open tooltip (#2777). Never before the axis
+    // start, or ECharts draws no line.
+    const now = Date.now();
+    const hour = Math.floor(now / 3_600_000) * 3_600_000;
+    const today = hour < first && first <= now ? first : hour;
+
     const todayMarkLine = showTodayLine
       ? {
           markLine: {
@@ -312,9 +319,7 @@ function GanttChart({
               // The label inherited the line colour, so it went red too.
               color: TODAY_LINE_COLOR[dark ? "dark" : "light"],
             },
-            // Whole hours: a time that moves at every refresh makes the option
-            // differ each time, which drops the open tooltip (#2777).
-            data: [{ xAxis: Math.floor(Date.now() / 3_600_000) * 3_600_000 }],
+            data: [{ xAxis: today }],
           },
         }
       : {};

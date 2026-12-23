@@ -74,7 +74,10 @@ export function keepView(previous: Part, next: Part, current: Part): Part {
     selected &&
     legendNames(next).some((name) => selected[name] !== false)
   ) {
-    kept.legend = { ...(next.legend as Part), selected };
+    const choose = (legend: Part) => ({ ...legend, selected });
+    kept.legend = Array.isArray(next.legend)
+      ? next.legend.map(choose)
+      : choose(next.legend as Part);
   }
 
   const series = list(next.series);

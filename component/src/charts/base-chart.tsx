@@ -237,8 +237,8 @@ function BaseChart({
       ...(enableDataZoom
         ? {
             dataZoom: [
-              (options.yAxis as { type?: string } | undefined)?.type ===
-              "category"
+              ([options.yAxis].flat()[0] as { type?: string } | undefined)
+                ?.type === "category"
                 ? { type: "inside", yAxisIndex: 0 }
                 : { type: "inside", xAxisIndex: 0 },
             ],

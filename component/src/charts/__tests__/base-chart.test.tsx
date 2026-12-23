@@ -400,6 +400,14 @@ describe("BaseChart", () => {
       expect(applied.legend).toEqual({});
     });
 
+    it("keeps the legend choice on a list of legends", () => {
+      const [applied] = update(
+        bars([1], { legend: [{}] }),
+        bars([2], { legend: [{ top: 0 }] }),
+      );
+      expect(applied.legend).toEqual([{ top: 0, selected: { alpha: false } }]);
+    });
+
     it("keeps a map series' centre and zoom over changed values", () => {
       const map = (value: number) => ({
         series: [{ type: "map" as const, data: [{ name: "IT", value }] }],
@@ -444,12 +452,16 @@ describe("BaseChart", () => {
     ["category x", "category", "value", { type: "inside", xAxisIndex: 0 }],
     ["time x", "time", "value", { type: "inside", xAxisIndex: 0 }],
     ["horizontal bar", "value", "category", { type: "inside", yAxisIndex: 0 }],
+    [
+      "listed category y",
+      "value",
+      ["category"],
+      { type: "inside", yAxisIndex: 0 },
+    ],
   ] as const)("zooms only the data axis: %s", (_, x, y, expected) => {
+    const yAxis = typeof y === "string" ? { type: y } : [{ type: y[0] }];
     render(
-      <BaseChart
-        options={{ xAxis: { type: x }, yAxis: { type: y } }}
-        enableDataZoom
-      />,
+      <BaseChart options={{ xAxis: { type: x }, yAxis }} enableDataZoom />,
     );
     expect(mockSetOption.mock.calls[0][0].dataZoom).toEqual([expected]);
   });
