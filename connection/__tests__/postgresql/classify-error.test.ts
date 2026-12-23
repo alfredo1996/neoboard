@@ -67,6 +67,7 @@ describe("classifyPostgresError", () => {
       ["a missing column", "42703", 'column "category" does not exist'],
       ["a missing table", "42P01", 'relation "nope" does not exist'],
       ["a denied table", "42501", "permission denied for table users"],
+      ["a trigger's RAISE EXCEPTION", "P0001", "End date before start date"],
       ["a bad value", "22012", "division by zero"],
       // A blocked write answers 422 on every connector, as the graph
       // connector's Statement.AccessMode already did.
