@@ -168,7 +168,9 @@ describe("seeds only use palette ids that exist", () => {
       layout: {
         pages: {
           title: string;
-          widgets: { settings?: { chartOptions?: { colorPalette?: string } } }[];
+          widgets: {
+            settings?: { chartOptions?: { colorPalette?: string } };
+          }[];
         }[];
       };
     };
@@ -365,5 +367,43 @@ describe("docker/postgres/seed-neoboard.sql", () => {
       ),
     );
     expect(hiddenFromPicker(types)).toEqual([]);
+  });
+});
+
+// #2785 — the card reads rules from `settings.stylingConfig`, so a rule under
+// `chartOptions` never paints, and a tile must not name a default that isn't.
+describe("demo tiles show what they say", () => {
+  type Widget = {
+    id: string;
+    settings?: {
+      title?: string;
+      chartOptions?: Record<string, unknown>;
+      stylingConfig?: { enabled?: boolean; rules?: unknown[] };
+    };
+  };
+  const widgets: Widget[] = SHOWCASES.flatMap(({ jsonPath }) =>
+    (
+      readShowcase(jsonPath) as { layout: { pages: { widgets: Widget[] }[] } }
+    ).layout.pages.flatMap((page) => page.widgets),
+  );
+  const byId = (id: string) => widgets.find((w) => w.id === id)?.settings;
+
+  it("keeps every styling rule where the card reads it", () => {
+    expect(
+      widgets.filter((w) => w.settings?.chartOptions?.rules).map((w) => w.id),
+    ).toEqual([]);
+    expect(byId("cat-bar-vertical")?.stylingConfig).toMatchObject({
+      enabled: true,
+      rules: [{ operator: ">", value: 5000, color: "#ef4444" }],
+    });
+  });
+
+  // The default is `initialExpanded` in chart-options/json.ts, which this
+  // config cannot import (`@/` alias).
+  it("titles the untouched JSON tile with the real default depth", () => {
+    expect(byId("page-json-v-170")?.title).toBe("default (depth 1)");
+    expect(byId("page-json-md-169")?.chartOptions?.content).not.toMatch(
+      /fontSize|showCopyButton|theme \(/,
+    );
   });
 });

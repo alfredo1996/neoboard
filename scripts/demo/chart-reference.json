@@ -2805,7 +2805,7 @@
             "settings": {
               "title": "",
               "chartOptions": {
-                "content": "## JSON viewer — every option exhaustively demonstrated\n\nEach tile shows the same dataset with **one setting changed**. The tile title tells you what is different from default.\n\nDemonstrates: initialExpanded (depth 0/1/2/3), fontSize (sm/md/lg), showCopyButton, theme (dark/light).\n\n*Refresh the page to reset all parameters.*"
+                "content": "## JSON viewer — every option exhaustively demonstrated\n\nEach tile shows the same dataset with **one setting changed**. The tile title tells you what is different from default.\n\nDemonstrates: initialExpanded (depth 0/1/2/3).\n\n*Refresh the page to reset all parameters.*"
               }
             }
           },
@@ -2815,7 +2815,7 @@
             "connectionId": "conn_postgres_read",
             "query": "SELECT o.id, o.status, o.total::float AS total, to_char(o.created_at, 'YYYY-MM-DD HH24:MI') AS order_date, c.name AS customer, c.city FROM neoboard_demo_public.orders o JOIN neoboard_demo_public.customers c ON c.id = o.customer_id ORDER BY o.created_at DESC LIMIT 8",
             "settings": {
-              "title": "default (depth 2)",
+              "title": "default (depth 1)",
               "chartOptions": {}
             }
           },

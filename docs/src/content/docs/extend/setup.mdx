@@ -21,6 +21,7 @@ The CLI's local mode installs every package, generates `app/.env.local` with fre
 ```bash
 git clone https://github.com/alfredo1996/neoboard.git
 cd neoboard
+npm ci
 npm run cli:build
 node cli/dist/index.js init --mode local   # installs dependencies, writes app/.env.local
 node cli/dist/index.js start               # checks database health, runs migrations
