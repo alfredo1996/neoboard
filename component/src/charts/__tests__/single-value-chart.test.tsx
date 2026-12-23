@@ -334,12 +334,12 @@ describe("SingleValueChart", () => {
 // #2792: jsdom has no layout, so the figure's box and content widths are
 // stubbed; the content scales with the font, as text does.
 describe("SingleValueChart in a narrow card", () => {
-  function layout(box: number, textAt34: number) {
+  function layout(box: number, textAt34: number, hinting = 0) {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(box);
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
       function (this: HTMLElement) {
         const px = Number.parseFloat(this.style.fontSize) || 34;
-        return Math.ceil((textAt34 * px) / 34);
+        return Math.ceil((textAt34 * px) / 34 + (px < 34 ? hinting : 0));
       },
     );
     vi.spyOn(window, "getComputedStyle").mockReturnValue({
@@ -363,6 +363,14 @@ describe("SingleValueChart in a narrow card", () => {
       "text-ellipsis",
       "whitespace-nowrap",
     );
+  });
+
+  // Linux rounds each glyph's width per size, so text set at half the size is
+  // a little wider than half: one proportional step left 5px sticking out.
+  it("keeps shrinking while the smaller text is wider than its share", () => {
+    layout(177, 205, 5);
+    render(<SingleValueChart value="1234567" />);
+    expect(screen.getByTitle("1234567").style.fontSize).toBe("28px");
   });
 
   it("leaves room for descenders in the clipped figure", () => {

@@ -69,8 +69,14 @@ function useFitFigure(refitOn: string) {
       const { clientWidth, scrollWidth } = figure;
       if (scrollWidth <= clientWidth) return;
       const base = Number.parseFloat(getComputedStyle(figure).fontSize);
-      const size = Math.floor((base * clientWidth) / scrollWidth);
-      figure.style.fontSize = `${Math.max(MIN_FIGURE_PX, size)}px`;
+      let size = Math.floor((base * clientWidth) / scrollWidth);
+      // Text does not narrow exactly with its size (Linux rounds each glyph),
+      // so step down until it really fits.
+      do {
+        size = Math.max(MIN_FIGURE_PX, size);
+        figure.style.fontSize = `${size}px`;
+        size -= 1;
+      } while (size >= MIN_FIGURE_PX && figure.scrollWidth > clientWidth);
     };
     fit();
     // A frame later: resizing the observed element inside the callback raises
