@@ -340,6 +340,7 @@ const parametersState = {
     {
       field: string;
       value: unknown;
+      type?: string;
       source?: string;
       sourceType?: string;
       sourceWidgetId?: string;
@@ -1287,7 +1288,11 @@ describe("DashboardContainer — an embedded page names its domain in the header
       null,
     ],
   ])("an iframe widget %s", (_n, url, expected) => {
-    paramValues = { param_year: 2024, param_scheme: "javascript:alert(1)" };
+    // Keyed by bare name, as the store keys them (#2723).
+    parametersState.parameters = {
+      year: { field: "year", value: 2024, type: "text" },
+      scheme: { field: "scheme", value: "javascript:alert(1)", type: "text" },
+    };
     renderWithProviders(
       <DashboardContainer
         page={makePage([

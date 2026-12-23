@@ -87,7 +87,8 @@ vi.mock("@/components/chart-renderer", () => ({
 
 // Mock hooks
 const mockUseWidgetQuery = vi.fn();
-vi.mock("@/hooks/use-widget-query", () => ({
+vi.mock("@/hooks/use-widget-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-widget-query")>()),
   useWidgetQuery: (...args: unknown[]) => mockUseWidgetQuery(...args),
 }));
 

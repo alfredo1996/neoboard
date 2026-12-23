@@ -29,11 +29,25 @@ This widget does not use a query. Content is entered directly in the Chart Optio
 
 ## Options
 
-| Option           | Type | Default | Description                                                                                          |
-| ---------------- | ---- | ------- | ---------------------------------------------------------------------------------------------------- |
-| Markdown Content | text | (empty) | Markdown text to render. Supports headings, bold, italic, links, lists, code blocks, and blockquotes |
-| Text size        | select | Medium | Small (13px), Medium (14px) or Large (18px). Headings scale with it; code blocks and tables keep their size. In Style |
-| Alignment        | select | Left   | Left, Center or Right for paragraphs, headings, lists and blockquotes. Tables keep their column alignment and code blocks stay left. In Style |
+| Option           | Type   | Default | Description                                                                                                                                   |
+| ---------------- | ------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown Content | text   | (empty) | Markdown text to render. Supports headings, bold, italic, links, lists, code blocks, and blockquotes                                          |
+| Text size        | select | Medium  | Small (13px), Medium (14px) or Large (18px). Headings scale with it; code blocks and tables keep their size. In Style                         |
+| Alignment        | select | Left    | Left, Center or Right for paragraphs, headings, lists and blockquotes. Tables keep their column alignment and code blocks stay left. In Style |
+
+## Dashboard parameters
+
+Write `$param_<name>` in the content to show the current value of a [dashboard parameter](/using/parameters): `Selected: $param_cluster`. A list shows its items joined by commas, and an optional parameter with no value shows nothing. A name that no parameter holds stays as written.
+
+In the address of a link or an image, the value is percent-encoded. An address that starts with a value is the exception: the value is used as the whole address, so a parameter can hold `https://example.com/page`. After a host name, write a `/` before the value, so the value cannot extend the name.
+
+Elsewhere the value is shown on one line. It cannot add a link or an image of its own, or start a heading, list, quote, rule or code block, but formatting within the line, such as `**bold**`, does apply.
+
+A link can carry a filter to another dashboard: give it the address `/<dashboard id>?param_cluster=$param_cluster`. Some values need care there:
+
+- For a date range, pass `param_<name>_from=$param_<name>_from` and `param_<name>_to=$param_<name>_to`. For a number range, pass `_min` and `_max` the same way, both of them.
+- A multi-select does not carry over: several items arrive as one.
+- A number arrives as text. Write `n:` before the placeholder (`?param_year=n:$param_year`) to keep it a number. Do this only for a parameter that always has a value: an empty one would arrive as the text `n:`.
 
 ## Supported Markdown Syntax
 

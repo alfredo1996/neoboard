@@ -172,6 +172,13 @@ describe("MarkdownWidget", () => {
     }
   });
 
+  it.each([
+    ["a link", "[l](\u0001javascript:alert)"],
+    ["an image", "![a](\u0001 javascript:alert)"],
+  ])("sees the scheme behind a control character in %s (#2723)", (_n, md) => {
+    expect(parseMarkdown(md)).not.toMatch(/href=|src=/);
+  });
+
   it("sanitizes javascript: URLs in images", () => {
     render(<MarkdownWidget content="![alt](javascript:alert(1))" />);
     const container = screen.getByTestId("markdown-widget");

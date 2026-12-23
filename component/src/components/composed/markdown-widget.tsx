@@ -39,8 +39,10 @@ const ALIGN_CLASS = {
 function isSafeLinkUrl(url: string): boolean {
   // Strip ASCII tabs and newlines that browsers silently remove before parsing,
   // which could bypass protocol checks (e.g. "ja\tvascript:" → "javascript:")
+  // A browser also ignores leading control characters.
   const trimmed = url
     .replace(/[\t\n\r]/g, "")
+    .replace(/^[\s\p{Cc}]+/u, "")
     .trim()
     .toLowerCase();
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://"))

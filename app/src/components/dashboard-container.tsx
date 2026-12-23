@@ -9,6 +9,7 @@ import {
   useDrivenLabel,
   useSetLit,
 } from "./filter-lit-context";
+import { useCardParams } from "@/hooks/use-card-params";
 import { useFilterLit } from "@/hooks/use-filter-lit";
 import { useWidgetSourceLine } from "@/hooks/use-widget-source-line";
 import { interpolateTitle } from "@/lib/widget/interpolate-title";
@@ -37,10 +38,7 @@ import type {
   WidgetTemplate,
 } from "@/lib/db/schema";
 import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
-import {
-  useParameterStore,
-  useParameterValues,
-} from "@/stores/parameter-store";
+import { useParameterStore } from "@/stores/parameter-store";
 import { shouldShowRefreshButton } from "@/lib/query/resolve-cache-options";
 import { useWidgetRunStore } from "@/stores/widget-run-store";
 import {
@@ -108,14 +106,14 @@ function SourcedWidgetCard({
   // An embedded page runs no query: its source line is the page's domain.
   // Same substitution and values as the iframe's own src (card-container), so
   // the link opens the page shown; iframeSourceLink still refuses non-http(s).
-  const paramValues = useParameterValues();
+  const cardParams = useCardParams();
   const template = (
     widget.settings?.chartOptions as { url?: string } | undefined
   )?.url;
   const url =
     template === undefined
       ? undefined
-      : substituteParamsInUrl(template, paramValues);
+      : substituteParamsInUrl(template, cardParams);
   const driven = useDrivenLabel(widget.id);
   // While the body refetches under its old rows, the title and the source line
   // wait with them (#2369, owner 2026-10-30).
