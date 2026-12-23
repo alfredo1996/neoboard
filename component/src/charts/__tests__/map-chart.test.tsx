@@ -19,6 +19,7 @@ const emit = (event: string) => mapListeners.get(event)?.();
 const mockLayerGroup = {
   addTo: mockAddTo,
   clearLayers: mockClearLayers,
+  on: vi.fn<(event: string, fn: () => void) => void>(),
 };
 
 const mockCircleMarker = {
@@ -31,6 +32,7 @@ const mockCircleMarker = {
 const mockLatLngBounds = { isValid: () => true };
 
 const mockRemoveLayer = vi.fn();
+const mockFire = vi.fn();
 const mockAddAttribution = vi.fn();
 const mockRemoveAttribution = vi.fn();
 
@@ -43,6 +45,7 @@ vi.mock("leaflet", () => ({
       invalidateSize: mockInvalidateSize,
       remove: mockRemove,
       removeLayer: mockRemoveLayer,
+      fire: mockFire,
       attributionControl: {
         addAttribution: mockAddAttribution,
         removeAttribution: mockRemoveAttribution,
@@ -1118,6 +1121,16 @@ describe("MapChart", () => {
     };
     return opts.iconCreateFunction({ getChildCount: () => n }).options;
   };
+
+  // markercluster ignores a `moveend` that lands while its zoom animation
+  // runs, which left markers undrawn after a fit (#2782).
+  it("repeats the map's moveend once a cluster animation ends", () => {
+    render(<MapChart markers={[{ id: "1", lat: 1, lng: 1 }]} clusterMarkers />);
+    const [event, onEnd] = mockLayerGroup.on.mock.calls.at(-1) ?? [];
+    expect(event).toBe("animationend");
+    onEnd?.();
+    expect(mockFire).toHaveBeenCalledWith("moveend");
+  });
 
   it("draws the cluster count in the icon at the formula size", () => {
     const icon = clusterIcon(100);

@@ -386,6 +386,10 @@ function MapChart({
           })
         : L.layerGroup()
     ).addTo(map);
+    // A cluster group ignores `moveend` while its own zoom animation runs, so a
+    // fit that lands then leaves markers undrawn: repeat the event once it is
+    // done (#2782). A plain layer group never fires this.
+    layer.on("animationend", () => map.fire("moveend"));
     markersLayerRef.current = layer;
 
     validMarkers.forEach((m) => {
