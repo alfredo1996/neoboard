@@ -96,6 +96,31 @@ function show(canEdit = true, search = "") {
 }
 
 describe("ConceptsSection", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mockSave.mockResolvedValue({});
+    mockConcepts = { data: [CUSTOMER] };
+    mockTerms = {
+      graph: [
+        term({ key: "Person" }),
+        prop("Person", "email"),
+        prop("Person", "name"),
+        term({ key: "Secret", hidden: true }),
+        term({ key: "Store", orphaned: true }),
+        term({ kind: "relationship", key: "BOUGHT" }),
+      ],
+      sql: [
+        term({ key: "customers" }),
+        prop("customers", "email"),
+        prop("customers", "id"),
+        term({ key: "orders" }),
+        prop("orders", "customer_id"),
+        prop("orders", "note", { hidden: true }),
+      ],
+    };
+  });
+
   // jsdom has no layout: what lets a long schema.table name wrap is the class.
   it("lets a long entity or key name wrap before the Edit button (#2793)", () => {
     mockConcepts = { data: [CUSTOMER] };
@@ -130,31 +155,6 @@ describe("ConceptsSection", () => {
     fireEvent.click(edit);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(edit));
-  });
-
-  beforeEach(() => {
-    cleanup();
-    vi.clearAllMocks();
-    mockSave.mockResolvedValue({});
-    mockConcepts = { data: [CUSTOMER] };
-    mockTerms = {
-      graph: [
-        term({ key: "Person" }),
-        prop("Person", "email"),
-        prop("Person", "name"),
-        term({ key: "Secret", hidden: true }),
-        term({ key: "Store", orphaned: true }),
-        term({ kind: "relationship", key: "BOUGHT" }),
-      ],
-      sql: [
-        term({ key: "customers" }),
-        prop("customers", "email"),
-        prop("customers", "id"),
-        term({ key: "orders" }),
-        prop("orders", "customer_id"),
-        prop("orders", "note", { hidden: true }),
-      ],
-    };
   });
 
   describe("reading", () => {
