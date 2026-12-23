@@ -357,6 +357,20 @@ it("Cancel on Create API key puts focus back on its button (#2146)", () => {
   expect(create).toHaveFocus();
 });
 
+// #2795: the picker offers no past time. The route is what refuses one.
+it("starts the expiry picker at the next local minute (#2795)", () => {
+  vi.useFakeTimers({ now: new Date(2026, 0, 5, 9, 7, 30) });
+  mockKeys = [makeKey({})];
+  render(<ApiKeysPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+
+  expect(screen.getByLabelText(/Expires at/)).toHaveAttribute(
+    "min",
+    "2026-01-05T09:08",
+  );
+  vi.useRealTimers();
+});
+
 // #2217: required is the default, so only the expiry is marked, in words.
 it("names its two inputs and marks only the expiry as optional (#2217)", () => {
   mockKeys = [makeKey({})];

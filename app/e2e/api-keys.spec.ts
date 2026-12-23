@@ -68,6 +68,25 @@ test.describe("API Key management", () => {
     }
   });
 
+  test("refuses an expiry date in the past and says so (#2795)", async ({
+    page,
+  }) => {
+    await page
+      .getByRole("button", { name: "Create API key", exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#key-name").fill(`Past ${uid()}`);
+    await dialog.locator("#key-expires").fill("2020-01-01T00:00");
+    await dialog
+      .getByRole("button", { name: "Generate key", exact: true })
+      .click();
+
+    await expect(
+      dialog.getByText("Expiry date must be in the future", { exact: true }),
+    ).toBeVisible();
+  });
+
   test("should show the key in the list after creation", async ({ page }) => {
     const keyName = `E2E Key ${uid()}`;
     await page.getByRole("button", { name: "Create API key" }).first().click();

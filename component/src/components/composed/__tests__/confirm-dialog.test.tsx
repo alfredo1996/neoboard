@@ -390,3 +390,23 @@ describe("focusedMenuTrigger", () => {
     expect(focusedMenuTrigger()).toBeNull();
   });
 });
+
+// #2795: jsdom cannot lay text out, so the box is measured in the E2E
+// (connections.spec.ts); this pins the class it depends on. It is inherited, so
+// on the content it reaches a name in the title and one in the body.
+it("lets a long unbroken name wrap, in the title or the body (#2795)", () => {
+  render(
+    <ConfirmDialog
+      open
+      onOpenChange={vi.fn()}
+      action="Delete"
+      name="connection"
+      consequences={<p>{"a".repeat(80)}</p>}
+      onConfirm={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("alertdialog")).toHaveClass(
+    "[overflow-wrap:anywhere]",
+  );
+});

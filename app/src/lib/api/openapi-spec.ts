@@ -3914,7 +3914,7 @@ const SPEC = {
             type: "string",
             format: "date-time",
             description:
-              "Optional expiration, in UTC with a `Z` suffix (e.g. 2026-12-31T00:00:00Z); an offset such as +02:00 or a bare date answers 400. Omit for a non-expiring key.",
+              "Optional expiration, in UTC with a `Z` suffix (e.g. 2030-01-01T00:00:00Z); an offset such as +02:00, a bare date or a time already past answers 400. Omit for a non-expiring key.",
           },
         },
       },

@@ -157,3 +157,36 @@ export const CentredOnExit: Story = {
     }
   },
 };
+
+/** #2795 — a very long name wraps, so the box needs a height limit too. */
+export const LongNameStaysOnScreen: Story = {
+  // Open from the start, so it would cover the docs page.
+  tags: ["!autodocs"],
+  render: () => (
+    <AlertDialog defaultOpen>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Revoke {"n".repeat(6000)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            Anything that uses this key stops working.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction>Revoke</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  ),
+  play: async () => {
+    const box = await screen.findByRole("alertdialog");
+    // Layout sizes, not boxes on screen: the dialog is still scaling in.
+    await expect(box.scrollHeight).toBeGreaterThan(window.innerHeight);
+    await expect(box.offsetHeight).toBeLessThanOrEqual(window.innerHeight);
+    // Overflow that is only clipped would hide the buttons for good.
+    box.scrollTop = box.scrollHeight;
+    await expect(box.scrollTop).toBeGreaterThan(0);
+    // Script can scroll a hidden overflow, a wheel or a finger cannot.
+    await expect(getComputedStyle(box).overflowY).toBe("auto");
+  },
+};

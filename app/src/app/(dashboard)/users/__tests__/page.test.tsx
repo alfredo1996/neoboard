@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -27,6 +28,7 @@ const mockUpdateCanManageTools = vi.fn();
 const mockToast = vi.fn();
 const mockResetPassword = vi.fn();
 const mockDeleteUser = vi.fn();
+const mockCreateUser = vi.fn();
 // As TanStack v5: mutate's per-call callbacks fire for the LATEST call only.
 let latestDelete = 0;
 const deleteMutate = (
@@ -73,7 +75,7 @@ vi.mock("@/hooks/use-users", () => {
       isLoading: mockLoading,
       error: mockError,
     }),
-    useCreateUser: () => result(noop),
+    useCreateUser: () => result(mockCreateUser),
     useDeleteUser: () => ({
       ...result(mockDeleteUser),
       mutate: deleteMutate,
@@ -101,27 +103,32 @@ vi.mock("@neoboard/components", async () => {
       children,
       onClick,
       disabled,
+      type,
     }: {
       children?: React.ReactNode;
       onClick?: () => void;
       disabled?: boolean;
+      type?: "button";
     }) => (
-      <button onClick={onClick} disabled={disabled}>
+      <button type={type} onClick={onClick} disabled={disabled}>
         {children}
       </button>
     ),
     Input: ({
+      id,
       value,
       onChange,
       placeholder,
       "aria-label": ariaLabel,
     }: {
+      id?: string;
       value?: string;
       onChange?: React.ChangeEventHandler<HTMLInputElement>;
       placeholder?: string;
       "aria-label"?: string;
     }) => (
       <input
+        id={id}
         aria-label={ariaLabel}
         placeholder={placeholder}
         value={value}
@@ -145,11 +152,21 @@ vi.mock("@neoboard/components", async () => {
     ),
     Dialog: ({
       open,
+      onOpenChange,
       children,
     }: {
       open: boolean;
+      onOpenChange?: (open: boolean) => void;
       children?: React.ReactNode;
-    }) => (open ? <div role="dialog">{children}</div> : null),
+    }) =>
+      open ? (
+        <div
+          role="dialog"
+          onKeyDown={(e) => e.key === "Escape" && onOpenChange?.(false)}
+        >
+          {children}
+        </div>
+      ) : null,
     DialogContent: MockDialogContent,
     DialogHeader: Nothing,
     DialogTitle: Nothing,
@@ -209,7 +226,9 @@ vi.mock("@neoboard/components", async () => {
     EmptyState: ({ title }: { title: string }) => <p>{title}</p>,
     LoadingButton: Nothing,
     LoadingOverlay: Box,
-    PasswordInput: Nothing,
+    PasswordInput: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
+      <input {...props} type="password" />
+    ),
     CopyButton: Nothing,
     // As the real one: either button closes the dialog, confirm first runs
     // onConfirm, and focus goes back after the render that closes it.
@@ -278,6 +297,7 @@ beforeEach(() => {
   mockUpdateCanManageTools.mockReset();
   mockToast.mockReset();
   mockDeleteUser.mockReset();
+  mockCreateUser.mockReset();
   mockDeleteUser.mockResolvedValue({});
   latestDelete = 0;
   mockSetDisabled.mockResolvedValue({});
@@ -657,6 +677,79 @@ describe("UsersPage — where focus goes after a question (#2086)", () => {
 
     expect(screen.getByRole("heading", { name: "Users" })).toHaveFocus();
   });
+});
+
+// #2795: the next person at the screen must not find the typed password.
+describe("UsersPage — a closed Create user dialog forgets (#2795)", () => {
+  const typed = { Name: "Zed", Email: "zed@example.com", Password: "abc" };
+  const close = {
+    Cancel: () =>
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" })),
+    Escape: () =>
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }),
+  };
+
+  const openAndSubmit = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    for (const [label, value] of Object.entries(typed)) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  };
+
+  /** Opens the dialog again and reads what its three fields hold. */
+  const reopen = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+    return Object.keys(typed).map(
+      (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
+    );
+  };
+
+  it.each(["Cancel", "Escape"] as const)(
+    "%s: it opens again empty, without the old error",
+    async (how) => {
+      mockCreateUser.mockRejectedValue(new Error("too short"));
+      render(<UsersPage />);
+      openAndSubmit();
+      await screen.findByText("too short");
+
+      close[how]();
+
+      expect(reopen()).toEqual(["", "", ""]);
+      expect(screen.queryByText("too short")).not.toBeInTheDocument();
+    },
+  );
+
+  // The dialog is open again when the old request answers.
+  it.each(["refused", "accepted"])(
+    "leaves a reopened form alone when the cancelled create is %s",
+    async (answer) => {
+      let succeed!: (user: { name: string }) => void;
+      let refuse!: (e: Error) => void;
+      mockCreateUser.mockReturnValue(
+        new Promise((resolve, reject) => {
+          succeed = resolve;
+          refuse = reject;
+        }),
+      );
+      render(<UsersPage />);
+      openAndSubmit();
+      close.Cancel();
+      reopen();
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "Next" },
+      });
+
+      await act(async () =>
+        answer === "refused"
+          ? refuse(new Error("too short"))
+          : succeed({ name: "Zed" }),
+      );
+
+      expect(screen.getByLabelText("Name")).toHaveValue("Next");
+      expect(screen.queryByText("too short")).not.toBeInTheDocument();
+    },
+  );
 });
 
 // #2146: Create User and Temporary Password have no Trigger either.
