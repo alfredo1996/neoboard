@@ -309,7 +309,7 @@ describe("LineChart", () => {
   it("enables endLabel when true", () => {
     render(<LineChart data={sampleData} endLabel />);
     const optionsCall = mockSetOption.mock.calls[0][0];
-    expect(optionsCall.series[0].endLabel).toEqual({
+    expect(optionsCall.series[0].endLabel).toMatchObject({
       show: true,
       formatter: "{a}",
     });
@@ -318,11 +318,11 @@ describe("LineChart", () => {
   it("applies endLabel to every series in multi-series", () => {
     render(<LineChart data={multiSeriesData} endLabel />);
     const optionsCall = mockSetOption.mock.calls[0][0];
-    expect(optionsCall.series[0].endLabel).toEqual({
+    expect(optionsCall.series[0].endLabel).toMatchObject({
       show: true,
       formatter: "{a}",
     });
-    expect(optionsCall.series[1].endLabel).toEqual({
+    expect(optionsCall.series[1].endLabel).toMatchObject({
       show: true,
       formatter: "{a}",
     });

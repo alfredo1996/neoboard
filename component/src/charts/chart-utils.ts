@@ -769,9 +769,18 @@ export function parseReferenceLines(
 interface MarkLineDatum {
   xAxis?: number;
   yAxis?: number;
-  label: { formatter: string; position: "insideEndTop" | "end" };
+  label: {
+    formatter: string;
+    position: "insideEndTop" | "start";
+    distance: [number, number];
+    width?: number;
+    overflow?: "truncate";
+  };
   lineStyle: { color: string; type: "dashed" };
 }
+
+/** Height of one row of reference labels above a horizontal chart. */
+export const REF_LABEL_ROW = 14;
 
 /**
  * Build ECharts markLine data from reference lines.
@@ -784,23 +793,39 @@ interface MarkLineDatum {
  *
  * The label follows the axis because the line's orientation does.
  * `insideEndTop` renders rotated 90 degrees on a vertical line, so the X case
- * uses `end` — unrotated, just above the line. GanttChart has anchored on the
+ * uses an end point — unrotated, just above the line. GanttChart has anchored on the
  * value axis this way since it was written (gantt-chart.tsx).
+ *
+ * No two labels can print over each other, wherever the lines fall, because
+ * each has its own place (#2778): a column of the plot, the last one at its
+ * right end, or, on a horizontal chart, a row above it. `room` is what long
+ * labels are truncated to fit: the plot width for columns, the card width for
+ * rows. 0 (not measured) leaves them whole.
  */
 export function buildMarkLineFromRefs(
   lines: ReferenceLine[],
   axis: "x" | "y" = "y",
+  room = 0,
 ) {
   if (!lines.length) return undefined;
   const onX = axis === "x";
+  const column = Math.floor(room / lines.length);
+  const width = onX ? Math.round(room / 3) : column - 10;
   return {
     silent: true,
     symbol: "none",
-    data: lines.map((line): MarkLineDatum => ({
+    data: lines.map((line, i): MarkLineDatum => ({
       ...(onX ? { xAxis: line.value } : { yAxis: line.value }),
       label: {
         formatter: line.label ?? String(line.value),
-        position: onX ? "end" : "insideEndTop",
+        // "start" is the top: the horizontal bar's category axis is inverse,
+        // which flips a vertical markLine too (#2778).
+        position: onX ? "start" : "insideEndTop",
+        // [along the line, away from it], in px; 5 is ECharts' own gap.
+        distance: onX
+          ? [5, 5 + i * REF_LABEL_ROW]
+          : [5 + (lines.length - 1 - i) * column, 5],
+        ...(room ? { width, overflow: "truncate" as const } : {}),
       },
       lineStyle: {
         color: line.color ?? "#888",
@@ -808,6 +833,31 @@ export function buildMarkLineFromRefs(
       },
     })),
   };
+}
+
+/**
+ * Value-axis options that stretch the extent to the reference values. ECharts
+ * ignores a markLine when it sizes an axis, so a target above the data was
+ * dropped (#2778). `dataMin`/`dataMax` join the data extent, so the axis
+ * still ends on a round tick.
+ */
+export function refAxisExtent(lines: ReferenceLine[]) {
+  if (!lines.length) return {};
+  const values = lines.map((line) => line.value);
+  return { dataMin: Math.min(...values), dataMax: Math.max(...values) };
+}
+
+/**
+ * Where a value sits along a value axis that shows `values` and zero: 0 at the
+ * low end, 1 at the high end.
+ *
+ * ponytail: estimated from the data. ECharts rounds the last tick up, so the
+ * real spot is a little nearer zero; read the drawn axis if that ever matters.
+ */
+export function axisShare(values: number[]) {
+  const min = values.reduce((low, v) => Math.min(low, v), 0);
+  const max = values.reduce((high, v) => Math.max(high, v), 0);
+  return (value: number) => (value - min) / (max - min || 1);
 }
 
 /**
