@@ -86,6 +86,22 @@ describe("TimeAgo", () => {
     expect(screen.getByText("10m ago")).toBeInTheDocument();
   });
 
+  it("recomputes the text as soon as date changes, and keeps ticking (#1291)", () => {
+    const { rerender } = render(
+      <TimeAgo date="2025-06-15T09:00:00Z" showTooltip={false} />,
+    );
+    expect(screen.getByText("3h ago")).toBeInTheDocument();
+
+    // No timer runs: the new date alone must change the text.
+    rerender(<TimeAgo date="2025-06-15T11:59:00Z" showTooltip={false} />);
+    expect(screen.getByText("1m ago")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+    expect(screen.getByText("2m ago")).toBeInTheDocument();
+  });
+
   it("renders with tooltip by default", () => {
     const date = new Date("2025-06-15T11:55:00Z");
     render(<TimeAgo date={date} />);

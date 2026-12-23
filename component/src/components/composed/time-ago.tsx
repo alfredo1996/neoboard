@@ -44,7 +44,11 @@ function formatFullDate(date: Date): string {
   });
 }
 
-function TimeAgo({ date, className, showTooltip = true }: TimeAgoProps) {
+function TimeAgo({
+  date,
+  className,
+  showTooltip = true,
+}: Readonly<TimeAgoProps>) {
   const dateObj = React.useMemo(() => {
     if (date instanceof Date) return date;
     return new Date(date);
@@ -55,18 +59,16 @@ function TimeAgo({ date, className, showTooltip = true }: TimeAgoProps) {
   // then throw RangeError and crash the surrounding render. (#component-review)
   const valid = !Number.isNaN(dateObj.getTime());
 
-  const [timeAgo, setTimeAgo] = React.useState(() =>
-    valid ? formatTimeAgo(dateObj) : "",
-  );
+  // The text is computed in render, so a new `date` shows at once (#1291); the
+  // interval only asks for a re-render every minute.
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
     if (!valid) return;
-    const interval = setInterval(() => {
-      setTimeAgo(formatTimeAgo(dateObj));
-    }, 60000); // Update every minute
+    const interval = setInterval(tick, 60000);
 
     return () => clearInterval(interval);
-  }, [dateObj, valid]);
+  }, [valid]);
 
   if (!valid) {
     return (
@@ -79,7 +81,7 @@ function TimeAgo({ date, className, showTooltip = true }: TimeAgoProps) {
   // as the visual affordance.
   const content = (
     <time dateTime={dateObj.toISOString()} className={cn("text-sm", className)}>
-      {timeAgo}
+      {formatTimeAgo(dateObj)}
       {showTooltip && (
         <span className="sr-only"> ({formatFullDate(dateObj)})</span>
       )}
