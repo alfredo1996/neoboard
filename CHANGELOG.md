@@ -10,6 +10,78 @@ NeoBoard versioning resets at **1.0.0**.
 > 1.0.0 to 1.6.0 were never tagged or published: each was a release branch consolidated into `dev`, and the date
 > beside it, where there is one, is the date of that consolidation.
 
+## [1.10.2] — 2026-12-24 — Interaction fixes
+
+NeoBoard 1.10.2 fixes what an audit of every click, filter, form and chart in 1.10.1 turned up: charts and maps keep your view across refreshes, dependent filters and forms no longer hold old values, click actions work on every chart that offers them, and an unsaved edit is never lost without a question. It has no new migrations.
+
+### Added
+
+- **`$param_<name>` works in markdown and embedded-page cards.** Text, links and addresses take the filter's value, dates and lists included. A value cannot add a link, an image or a heading of its own to the card (#2723).
+- **Links, bold, code and images render inside markdown table cells**, and `\|` prints a pipe instead of splitting the cell (#2796).
+
+### Changed
+
+- **A query that hits the timeout runs once and says so.** The card reads "The query timed out after N s." with a Retry button, instead of running the query again and then blaming the queue (#2781).
+- **A form write is not sent twice after a dropped connection or a slow queue.** The API no longer answers 408, which browsers re-send on their own, and a Neo4j write runs in one transaction that the driver does not repeat. When a write may or may not have been saved, the form says so (#2803).
+- **Tables with column resizing fit their columns to the content** until you drag an edge; from then on the edge follows the pointer. Double-click, Home or Escape on an edge resets every column (#2789).
+- **A gauge takes its palette**, and long values and names fit on gauge, donut, radar and single value: they wrap, shrink or end in an ellipsis instead of being cut at the card's edge. The full single value is in its tooltip (#2792).
+- **Vertical Sankey labels stay apart and on the card**, the chart uses the card's full width, and nodes can no longer be dragged (#2786).
+- **Zooming a chart moves only its category or time axis**, so points no longer disappear while you zoom (#2777).
+- **A map zooms out as far as Min Zoom says**, and a new map's Min Zoom is 0 instead of 2 (#2782).
+- **Edit on a connection is offered only to its owner**, the only one who can save it. Test, Duplicate and Delete are unchanged (#2791).
+- **A newer version of an open dashboard is announced by a message that closes itself**, only while the page is open and never for your own saves. It replaces the banner (#2790).
+
+### Fixed
+
+**Charts and maps**
+
+- **Charts keep their zoom, pan, legend choice and tooltip across refreshes** and resizes (#2777).
+- **A map keeps the pan and zoom you set across refreshes**, and redraws nothing when the data is the same (#2773). It also fits its card when you come back to its page, and draws no box around a clicked shape (#2782).
+- **Threshold colours, axis titles, end labels and reference lines show where they should** on line and bar charts, and stacked values sit inside their own segment (#2778).
+- **A line chart uses a time axis only for real dates.** Labels such as `Store 1` no longer give an empty chart, and month numbers no longer show as clock times (#2797).
+- **A graph draws the nodes inside lists**, full screen opens the graph you were looking at, and expanding a node no longer recolours the labels (#2788).
+- **True/false table columns sort**, and a ticked row stays ticked on its own record after a refresh (#2789).
+- **A Single Value offers CSV export alone**, since PNG and SVG did nothing, and an SVG export has the theme's background, so a dark chart is readable on a white page (#2798).
+
+**Click actions, filters and forms**
+
+- **A click on a map marker, a Sankey node or a highlighted bar does what its rule says**, and a country with no data no longer sets the filter (#2783).
+- **A dependent filter is cleared when its parent changes**, even if its page was never opened. A click action that sets both keeps both (#2780).
+- **A form can be submitted again.** After a submit its fields go back to the dashboard's current values, a cascading form shows its success message, and a relative date sends its start and end as `param_<name>_from` and `param_<name>_to` (#2779).
+- **A waiting card names the filter to pick**, Refresh starts a Manual Run card, and Test query in the Widget Library says which values a query needs instead of reporting a failure (#2799).
+- **The date range calendar stays on screen**, a hovered month stays readable, and a long chip fits its field (#2787).
+
+**Editing**
+
+- **Unsaved widget edits are never lost without a question**, on Back and reload too, and a refused save or share says why (#2790).
+- **Number fields in widget rules keep what you type**, the open settings section is marked, and a long query error stays inside its box (#2794).
+- **A long dropdown list in the widget editor scrolls** with the wheel, the trackpad and touch (#2774).
+- **The Build window keeps its layout when it shows the query**, tells tables outside `public` apart on the map, and never shows an old run time (#2784). Names on its map can be clicked (#2788).
+- **On the Model page, Enter saves a name and Escape cancels it**, a connection's Model link opens at its section, and the same file can be picked again after a preview (#2793).
+- **The connection dialog never shows an old test result or error** (#2791).
+
+**NeoDash import**
+
+- **An imported query that passes parameters to an APOC sub-query works**: the parameter map's key is renamed with the parameter (#2750).
+- **An imported parameter saved as `{}` or as a date no longer shows `[object Object]`**, and its widgets load on first open. A saved date and time keeps only its date, and the import report says so (#2751).
+
+**Administration, accessibility and docs**
+
+- **An API key cannot be created already expired**, a user form you close forgets what was typed, and long names wrap in confirmations (#2795).
+- **Every dropdown, and the search box inside it, has a name for screen readers** (#1676).
+- **A relative time such as "5 minutes ago" updates as soon as its date changes** (#1291).
+- **The Quick start works on a fresh clone**, and the docs pages that described an older app match it again (#2785).
+
+### Upgrading
+
+- No new migrations: nothing to run. The Helm chart's `appVersion` is 1.10.2.
+- **API clients:** no NeoBoard error answers 408 or `REQUEST_TIMEOUT` any more. A query that hits the timeout answers 504 `QUERY_TIMEOUT`; a queue timeout or a dropped database connection answers 503 `SERVICE_UNAVAILABLE` with `details.reason`; a model provider timeout answers 504 `PROVIDER_TIMEOUT` (#2781, #2803). A Neo4j statement the role may not run, and a PostgreSQL `RAISE EXCEPTION`, answer 422 instead of 500 (#2803). `POST /api/keys` refuses an `expiresAt` that is not in the future with a 400 (#2795).
+- A Neo4j form write that meets a deadlock or a cluster leader change now fails with a message instead of being tried again by the driver (#2803).
+- A dashboard already imported from NeoDash keeps its old queries and defaults. Import it again to get the fixes (#2750, #2751).
+- A markdown card that already contains the text `$param_<name>` now shows the filter's value there. When a parameter is the start of a link or image address, whoever shares a link to the dashboard chooses that address, so write the site's own address in the card and use the parameter after it (#2723).
+- A click rule on a map that uses a column named `id` or `label` now gets that column's value, not the marker's index or text (#2783).
+- A saved map keeps its stored Min Zoom. If it is 2, set it to 0 to zoom out further (#2782).
+
 ## [1.10.1] — 2026-12-22 — Chart polish and filter fixes
 
 NeoBoard 1.10.1 is the polish release after 1.10: charts read the same way in light and dark, the filter bar shows the right label sooner, a PostgreSQL Model reaches every schema the role can read, and the one-line installer and CLI say what they need. It has no new migrations.
