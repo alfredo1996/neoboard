@@ -1195,6 +1195,27 @@ describe("ConnectionsPage — kit rows (#2254)", () => {
     expect(row.queryAllByRole("menuitem")).toHaveLength(0);
   });
 
+  // #2791: PATCH matches on the owner, so it answers an admin 404.
+  it.each([
+    { isOwner: true, edit: 1 },
+    { isOwner: false, edit: 0 },
+  ])(
+    "offers an admin Edit only on a connection they own (isOwner: $isOwner)",
+    ({ isOwner, edit }) => {
+      mockRole = "admin";
+      mockConnections = rows(1, { isOwner });
+      render(<ConnectionsPage />);
+      const row = rowOf("conn-1");
+      const count = (role: string, name: RegExp) =>
+        row.queryAllByRole(role, { name }).length;
+      expect(count("menuitem", /Edit/)).toBe(edit);
+      // The row's name opens the same form.
+      expect(count("button", /^conn-1$/)).toBe(edit);
+      expect(count("menuitem", /Test Connection/)).toBe(1);
+      expect(count("menuitem", /Delete/)).toBe(1);
+    },
+  );
+
   // #2328: the server refuses a reader every management call.
   it("offers a reader no New connection, no first-connection button and a Model link and no menu on a connection they still own", () => {
     mockRole = "reader";

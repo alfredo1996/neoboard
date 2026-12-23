@@ -306,11 +306,13 @@ describe("DashboardConnectionDialog — target picker", () => {
     expect(apply).toBeEnabled();
   });
 
-  it("reports when no compatible target exists", () => {
+  it("reports when no compatible target exists, by the connector's label", () => {
     mockConnections = [NEO, PG];
     renderDialog();
     pickSource("neo-1");
-    expect(screen.getByText(/No other neo4j connections/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/No other Graph Store connections/),
+    ).toBeInTheDocument();
   });
 
   it("names the widget count and the dashboard in the confirmation copy", () => {

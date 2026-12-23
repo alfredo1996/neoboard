@@ -234,8 +234,9 @@ export function DashboardConnectionDialog({
               {targets.length === 0 ? (
                 <Alert>
                   <AlertDescription>
-                    No other {sourceType ?? ""} connections available. Create
-                    one first.
+                    No other{" "}
+                    {sourceType && `${connectorLabel(connectors, sourceType)} `}
+                    connections available. Create one first.
                   </AlertDescription>
                 </Alert>
               ) : (

@@ -60,6 +60,23 @@ type InlineTestResult = Awaited<
   ReturnType<ReturnType<typeof useTestInlineConnection>["mutateAsync"]>
 >;
 
+/** The errors of the fields `next` left as they were: the rest are stale. */
+function errorsStillStanding(
+  errors: ConnectionFormErrors,
+  form: ConnectionFormState,
+  next: ConnectionFormState,
+): ConnectionFormErrors {
+  const own = { ...errors.own };
+  if (next.name !== form.name) delete own.name;
+  if (next.maxRows !== form.maxRows) delete own.maxRows;
+  const config = Object.fromEntries(
+    Object.entries(errors.config).filter(
+      ([key]) => next.config[key] === form.config[key],
+    ),
+  );
+  return { own, config };
+}
+
 const BODY = "min-h-0 flex-1 space-y-4 overflow-y-auto py-4";
 
 function initialName(target: ConnectionDialogTarget): string {
@@ -132,7 +149,12 @@ function FormStep({
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<ConnectionFormErrors>();
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<InlineTestResult | null>(null);
+  // Kept with the values it was run on: once one of them changes, even while
+  // the test is still in flight, the result says nothing about the form.
+  const [test, setTest] = useState<{
+    of: ConnectionFormState["config"];
+    result: InlineTestResult;
+  } | null>(null);
   const createConnection = useCreateConnection();
   const updateConnection = useUpdateConnection();
   const testInline = useTestInlineConnection();
@@ -147,6 +169,11 @@ function FormStep({
   const requiredMissing = connector.fields.some(
     (field) => field.required && config[field.key] === undefined,
   );
+
+  function handleChange(next: ConnectionFormState) {
+    setForm(next);
+    setErrors((found) => found && errorsStillStanding(found, form, next));
+  }
 
   async function handleSubmit(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -177,22 +204,24 @@ function FormStep({
   }
 
   async function handleTestInline() {
-    setTestResult(null);
+    setTest(null);
     const found = connectionFormErrors(connector, form, target.mode);
     // A test needs a valid config, not a name.
     if (Object.keys(found.config).length > 0 || found.own.maxRows) {
       setErrors(found);
       return;
     }
+    const of = form.config;
     try {
-      setTestResult(
-        await testInline.mutateAsync({
-          type: connector.type,
-          config,
-        }),
-      );
+      setTest({
+        of,
+        result: await testInline.mutateAsync({ type: connector.type, config }),
+      });
     } catch {
-      setTestResult({ success: false, error: "Connection test failed" });
+      setTest({
+        of,
+        result: { success: false, error: "Connection test failed" },
+      });
     }
   }
 
@@ -225,7 +254,7 @@ function FormStep({
           connector={connector}
           mode={target.mode}
           value={form}
-          onChange={setForm}
+          onChange={handleChange}
           errors={errors}
         />
       </div>
@@ -234,7 +263,9 @@ function FormStep({
           <AlertDescription>{saveError}</AlertDescription>
         </Alert>
       )}
-      {testResult && <TestResult result={testResult} connector={connector} />}
+      {test?.of === form.config && (
+        <TestResult result={test.result} connector={connector} />
+      )}
       <DialogFooter className="mt-4 shrink-0 border-t pt-4">
         <Button type="button" variant="secondary" onClick={onClose}>
           Cancel

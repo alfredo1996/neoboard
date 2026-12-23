@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import {
   fixtureDescriptor,
   FIXTURE_SECRETS,
@@ -153,6 +159,59 @@ describe("ConnectionDialog — create", () => {
 
     expect(byId("conn-endpoint-error")).toHaveTextContent(/acme:/);
     expect(testInlineMutate).not.toHaveBeenCalled();
+  });
+
+  // #2791: what was said about the old values must not stay beside new ones.
+  it("drops a changed field's error, and only that one", () => {
+    open({ mode: "create", type: TYPE });
+    type("conn-endpoint", "https://host/book");
+    type("conn-api-token", "t");
+    click("Create");
+    type("conn-endpoint", "acme://host/book");
+
+    expect(byId("conn-endpoint-error")).toBeNull();
+    expect(byId("conn-name-error")).toBeInTheDocument();
+  });
+
+  it("keeps Advanced Settings open while the field whose error opened it is corrected", () => {
+    open({ mode: "create", type: TYPE });
+    click(/Advanced Settings/);
+    type("conn-max-rows", "1");
+    click(/Advanced Settings/);
+    click("Create");
+    type("conn-max-rows", "20");
+
+    expect(byId("conn-max-rows")).toBeInTheDocument();
+    expect(byId("conn-max-rows-error")).toBeNull();
+  });
+
+  it("drops the test result when a tested field changes, not when the name does", async () => {
+    testInlineMutate.mockResolvedValue({ success: true });
+    open({ mode: "create", type: TYPE });
+    type("conn-endpoint", "acme://host/book");
+    type("conn-api-token", "t");
+    click("Test Connection");
+    expect(await screen.findByText("Connection successful!")).toBeVisible();
+
+    type("conn-name", "Books");
+    expect(screen.getByText("Connection successful!")).toBeVisible();
+    type("conn-api-token", "wrong");
+    expect(screen.queryByText("Connection successful!")).toBeNull();
+  });
+
+  it("does not show a result that lands after its values were changed", async () => {
+    let land!: (result: { success: boolean }) => void;
+    testInlineMutate.mockReturnValue(
+      new Promise((resolve) => (land = resolve)),
+    );
+    open({ mode: "create", type: TYPE });
+    type("conn-endpoint", "acme://host/book");
+    type("conn-api-token", "t");
+    click("Test Connection");
+    type("conn-endpoint", "acme://other/book");
+    await act(async () => land({ success: true }));
+
+    expect(screen.queryByText("Connection successful!")).toBeNull();
   });
 
   it("shows a failed test's error with its hint, and a thrown one as a failure", async () => {

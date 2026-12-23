@@ -296,6 +296,16 @@ test.describe
         has: page.getByRole("button", { name: "Connection actions" }),
       });
     await card.getByRole("button", { name: "Connection actions" }).click();
+    // #2791: editing stays with the owner — PATCH would answer this admin 404.
+    await expect(
+      page.getByRole("menuitem", { name: "Delete…", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Edit", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      card.getByRole("button", { name: connectionName, exact: true }),
+    ).toHaveCount(0);
     await page.getByRole("menuitem", { name: /Test Connection/ }).click();
     // The positive end state, not the absence of an error (#1748).
     await expect(
