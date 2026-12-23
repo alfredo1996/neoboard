@@ -1635,6 +1635,50 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
     expect(submitted()).toMatchObject({ param_town: "IT-town" });
   });
 
+  it.each([
+    ["its parent leaves the form", [fields[1]]],
+    ["it is re-pointed to one", [region, child("town", "zone")]],
+  ])(
+    "keeps a child the dashboard is now the parent of: %s",
+    (_what, edited) => {
+      externalParams = { ...defaults, zone: "z" };
+      const { rerender } = render(form([fields[0], fields[1], region]));
+
+      rerender(form(edited));
+
+      expect(submitted()).toMatchObject({ param_town: "IT-town" });
+    },
+  );
+
+  it("never puts the dashboard's child under the user's parent when its type changes in the editor", () => {
+    externalParams = { country: "IT", town: "IT-town" };
+    const town = child("town", "country");
+    const { rerender } = render(
+      form([fields[0], { ...town, parameterType: "select" }]),
+    );
+    pick("country", "FR");
+    pick("town", "FR-town");
+
+    rerender(form([fields[0], town]));
+
+    expect(submitted()).toMatchObject({
+      param_country: "FR",
+      param_town: null,
+    });
+  });
+
+  it.each(["select", "multi-select"] as const)(
+    "empties a %s with a parent when the parent changes",
+    (parameterType) => {
+      externalParams = { country: "IT", town: "IT-town" };
+      render(form([fields[0], { ...child("town", "country"), parameterType }]));
+
+      pick("country", "FR");
+
+      expect(submitted()).toMatchObject({ param_town: null });
+    },
+  );
+
   // The editor keeps the parent's name when a field stops being cascading.
   it("a slider with a leftover parent name keeps its range when that parent changes", () => {
     const rating = makeField({

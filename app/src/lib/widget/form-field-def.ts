@@ -71,11 +71,11 @@ const parentOf = (field: FormFieldDef) =>
 
 /**
  * The one cascade rule, applied to each field after its parent (#2779):
- * - a cascading field under an empty parent holds nothing; a parent that is not
- *   a field of the form is the dashboard's, and never empties it;
- * - a child whose parent changed from `before` to `after`, or that was
- *   `repointed` to another parent, takes the value `given` with that change,
- *   else nothing.
+ * - a cascading field under an empty parent holds nothing;
+ * - a child whose parent changed from `before` to `after`, or that the editor
+ *   `edited` to another parent or type, takes the value `given` with that
+ *   change, else nothing.
+ * A parent that is not a field of the form is the dashboard's: no rule applies.
  * Either way the value is no longer the viewer's, so the child leaves `touched`.
  */
 export function cascade(
@@ -84,7 +84,7 @@ export function cascade(
   after: Record<string, unknown>,
   given: Record<string, unknown> = {},
   touched?: Set<string>,
-  repointed?: Set<string>,
+  edited?: Set<string>,
 ): Record<string, unknown> {
   const next = { ...after };
   const byName = new Map(fields.map((f) => [f.parameterName, f]));
@@ -96,13 +96,12 @@ export function cascade(
     if (!parent || settled.has(name)) return;
     settled.add(name);
     const above = byName.get(parent);
-    if (above) settle(above);
+    if (!above) return;
+    settle(above);
     const orphan =
-      above !== undefined &&
       field.parameterType === "cascading-select" &&
       comparable(next[parent]) === "";
-    const kept =
-      !repointed?.has(name) && sameValue(before[parent], next[parent]);
+    const kept = !edited?.has(name) && sameValue(before[parent], next[parent]);
     if (!orphan && kept) return;
     next[name] = orphan ? undefined : given[name];
     touched?.delete(name);
@@ -147,22 +146,21 @@ export function seedFormValues(
   const next: Record<string, unknown> = {};
   // What this change brought: a moved parameter, or a field new to the form.
   const given: Record<string, unknown> = {};
-  const repointed = new Set<string>();
+  const edited = new Set<string>();
   for (const field of fields) {
     const { parameterName: name, parentParameterName: parent } = field;
     const old = fieldsSeen.get(name) ?? field;
-    // Re-pointed in the editor: the old value belongs to the old parent.
-    if (old.parentParameterName !== parent) repointed.add(name);
+    const retyped = old.parameterType !== field.parameterType;
+    // Edited: the old value belongs to the old parent, or has the old type's
+    // shape.
+    if (retyped || old.parentParameterName !== parent) edited.add(name);
     const isNew = !Object.hasOwn(prev, name);
     if (moved.has(name) || isNew) given[name] = start[name];
-    // Another type in the editor: the old value has the old type's shape.
     const restarts =
-      isNew ||
-      old.parameterType !== field.parameterType ||
-      (moved.has(name) && !touched.has(name));
+      isNew || retyped || (moved.has(name) && !touched.has(name));
     next[name] = restarts ? start[name] : prev[name];
   }
-  return cascade(fields, prev, next, given, touched, repointed);
+  return cascade(fields, prev, next, given, touched, edited);
 }
 
 /** Build the params object to send to the write-query API. */
