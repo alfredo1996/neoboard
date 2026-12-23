@@ -242,6 +242,7 @@ describe("FormWidgetRenderer — a form the page no longer matches asks for a re
 
     expect(screen.getByText(/changed since this page loaded/i)).toBeDefined();
     expect(screen.queryByText("Widget not found")).toBeNull();
+    expect(screen.getByText("Reloading clears what you typed.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });

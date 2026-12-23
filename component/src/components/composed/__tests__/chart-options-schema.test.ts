@@ -298,6 +298,13 @@ describe("getDefaultChartSettings", () => {
     expect(manual?.category).toBe("Refresh");
   });
 
+  // #2799: a parameter change does not bring the Run Query button back.
+  it("Manual Run's help says a later parameter change runs the query again", () => {
+    const manual = getChartOptions("bar").find((o) => o.key === "manualRun");
+    expect(manual?.help).toContain("runs the query again");
+    expect(`${manual?.help} ${manual?.description}`).not.toMatch(/reset/i);
+  });
+
   it("behavior options default to false", () => {
     const defaults = getDefaultChartSettings("bar");
     expect(defaults.showRefreshButton).toBe(false);

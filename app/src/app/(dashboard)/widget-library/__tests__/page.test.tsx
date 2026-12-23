@@ -51,6 +51,7 @@ type Template = Omit<(typeof BASE_TEMPLATES)[number], "tags"> & {
   description?: string;
   connectionId?: string;
   toolNames?: string[];
+  params?: Record<string, unknown>;
 };
 let templates: Template[] = BASE_TEMPLATES;
 let connections: { id: string; name: string }[] = [];
@@ -324,6 +325,48 @@ describe("WidgetLibraryPage — Test query behind a proxy (#2480)", () => {
         }),
       ),
     );
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("WidgetLibraryPage — Test query on a template with filters (#2799)", () => {
+  const query = "MATCH (p) WHERE p.g = $param_g AND p.n = $param_n RETURN p";
+
+  const needs = (names: string) => ({
+    title: "Needs a filter value",
+    description: expect.stringContaining(
+      `uses ${names}, which has no value here. The query was not run.`,
+    ),
+  });
+
+  it.each([
+    ["names both and sends nothing", {}, needs("$param_g, $param_n"), 0],
+    [
+      "names only the one with no value",
+      { param_g: "a" },
+      needs("$param_n"),
+      0,
+    ],
+    [
+      "sends a template that holds every value",
+      { param_g: "a", param_n: 0 },
+      { title: "Query executed successfully" },
+      1,
+    ],
+  ])("%s", async (_name, params, shown, sent) => {
+    templates = [
+      { ...BASE_TEMPLATES[0], connectionId: "c1", query, params } as Template,
+    ];
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ data: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WidgetLibraryPage />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Test query" }));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenLastCalledWith(
+        expect.objectContaining(shown),
+      ),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(sent);
     vi.unstubAllGlobals();
   });
 });

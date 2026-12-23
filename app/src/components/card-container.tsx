@@ -18,7 +18,7 @@ import type { DashboardWidget, StylingConfig } from "@/lib/db/schema";
 import type { ParameterSourceMap } from "@/lib/parameter/collect-parameter-names";
 import type { ColorScaleConfig } from "@neoboard/components";
 import { waitingText as waitingTextFor } from "@/lib/widget/waiting-text";
-import { paramLabel } from "@/lib/parameter/param-label";
+import { filterNameOf, paramLabel } from "@/lib/parameter/param-label";
 import { ParameterSourceMapContext } from "@/components/parameters/parameter-source-map-context";
 import {
   useParameterStore,
@@ -414,12 +414,20 @@ export function CardContainer({
           savedRef,
         };
   const manualEnabled = isManualRun ? hasEverRun : true;
-  const { missingParams, ...widgetQuery } = useWidgetQuery(queryInput, {
-    staleTime,
-    gcTime,
-    refetchInterval,
-    enabled: manualEnabled,
-  });
+  const { missingParams: missingNames, ...widgetQuery } = useWidgetQuery(
+    queryInput,
+    {
+      staleTime,
+      gcTime,
+      refetchInterval,
+      enabled: manualEnabled,
+    },
+  );
+
+  // A range's two companions are one filter to wait for.
+  const missingParams = [
+    ...new Set(missingNames.map((n) => filterNameOf(n, parameterSourceMap))),
+  ];
 
   // Before paint, so the frame never shows the new title over the old rows.
   const refreshing = widgetQuery.isPlaceholderData;
@@ -621,7 +629,8 @@ export function CardContainer({
       ? interpolateTitle(
           rawTitle,
           paramEntries,
-          (n) => paramLabel(n, parameterSourceMap),
+          (n) =>
+            paramLabel(filterNameOf(n, parameterSourceMap), parameterSourceMap),
           optionalParams,
         ).trim()
       : "";

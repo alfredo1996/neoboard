@@ -1,3 +1,4 @@
+import { parseIsoDate, parsePeriod } from "@neoboard/components/date-utils";
 import type { ParameterEntry } from "@/stores/parameter-store";
 import { paramLabel } from "@/lib/parameter/param-label";
 import { dateChipText, emptyChipWord } from "@/lib/parameter/date-chip-text";
@@ -140,7 +141,8 @@ function withChipWords(
 ): DashboardFilter {
   const opts = f.selector?.chartOptions;
   if (!opts) return f;
-  const dated = entry && dateChipText(entry, opts.granularity, locale);
+  const dated =
+    entry && dateChipText(asFieldValue(entry, opts), opts.granularity, locale);
   if (dated) return { ...f, value: dated };
   if (f.value !== undefined || opts.optional !== true) return f;
   return {
@@ -149,6 +151,23 @@ function withChipWords(
     isDefault: true,
     noFilter: true,
   };
+}
+
+/**
+ * A table click stores its date as text, under the words that were clicked
+ * (#2799). On a date field a value that is a date reads as the field's own.
+ */
+function asFieldValue(
+  entry: ParameterEntry,
+  opts: Record<string, unknown>,
+): ParameterEntry {
+  const { type, value } = entry;
+  const isDate =
+    type === "text" &&
+    opts.parameterType === "date" &&
+    typeof value === "string" &&
+    (parseIsoDate(value) ?? parsePeriod(value)) !== undefined;
+  return isDate ? { ...entry, type: "date" } : entry;
 }
 
 const byPosition = (a: number[], b: number[]) =>
