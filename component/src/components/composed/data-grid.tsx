@@ -20,6 +20,7 @@ import type {
   Header,
   HeaderContext,
   SortingState,
+  Row,
   VisibilityState,
   RowSelectionState,
   ColumnFiltersState,
@@ -481,6 +482,24 @@ function holdDrawnWidths<TData>(
   );
 }
 
+/** Calls `then` if the pointer is released where it was pressed. */
+function onReleaseInPlace(
+  press: React.MouseEvent | React.TouchEvent,
+  then: () => void,
+) {
+  const touch = "touches" in press;
+  const from = touch ? press.touches[0].clientX : press.clientX;
+  document.addEventListener(
+    touch ? "touchend" : "mouseup",
+    (release: MouseEvent | TouchEvent) => {
+      const at =
+        "changedTouches" in release ? release.changedTouches[0] : release;
+      if (at.clientX === from) then();
+    },
+    { once: true },
+  );
+}
+
 function ResizeHandle<TData>({
   table,
   headers,
@@ -495,12 +514,16 @@ function ResizeHandle<TData>({
     typeof column.columnDef.header === "string"
       ? column.columnDef.header
       : column.id;
-  const drag = (e: React.MouseEvent | React.TouchEvent) => {
-    holdDrawnWidths(table, headers, e.currentTarget as HTMLElement);
-    header.getResizeHandler()(e);
-  };
   // Back to the browser's layout, where every column fits its content.
   const fit = () => table.resetColumnSizing(true);
+  const drag = (e: React.MouseEvent | React.TouchEvent) => {
+    const held = Object.keys(table.getState().columnSizing).length > 0;
+    holdDrawnWidths(table, headers, e.currentTarget as HTMLElement);
+    header.getResizeHandler()(e);
+    // A click that moved nothing resized nothing. Added after TanStack's own
+    // release listener, so the fit is the last word.
+    if (!held) onReleaseInPlace(e, fit);
+  };
   return (
     // #1283 item 3: this was a bare <div> with pointer handlers only — no
     // role, no tab stop, no keyboard path to widen a truncated column, and the
@@ -650,13 +673,16 @@ function DataGrid<TData>({
               : format,
         };
         return {
-          sortingFn: sortingFnForKind<TData>(kind),
+          sortingFn: sortingFnForKind<TData>(
+            kind,
+            sorting.some((s) => s.id === id && s.desc),
+          ),
           sortDescFirst: sortDescFirstForKind(kind),
           ...col,
           meta: { ...meta, ...(col.meta as object | undefined) },
         };
       }),
-    [columns, data, formatGridNumber, numberFormat, locale],
+    [columns, data, formatGridNumber, numberFormat, locale, sorting],
   );
 
   const ownFilterFns = React.useMemo(() => {
@@ -803,13 +829,18 @@ function DataGrid<TData>({
     table.setPageSize(effectivePageSize);
   }, [effectivePageSize, table]);
 
-  // A tick whose row is gone is dropped, so it cannot come back unasked.
+  // A tick whose row is gone is dropped, so it cannot come back unasked. A
+  // group keeps its tick only while every record in it keeps one.
   React.useEffect(() => {
     setRowSelection((prev) => {
       const rows = table.getCoreRowModel().rowsById;
       const groups = table.getGroupedRowModel().rowsById;
       const ids = Object.keys(prev);
-      const kept = ids.filter((id) => id in rows || id in groups);
+      const stillTicked = (row: Row<TData>) =>
+        row.getIsGrouped() || (row.id in prev && row.id in rows);
+      const kept = ids.filter(
+        (id) => id in rows || groups[id]?.getLeafRows().every(stillTicked),
+      );
       return kept.length === ids.length
         ? prev
         : Object.fromEntries(kept.map((id) => [id, true]));
@@ -954,7 +985,9 @@ function DataGrid<TData>({
                   : undefined;
                 return (
                   <TableRow
-                    key={row.id}
+                    // An id made from the content changes with a value, and
+                    // the row's DOM node and focus must not (#2106).
+                    key={rowIds && !isGrouped ? row.index : row.id}
                     data-state={row.getIsSelected() && "selected"}
                     style={rowStyle}
                     className={cn(
@@ -978,7 +1011,7 @@ function DataGrid<TData>({
                       if (cell.getIsGrouped()) {
                         return (
                           <TableCell
-                            key={cell.id}
+                            key={cell.column.id}
                             colSpan={1}
                             className={widthClass(cell.column.id, sized)}
                           >
@@ -1009,7 +1042,7 @@ function DataGrid<TData>({
                       if (cell.getIsAggregated()) {
                         return (
                           <TableCell
-                            key={cell.id}
+                            key={cell.column.id}
                             className={cn(
                               numeric(cell.column) && "text-right tabular-nums",
                               widthClass(cell.column.id, sized),
@@ -1028,7 +1061,7 @@ function DataGrid<TData>({
                       if (cell.getIsPlaceholder()) {
                         return (
                           <TableCell
-                            key={cell.id}
+                            key={cell.column.id}
                             className={widthClass(cell.column.id, sized)}
                           />
                         );
@@ -1060,7 +1093,7 @@ function DataGrid<TData>({
                         ) : null;
                       return (
                         <TableCell
-                          key={cell.id}
+                          key={cell.column.id}
                           className={cn(
                             // The first column and the figures read in ink,
                             // the other text one step down (#2222).

@@ -61,8 +61,7 @@ describe("#1662 — sort comparator from the whole column", () => {
     await sortV(user, "Asc");
     expect(shownV()).toEqual(["false", "false", "true", "true", ""]);
     await sortV(user, "Desc");
-    // As the numeric kind: descending is the exact reverse, nulls included.
-    expect(shownV()).toEqual(["", "true", "true", "false", "false"]);
+    expect(shownV()).toEqual(["true", "true", "false", "false", ""]);
   });
 
   it("sorts numeric strings numerically in a table of fewer than ten rows", async () => {

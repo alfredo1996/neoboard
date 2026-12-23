@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
 import { DataGrid } from "../data-grid";
@@ -199,6 +199,29 @@ describe("DataGrid", () => {
       rerender(<DataGrid columns={columns} data={[...data]} enableSelection />);
       expect(screen.getAllByRole("checkbox", { name })[0]).toBe(box);
       expect(document.activeElement).toBe(box);
+    },
+  );
+
+  // The row's id is its content with selection on; its DOM node must not be.
+  it.each(["checkbox", "button"])(
+    "keeps a row's %s and its focus when a value in the row changes (#2789)",
+    (role) => {
+      const grid = (name: string) => (
+        <DataGrid
+          columns={columns}
+          data={[{ ...data[0], name }]}
+          enableSelection
+          onCellClick={() => {}}
+        />
+      );
+      const view = render(grid("Al"));
+      const inRow = () =>
+        within(screen.getAllByRole("row")[1]).getAllByRole(role)[0];
+      const node = inRow();
+      node.focus();
+      view.rerender(grid("Bo"));
+      expect(inRow()).toBe(node);
+      expect(document.activeElement).toBe(node);
     },
   );
 
@@ -698,6 +721,33 @@ describe("DataGrid row selection across a refresh (#2789)", () => {
       <DataGrid columns={cols} data={named(...after)} enableSelection />,
     );
     expect(ticked()).toEqual(expected);
+  });
+
+  it.each([
+    { does: "stays ticked over equal data", n: [1, 2], header: "true" },
+    { does: "is cleared with its records", n: [3, 4], header: "false" },
+  ])("a ticked group $does", async ({ n, header }) => {
+    const user = userEvent.setup();
+    const grid = (values: number[]) => (
+      <DataGrid
+        columns={[
+          { accessorKey: "g", header: "G" },
+          { accessorKey: "n", header: "N" },
+        ]}
+        data={values.map((v) => ({ g: "a", n: v }))}
+        enableSelection
+        enableGrouping
+        initialGrouping={["g"]}
+      />
+    );
+    const view = render(grid([1, 2]));
+    const all = () => screen.getByRole("checkbox", { name: "Select all" });
+    await user.click(all());
+    view.rerender(grid(n));
+    expect(all().getAttribute("aria-checked")).toBe(header);
+    expect(screen.getAllByRole("row")[1].dataset.state === "selected").toBe(
+      header === "true",
+    );
   });
 
   it("does not tick a record that left and came back", async () => {

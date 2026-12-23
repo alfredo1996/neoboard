@@ -86,6 +86,32 @@ describe("#1283 item 3 — resize handle is keyboard-operable", () => {
     expect(widthOf("Email")).toBe(300);
   });
 
+  it.each([
+    { how: "a mouse click", start: "mouseDown", end: "mouseUp" },
+    { how: "a tap", start: "touchStart", end: "touchEnd" },
+  ] as const)("$how on an edge resizes nothing (#2789)", ({ start, end }) => {
+    render(<DataGrid columns={columns} data={data} enableColumnResizing />);
+    drawnWidths(100, 300);
+    const handle = screen.getByRole("button", { name: /Resize Name/i });
+    const at = { clientX: 500 };
+    fireEvent[start](handle, { ...at, touches: [at] });
+    fireEvent[end](handle, { ...at, changedTouches: [at] });
+    expect(screen.getByRole("table").style.tableLayout).toBe("");
+    expect(widthOf("Name")).toBeNaN();
+  });
+
+  it("keeps resized widths through a click on an edge (#2789)", async () => {
+    const user = userEvent.setup();
+    render(<DataGrid columns={columns} data={data} enableColumnResizing />);
+    drawnWidths(100, 300);
+    const handle = screen.getByRole("button", { name: /Resize Name/i });
+    handle.focus();
+    await user.keyboard("{ArrowRight}");
+    fireEvent.mouseDown(handle, { clientX: 500 });
+    fireEvent.mouseUp(handle, { clientX: 500 });
+    expect(widthOf("Name")).toBe(116);
+  });
+
   it("returns every column to fitting its content with Home", async () => {
     const user = userEvent.setup();
     render(<DataGrid columns={columns} data={data} enableColumnResizing />);

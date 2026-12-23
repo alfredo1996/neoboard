@@ -67,9 +67,6 @@ export function inferColumnKind(values: readonly unknown[]): ColumnKind {
   return "text";
 }
 
-const booleanRank = (v: unknown): number =>
-  typeof v === "boolean" ? Number(v) : 2;
-
 /**
  * The comparator for a kind.
  *
@@ -80,7 +77,15 @@ const booleanRank = (v: unknown): number =>
  * "10" and "apple" < "Zebra". An empty column has nothing to compare; `basic`
  * is as good as any.
  */
-export function sortingFnForKind<TData>(kind: ColumnKind): SortingFn<TData> {
+export function sortingFnForKind<TData>(
+  kind: ColumnKind,
+  descending = false,
+): SortingFn<TData> {
+  // TanStack negates the result when descending, so a null's rank flips with it.
+  const booleanRank = (v: unknown): number => {
+    if (typeof v === "boolean") return Number(v);
+    return descending ? -1 : 2;
+  };
   switch (kind) {
     case "numeric":
       return (a, b, columnId) =>
@@ -88,7 +93,7 @@ export function sortingFnForKind<TData>(kind: ColumnKind): SortingFn<TData> {
     case "datetime":
       return sortingFns.datetime;
     // `alphanumeric` reads a boolean as "", so every row tied (#2789).
-    // false, true, then null, as the numeric kind places its non-numbers.
+    // false and true, with null last in both directions.
     case "boolean":
       return (a, b, columnId) =>
         booleanRank(a.getValue(columnId)) - booleanRank(b.getValue(columnId));
