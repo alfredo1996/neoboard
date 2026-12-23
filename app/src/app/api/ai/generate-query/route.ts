@@ -70,7 +70,7 @@ export async function GET() {
 function providerFailure(e: ProviderError) {
   if (e.code === "timeout") {
     return refuse(
-      "REQUEST_TIMEOUT",
+      "PROVIDER_TIMEOUT",
       "The model provider did not answer in time.",
       { reason: "timeout" },
     );

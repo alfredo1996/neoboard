@@ -52,9 +52,13 @@ const DEAD_502 = envelopeResponse(502, {
 });
 
 /** What the scheduler says to the sixth widget on a five-slot connection. */
-const QUEUED_408 = envelopeResponse(408, {
+const QUEUED_503 = envelopeResponse(503, {
   data: null,
-  error: { code: "REQUEST_TIMEOUT", message: "queued too long" },
+  error: {
+    code: "SERVICE_UNAVAILABLE",
+    message: "queued too long",
+    details: { reason: "queue_timeout" },
+  },
   meta: null,
 });
 
@@ -109,7 +113,7 @@ describe("useWidgetQuery on a dead connector (#1678)", () => {
       );
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(QUEUED_408);
+      .mockResolvedValue(QUEUED_503);
 
     const { result } = renderHook(
       () => useWidgetQuery({ connectionId: "dead", query: "SELECT 1" }),
@@ -122,7 +126,7 @@ describe("useWidgetQuery on a dead connector (#1678)", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(result.current.error).toBeInstanceOf(ClientQueueTimeoutError);
-    // And the 408 did not talk the store out of its verdict.
+    // And the 503 did not talk the store out of its verdict.
     expect(useConnectionStatusStore.getState().getStatus("dead")).toBe("error");
   });
 

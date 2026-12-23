@@ -241,7 +241,7 @@ function RetryNotice({
   );
 }
 
-/** What a card says once the retries of a 503 or 408 are spent. */
+/** What a card says once the retries of a 503 are spent. */
 function backpressureCopy(error: QueueFullError | ClientQueueTimeoutError) {
   if (error instanceof QueueFullError) {
     return {
@@ -249,7 +249,7 @@ function backpressureCopy(error: QueueFullError | ClientQueueTimeoutError) {
       sentence: "The server is handling too many queries right now.",
     };
   }
-  // A 408 is the queue's, or a transient failure of the connector (#2781).
+  // The queue's own timeout, or a transient failure of the connector (#2781).
   return error.queued
     ? {
         title: "Server timed out",
@@ -882,7 +882,7 @@ export function CardContainer({
     const backpressure =
       widgetQuery.error instanceof QueueFullError ||
       widgetQuery.error instanceof ClientQueueTimeoutError;
-    // A 408 the scheduler handed the overflow widgets on a connection a
+    // A queue timeout the scheduler handed the overflow widgets on a connection a
     // sibling has already found dead: shouldRetryWidgetQuery refused the
     // retry, and the card says what its siblings say, not "Server timed out".
     if (backpressure && ownConnectionDead) {

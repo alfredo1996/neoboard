@@ -135,7 +135,7 @@ describe("unwrapResponse", () => {
   });
 
   // ---------------------------------------------------------------------------
-  // Backpressure responses (503 / 408) — typed errors with Retry-After
+  // Backpressure responses (503) — typed errors with Retry-After
   // ---------------------------------------------------------------------------
 
   it("throws QueueFullError on 503 with parsed Retry-After", async () => {
@@ -170,37 +170,29 @@ describe("unwrapResponse", () => {
     });
   });
 
-  it("throws ClientQueueTimeoutError on 408 with parsed Retry-After", async () => {
-    const res = fakeResponse(
-      {
-        data: null,
-        error: { code: "REQUEST_TIMEOUT", message: "Queue timeout" },
-        meta: null,
-      },
-      408,
-      { "Retry-After": "7" },
-    );
-    await expect(unwrapResponse(res)).rejects.toMatchObject({
-      name: "ClientQueueTimeoutError",
-      retryAfterMs: 7000,
-      message: "Queue timeout",
-    });
-  });
-
   it.each([
     ["the queue's", { reason: "queue_timeout" }, true],
-    ["a connector's", undefined, false],
-  ])("marks %s 408 as queued or not (#2781)", async (_l, details, queued) => {
-    const res = fakeResponse(
-      {
-        data: null,
-        error: { code: "REQUEST_TIMEOUT", message: "late", details },
-        meta: null,
-      },
-      408,
-    );
-    await expect(unwrapResponse(res)).rejects.toMatchObject({ queued });
-  });
+    ["a connector's transient", { reason: "transient" }, false],
+  ])(
+    "throws ClientQueueTimeoutError on %s 503, queued or not (#2803)",
+    async (_l, details, queued) => {
+      const res = fakeResponse(
+        {
+          data: null,
+          error: { code: "SERVICE_UNAVAILABLE", message: "late", details },
+          meta: null,
+        },
+        503,
+        { "Retry-After": "7" },
+      );
+      await expect(unwrapResponse(res)).rejects.toMatchObject({
+        name: "ClientQueueTimeoutError",
+        retryAfterMs: 7000,
+        message: "late",
+        queued,
+      });
+    },
+  );
 
   it("throws QueryTimeoutError with its seconds on a 504 QUERY_TIMEOUT (#2781)", async () => {
     const res = fakeResponse(
@@ -271,20 +263,6 @@ describe("unwrapFullResponse", () => {
       name: "QueueFullError",
       retryAfterMs: 4000,
     });
-  });
-
-  it("throws ClientQueueTimeoutError on 408", async () => {
-    const res = fakeResponse(
-      {
-        data: null,
-        error: { code: "REQUEST_TIMEOUT", message: "Timeout" },
-        meta: null,
-      },
-      408,
-    );
-    await expect(unwrapFullResponse(res)).rejects.toBeInstanceOf(
-      ClientQueueTimeoutError,
-    );
   });
 
   it("falls back to raw format when body is not an envelope", async () => {

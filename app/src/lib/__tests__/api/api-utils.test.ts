@@ -141,14 +141,18 @@ describe("handleRouteError", () => {
     expect(body.error.details).toEqual({ reason: "shed" });
   });
 
-  it("returns 408 for QueueTimeoutError", async () => {
+  it("returns 503 for QueueTimeoutError", async () => {
     const { QueueTimeoutError } = await import("@/lib/query/scheduler");
     const res = await handleRouteError(new QueueTimeoutError());
-    expect(res.status).toBe(408);
+    expect(res.status).toBe(503);
     const body = await res.json();
-    expect(body.error.code).toBe("REQUEST_TIMEOUT");
-    // What tells a queue wait from a connector's transient 408 (#2781).
+    expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+    // What tells a queue wait from a connector's transient 503 (#2781).
     expect(body.error.details).toEqual({ reason: "queue_timeout" });
+    // Nothing ran, so this one can say so.
+    expect(body.error.message).toBe(
+      "The server was busy and the query waited too long in the queue, so it did not run. Try again.",
+    );
     expect(res.headers.get("Retry-After")).toBe("5");
   });
 
@@ -183,9 +187,9 @@ describe("handleRouteError", () => {
       expect(res.headers.get("Retry-After")).toBe("2");
     });
 
-    it("answers a queue timeout with 408 and Retry-After", async () => {
+    it("answers a queue timeout with 503 and Retry-After", async () => {
       const res = await handleRouteError(new QueueTimeoutError());
-      expect(res.status).toBe(408);
+      expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe("5");
     });
 
@@ -213,7 +217,7 @@ describe("handleRouteError", () => {
     });
 
   describe("transient connector errors", () => {
-    // #2781 — the browser re-sends a 408 by itself and the client retried it,
+    // #2781 — the browser re-sends a 503 by itself and the client retried it,
     // so one timed-out statement ran again and again.
     it.each([
       ["with how long it ran", { elapsedMs: 30_041 }, { afterSeconds: 30 }],
@@ -237,18 +241,30 @@ describe("handleRouteError", () => {
       },
     );
 
-    it("returns 408 with Retry-After for an error its connector calls transient", async () => {
+    it("returns 503 with Retry-After for an error its connector calls transient", async () => {
       const res = await handleRouteError(
         classified({ type: ConnectorErrorType.CONNECTION, transient: true }),
         "Query execution failed",
       );
-      expect(res.status).toBe(408);
+      expect(res.status).toBe(503);
       const body = await res.json();
-      expect(body.error.code).toBe("REQUEST_TIMEOUT");
+      expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
       expect(res.headers.get("Retry-After")).toBe("3");
+      // What tells it from a full queue's 503 (#2803).
+      expect(body.error.details).toEqual({ reason: "transient" });
     });
 
-    it("preserves the original message on transient 408 so the UI can show it", async () => {
+    it("says the route's own words for a transient failure, when it has them (#2803)", async () => {
+      const res = await handleRouteError(
+        classified({ transient: true }, "lost db-prod-1.internal"),
+        "Write query execution failed",
+        { safeMessage: true, transientMessage: "It may have been saved." },
+      );
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.message).toBe("It may have been saved.");
+    });
+
+    it("preserves the original message on transient 503 so the UI can show it", async () => {
       const res = await handleRouteError(
         classified({ transient: true }, "The backend went away"),
         "Query execution failed",
@@ -258,7 +274,7 @@ describe("handleRouteError", () => {
     });
 
     it("redacts a credential the driver put in a transient message", async () => {
-      // The 408 path used to return the driver's message raw while the 502 path
+      // The 503 path used to return the driver's message raw while the 502 path
       // sanitized it, so a retryable error that quoted the connection URI
       // handed the password to the browser.
       const res = await handleRouteError(
@@ -268,7 +284,7 @@ describe("handleRouteError", () => {
         ),
         "Query execution failed",
       );
-      expect(res.status).toBe(408);
+      expect(res.status).toBe(503);
       const body = await res.json();
       expect(body.error.message).not.toMatch(/s3cr3t/);
       expect(body.error.message).toContain("db.internal");
@@ -294,13 +310,13 @@ describe("handleRouteError", () => {
       expect(res.headers.get("Retry-After")).toBeNull();
     });
 
-    it("safeMessage still hides the raw message on transient 408", async () => {
+    it("safeMessage still hides the raw message on transient 503", async () => {
       const res = await handleRouteError(
         classified({ transient: true }, "lost db-prod-1.internal"),
         "Write query failed",
         { safeMessage: true },
       );
-      expect(res.status).toBe(408);
+      expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe("3");
       const body = await res.json();
       expect(body.error.message).toBe("Write query failed");
@@ -310,7 +326,7 @@ describe("handleRouteError", () => {
 
   /**
    * #1678 — a dead connector used to fall into the transient branch (a
-   * connect timeout says "timeout"), so every widget got 408 + Retry-After
+   * connect timeout says "timeout"), so every widget got 503 + Retry-After
    * and retried three times against a host that never answers.
    */
   describe("connector unavailable (#1678)", () => {
@@ -346,13 +362,13 @@ describe("handleRouteError", () => {
     });
 
     it.each([ConnectorErrorType.CONNECTION, ConnectorErrorType.QUERY])(
-      "keeps a transient %s on the 408 retry path: the connector answered",
+      "keeps a transient %s on the 503 retry path: the connector answered",
       async (type) => {
         const res = await handleRouteError(
           classified({ type, transient: true }),
           "Query execution failed",
         );
-        expect(res.status).toBe(408);
+        expect(res.status).toBe(503);
         expect(res.headers.get("Retry-After")).toBe("3");
       },
     );
@@ -625,7 +641,7 @@ describe("handleRouteError", () => {
         false,
         502,
       ],
-      ["a transient one stays 408", ConnectorErrorType.QUERY, true, 408],
+      ["a transient one stays 503", ConnectorErrorType.QUERY, true, 503],
     ])("decides it last: %s", async (_label, type, transient, status) => {
       const res = await handleRouteError(
         classified({ type, transient, statementFault: true }),
@@ -685,8 +701,8 @@ describe("handleRouteError", () => {
           safeMessage: true,
         },
       );
-      // QueueTimeoutError still gets its specific 408 + Retry-After handling.
-      expect(res.status).toBe(408);
+      // QueueTimeoutError still gets its specific 503 + Retry-After handling.
+      expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe("5");
     });
   });

@@ -186,13 +186,15 @@ describe("POST /api/ai/generate-query", () => {
   });
 
   it.each([
-    ["timeout", "timeout"],
-    ["auth", "provider"],
+    // 504, never 408: the browser re-sends one and the provider is paid twice.
+    ["timeout", "timeout", 504],
+    ["auth", "provider", 502],
   ] as const)(
     "a provider %s error becomes reason %s without its text",
-    async (code, reason) => {
+    async (code, reason, status) => {
       m.complete.mockRejectedValue(new ProviderError(code, "KEY-sk-123"));
       const res = await POST(req(body()));
+      expect(res.status).toBe(status);
       const text = JSON.stringify(await res.json());
       expect(text).toContain(`"reason":"${reason}"`);
       expect(text).not.toContain("KEY-sk-123");

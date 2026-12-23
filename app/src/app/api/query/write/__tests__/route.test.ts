@@ -336,6 +336,39 @@ describe("POST /api/query/write", () => {
     expect(body.error.message).not.toMatch(/syntax error/i);
   });
 
+  // #2803 — a 408 was re-sent by the browser, so one submit wrote twice.
+  it("answers a dropped connection 503 and says the write may or may not have been saved", async () => {
+    mockRequireSession.mockResolvedValue(writerSession);
+    mockDashboardAndConnection();
+    mockDecryptJson.mockReturnValue({
+      uri: "postgresql://localhost",
+      username: "neoboard",
+      password: "pass",
+    });
+    mockExecuteQuery.mockRejectedValue(
+      toConnectorError(
+        "postgresql",
+        new Error("Connection terminated unexpectedly"),
+      ),
+    );
+
+    const res = await POST(
+      makeRequest({
+        connectionId: "c1",
+        query: "CREATE (n)",
+        widgetId: "w1",
+        dashboardId: "d1",
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toEqual({
+      code: "SERVICE_UNAVAILABLE",
+      message:
+        "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.",
+      details: { reason: "transient" },
+    });
+  });
+
   it("answers a statement fault 422 QUERY_ERROR, still with only the fallback message (#2053)", async () => {
     mockRequireSession.mockResolvedValue(writerSession);
     mockDashboardAndConnection();

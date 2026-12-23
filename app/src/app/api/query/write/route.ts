@@ -280,6 +280,9 @@ async function handleWriteQuery(request: Request): Promise<Response> {
       response = await handleRouteError(error, "Write query execution failed", {
         safeMessage: true,
         callerStatement: true,
+        // A connection can drop after the database applied the write (#2803).
+        transientMessage:
+          "The write did not complete, and it may or may not have been saved. Check the data before submitting it again.",
       });
     }
     logWriteFailure(error, response.status, requestId);

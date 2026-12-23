@@ -443,18 +443,10 @@ describe("the query operations document what their routes send (#1966)", () => {
     },
   );
 
-  it.each(ops)(
-    "%s says when to retry a 408 or 503, and not a 502",
-    (_p, op) => {
-      expect(response(op.responses["408"]).headers).toHaveProperty(
-        "Retry-After",
-      );
-      expect(response(op.responses["503"]).headers).toHaveProperty(
-        "Retry-After",
-      );
-      expect(response(op.responses["502"]).headers).toBeUndefined();
-    },
-  );
+  it.each(ops)("%s says when to retry a 503, and not a 502", (_p, op) => {
+    expect(response(op.responses["503"]).headers).toHaveProperty("Retry-After");
+    expect(response(op.responses["502"]).headers).toBeUndefined();
+  });
 
   it.each(ops)(
     "%s documents a query timeout as 504 QUERY_TIMEOUT, not retried (#2781)",
@@ -500,8 +492,19 @@ describe("the query operations document what their routes send (#1966)", () => {
     );
   });
 
-  it("warns that a write retried after a 408 may run twice", () => {
-    expect(write.description).toMatch(/408[^.]*(twice|again)/);
+  it("warns that a write retried after a transient 503 may run twice", () => {
+    expect(write.description).toMatch(/503[^.]*transient[^.]*(twice|again)/);
+  });
+
+  it("documents no 408 anywhere, which a browser may send again (#2803)", () => {
+    expect(JSON.stringify(SPEC)).not.toMatch(/408|RequestTimeout/);
+  });
+
+  it("documents the reasons a 503 can carry", () => {
+    const busy = response(write.responses["503"]).description;
+    for (const reason of ["queue_full", "shed", "queue_timeout", "transient"]) {
+      expect(busy).toContain(`"${reason}"`);
+    }
   });
 
   it("warns that a write that timed out (504) may run twice if resent", () => {
@@ -782,13 +785,13 @@ describe("#1981 payloads: connections-test-schema", () => {
     },
   );
 
-  it("a saved test takes x-query-priority and documents 403, 408, 500 and 503", () => {
+  it("a saved test takes x-query-priority and documents 403, 500 and 503", () => {
     const priority = test.parameters?.find(
       (p) => p.name === "x-query-priority",
     );
     expect(priority?.in).toBe("header");
     expect(priority?.schema).toEqual({ type: "string" });
-    for (const status of ["403", "408", "500", "503"]) {
+    for (const status of ["403", "500", "503"]) {
       expect(test.responses).toHaveProperty(status);
     }
     expect(test.description).toMatch(/admin/i);
@@ -803,8 +806,8 @@ describe("#1981 payloads: connections-test-schema", () => {
     expect(schemas.TestInlineRequest.properties!.type.minLength).toBe(1);
   });
 
-  it("the schema documents a classified connector error as 408 or 502", () => {
-    for (const status of ["401", "404", "408", "500", "502", "504"]) {
+  it("the schema documents a classified connector error as 503 or 502", () => {
+    for (const status of ["401", "404", "500", "502", "503", "504"]) {
       expect(schema.responses).toHaveProperty(status);
     }
     expect(schema.responses).not.toHaveProperty("403");
@@ -2202,7 +2205,7 @@ describe("POST /api/ai/generate-query (#2418)", () => {
   it.each([
     ["400", "not_configured"],
     ["400", "database_override"],
-    ["408", "timeout"],
+    ["504", "timeout"],
     ["413", "model_too_large"],
     ["422", "not_a_query"],
     ["502", "structure"],

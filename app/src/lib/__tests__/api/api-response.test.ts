@@ -6,6 +6,7 @@ vi.mock("next/server", () => nextResponseMockFactory());
 import {
   apiSuccess,
   apiList,
+  API_ERROR_CODES,
   apiError,
   parsePagination,
 } from "@/lib/api/api-response";
@@ -56,6 +57,12 @@ describe("apiList", () => {
 });
 
 describe("apiError", () => {
+  it("has no code answering 408, which a browser may send again (#2803)", () => {
+    expect(
+      API_ERROR_CODES.filter((code) => apiError(code, "x").status === 408),
+    ).toEqual([]);
+  });
+
   it("returns NOT_FOUND with 404", async () => {
     const res = apiError("NOT_FOUND", "Dashboard not found");
     const body = await res.json();

@@ -2,7 +2,7 @@ import { test, expect, ALICE } from "./fixtures";
 
 // #2444: six slow reads abandoned by the browser used to hold the user's five
 // running slots and the queue for their whole run, so the next fast read on the
-// connection waited the 15 s queue timeout and answered 408. Now the server
+// connection waited the 15 s queue timeout and failed. Now the server
 // cancels them on the database and the fast read answers at once.
 test.describe("Abandoned queries", () => {
   test.beforeEach(async ({ authPage }) => {

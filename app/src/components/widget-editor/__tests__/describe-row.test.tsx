@@ -217,7 +217,7 @@ describe("DescribeRow", () => {
     ["model_too_large", 413, { terms: 4120 }, "4,120 terms"],
     ["rate_limited", 503, {}, "Try again in a minute."],
     ["structure", 502, {}, "structure cannot be read"],
-    ["timeout", 408, {}, "did not answer in time"],
+    ["timeout", 504, {}, "did not answer in time"],
   ])(
     "says why on %s and writes nothing",
     async (reason, status, extra, words) => {

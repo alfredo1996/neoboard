@@ -136,14 +136,14 @@ export function extractReferencedParams(
 }
 
 /**
- * Retry only on backpressure (503/408) — every other error fails fast so
+ * Retry only on backpressure (503) — every other error fails fast so
  * the user sees it immediately. Capped at 3 attempts to avoid hammering a
  * server that is already overloaded. A `ConnectorUnavailableError` (502) is
  * refused here on purpose: retrying a dead host only waits the full connect
  * timeout again (#1678).
  *
  * Backpressure on a connection a sibling has already flagged dead is refused
- * too: above `maxPerUser` the scheduler answers the overflow widgets with 408
+ * too: above `maxPerUser` the scheduler times the overflow widgets out
  * while the first batch sits in its connect timeout, and re-queueing behind
  * the next batch is a second request per cycle for nothing.
  *

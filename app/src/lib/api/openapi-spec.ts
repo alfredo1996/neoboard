@@ -116,7 +116,6 @@ const R = {
   serverError: { $ref: "#/components/responses/ServerError" },
   deleteSuccess: { $ref: "#/components/responses/DeleteSuccess" },
   tooLarge: { $ref: "#/components/responses/PayloadTooLarge" },
-  timeout: { $ref: "#/components/responses/RequestTimeout" },
   queryTimeout: { $ref: "#/components/responses/QueryTimeout" },
   busy: { $ref: "#/components/responses/ServiceUnavailable" },
   connectorDown: { $ref: "#/components/responses/ConnectorUnavailable" },
@@ -288,8 +287,8 @@ const SPEC = {
         description:
           "Tests connectivity using the stored (encrypted) credentials. The owner may test a connection, and an admin any " +
           "connection in the tenant; anyone else gets 404, a tenant-shared connection included. A failed test still answers " +
-          "200, with `success: false`. The probe takes a slot on the connection's scheduler, so its only 408 and 503 come " +
-          "from that queue (`Retry-After: 5`, and `queue_full` with `Retry-After: 2`): a probe is never shed, and a " +
+          "200, with `success: false`. The probe takes a slot on the connection's scheduler, so its only 503 comes " +
+          "from that queue (`queue_timeout` with `Retry-After: 5`, or `queue_full` with `Retry-After: 2`): a probe is never shed, and a " +
           "connector failure is a verdict, not an error status.",
         parameters: [
           {
@@ -312,7 +311,6 @@ const SPEC = {
             $ref: "#/components/schemas/ErrorResponse",
           }),
           404: R.notFound,
-          408: R.timeout,
           500: R.serverError,
           503: R.busy,
         },
@@ -351,7 +349,7 @@ const SPEC = {
           "the tenant; there is no admin override (404). `data` is null when the connection's connector has no schema " +
           "introspection or is no longer installed. Stored credentials that cannot be decrypted, or a failed introspection, " +
           "answer 500; a connector that classifies its error answers 502 for a network or credentials failure, 504 for a " +
-          "timeout, or 408 (`Retry-After: 3`) for another transient one. There is no scheduler queue here.",
+          "timeout, or 503 (`Retry-After: 3`, `transient`) for another transient one. There is no scheduler queue here.",
         responses: {
           200: jsonResponse(
             "Schema information",
@@ -359,7 +357,7 @@ const SPEC = {
           ),
           401: R.unauthorized,
           404: R.notFound,
-          408: R.timeout,
+          503: R.busy,
           500: R.serverError,
           502: R.connectorDown,
           504: R.queryTimeout,
@@ -381,7 +379,7 @@ const SPEC = {
           200: jsonResponse("The terms", "#/components/schemas/OntologyTerms"),
           401: R.unauthorized,
           404: R.notFound,
-          408: R.timeout,
+          503: R.busy,
           500: R.serverError,
           502: R.connectorDown,
           504: R.queryTimeout,
@@ -403,7 +401,7 @@ const SPEC = {
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
-          408: R.timeout,
+          503: R.busy,
           500: R.serverError,
           502: R.connectorDown,
           504: R.queryTimeout,
@@ -924,7 +922,6 @@ const SPEC = {
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
-          408: R.timeout,
           413: R.tooLarge,
           422: R.queryError,
           500: R.serverError,
@@ -951,10 +948,10 @@ const SPEC = {
           "A statement the connector judges at fault answers 422 `QUERY_ERROR` with only the fallback message, since the driver's would echo the submitted values. " +
           `The rows a write returns are capped like a read's, at the connection's \`maxRows\` or ${DEFAULT_MAX_ROWS}, and \`meta.truncated\` is present, and true, when there were more; the write itself is never cut short.\n\n` +
           "A write always runs at scheduler priority 1; `x-query-priority` is not read. " +
-          "A 408 from the queue (`Retry-After: 5`) means the write never started. " +
-          "A 408 from a transient connector error (`Retry-After: 3`), a 502 or a 504 can arrive after the database applied the write, so retrying it may run the write twice. " +
+          "A 503 with `queue_timeout` (`Retry-After: 5`) or `queue_full` means the write never started. " +
+          "A 503 with `transient` (`Retry-After: 3`), a 502 or a 504 can arrive after the database applied the write, so retrying it may run the write twice. " +
           "So can a 500 from the server's own deadline, which fails a write the connector has not answered within its longest configured timeout (at least 30 seconds) plus 10 seconds while the connector may still commit it: retrying it may run the write twice. " +
-          "A write is never shed: its 503 is always `queue_full`. " +
+          "A write is never shed. " +
           "Unknown body keys are stripped, not rejected: a `rowLimit` or `database` sent here is ignored.",
         parameters: [REQUEST_ID_HEADER],
         requestBody: jsonBody("#/components/schemas/WriteQueryRequest"),
@@ -966,7 +963,6 @@ const SPEC = {
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
-          408: R.timeout,
           409: bodyResponse("A record with these values already exists", {
             $ref: "#/components/schemas/ErrorResponse",
           }),
@@ -1191,7 +1187,7 @@ const SPEC = {
           "and answers the one query in its reply, with the model's names found in it. Runs no user query and reads no rows. At most 10 " +
           "per user per minute (503 `rate_limited`), a sentence of at most 500 characters, 60 seconds for the provider. A refusal " +
           "carries `error.details.reason`: `not_configured`, `not_a_query` (422), `model_too_large` (413, with `terms`), " +
-          "`rate_limited`, `structure`, `timeout` (408) or `provider`. The provider's own text is never returned. Writes one " +
+          "`rate_limited`, `structure`, `timeout` (504) or `provider`. The provider's own text is never returned. Writes one " +
           "`query.generate` audit entry with the connection and chart type, never the sentence or the query.",
         requestBody: jsonBody("#/components/schemas/GenerateQueryRequest"),
         responses: {
@@ -1205,9 +1201,6 @@ const SPEC = {
           401: R.unauthorized,
           403: R.forbidden,
           404: R.notFound,
-          408: describeRefusal(
-            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
-          ),
           413: describeRefusal(
             "`error.details.reason` is `model_too_large`: the connection's model has too many terms (`error.details.terms`) to send in one request. Nothing was sent.",
           ),
@@ -1219,6 +1212,9 @@ const SPEC = {
           ),
           503: describeRefusal(
             "`error.details.reason` is `rate_limited`: more than 10 descriptions by this user in a minute. `Retry-After` says how long to wait.",
+          ),
+          504: describeRefusal(
+            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
           ),
           500: R.serverError,
         },
@@ -1728,16 +1724,6 @@ const SPEC = {
           "A larger body sent without a length is cut off and answers 400.",
         { $ref: "#/components/schemas/ErrorResponse" },
       ),
-      RequestTimeout: {
-        ...bodyResponse(
-          "Timed out or dropped: worth retrying a read; for a write, see the operation. Either the connection's scheduler " +
-            'queue timed out before the query started (`Retry-After: 5`, `error.details.reason: "queue_timeout"`), or the ' +
-            "connector judged the failure transient, such as a dropped connection (`Retry-After: 3`). A transient failure " +
-            "that is also a network or credentials failure answers 502 instead, and a query timeout 504.",
-          { $ref: "#/components/schemas/ErrorResponse" },
-        ),
-        headers: { "Retry-After": RETRY_AFTER },
-      },
       QueryTimeout: bodyResponse(
         "The statement ran out of time on the database (`QUERY_TIMEOUT`). `error.details.afterSeconds`, when present, " +
           "is how long it ran. No `Retry-After`: the same statement would run again and time out again.",
@@ -1745,8 +1731,12 @@ const SPEC = {
       ),
       ServiceUnavailable: {
         ...bodyResponse(
-          "The connection's scheduler refused the request (`Retry-After: 2`): its queue is full " +
-            '(`error.details.reason: "queue_full"`), or the request was priority 3 and was shed under load (`"shed"`).',
+          "Not served now: worth retrying a read; for a write, see the operation. `error.details.reason` says why: the " +
+            'connection\'s scheduler queue is full (`"queue_full"`, `Retry-After: 2`), the request was priority 3 and was ' +
+            'shed under load (`"shed"`, `Retry-After: 2`), it waited too long in the queue and never started ' +
+            '(`"queue_timeout"`, `Retry-After: 5`), or the connector judged a failure transient, such as a dropped ' +
+            'connection (`"transient"`, `Retry-After: 3`). A transient failure that is also a network or credentials ' +
+            "failure answers 502 instead, and a query timeout 504.",
           { $ref: "#/components/schemas/ErrorResponse" },
         ),
         headers: { "Retry-After": RETRY_AFTER },
@@ -1818,7 +1808,7 @@ const SPEC = {
             type: "object",
             additionalProperties: true,
             description:
-              "Present on some errors: `fields` on a config validation error, `blockedWrite` on a blocked write, `column` on a NOT NULL violation, `reason` on a 502, a scheduler 503 or a queue 408, `afterSeconds` on a 504, `usage` on a 409 from deleting a connection still in use.",
+              "Present on some errors: `fields` on a config validation error, `blockedWrite` on a blocked write, `column` on a NOT NULL violation, `reason` on a 502, a 503 or a provider 504, `afterSeconds` on a 504, `usage` on a 409 from deleting a connection still in use.",
           },
         },
       },

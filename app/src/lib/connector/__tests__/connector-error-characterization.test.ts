@@ -30,7 +30,7 @@ import { describeWriteError } from "@/lib/api/db-error-message";
 interface Outcome {
   /** The connection Test result code; `network` / `auth_failed` also mean 502 + the dead-connector memo. */
   code: string;
-  /** 408 + Retry-After: the client retries. */
+  /** 503 + Retry-After: the client retries. */
   transient: boolean;
   /** What a form submit is told, or null for the generic 500. */
   write: unknown;

@@ -17,7 +17,7 @@ interface ApiEnvelopeError {
 
 /**
  * Thrown when the server responds with 503 SERVICE_UNAVAILABLE (queue full
- * or shed). Carries `retryAfterMs` from the Retry-After header so clients
+ * or shed, or a rate limit). Carries `retryAfterMs` from the Retry-After header so clients
  * can schedule a backoff. Used for classification in retry policies and UI.
  */
 export class QueueFullError extends Error {
@@ -30,9 +30,9 @@ export class QueueFullError extends Error {
 }
 
 /**
- * Thrown when the server responds with 408 REQUEST_TIMEOUT: a queue waiter
- * timed out (`queued`), or the connector judged a failure transient. Carries
- * `retryAfterMs` like QueueFullError.
+ * Thrown on a 503 whose `details.reason` says a queue waiter timed out
+ * (`queue_timeout`, and then `queued`) or the connector judged a failure
+ * transient (`transient`). Carries `retryAfterMs` like QueueFullError.
  */
 export class ClientQueueTimeoutError extends Error {
   readonly retryAfterMs: number;
@@ -153,7 +153,7 @@ function isEnvelope(body: unknown): body is ApiEnvelope {
  * - Raw error (non-ok) → throws with `error` field or generic message
  */
 /**
- * If the response is a 503/408 backpressure signal, throw a typed error
+ * If the response is a 503 backpressure signal, throw a typed error
  * with the parsed Retry-After hint. Otherwise return undefined to let
  * the caller continue with normal body parsing.
  *
@@ -161,21 +161,20 @@ function isEnvelope(body: unknown): body is ApiEnvelope {
  * backpressure handling in one place.
  */
 async function throwIfBackpressure(res: Response): Promise<void> {
-  if (res.status !== 503 && res.status !== 408) return;
-  const retryAfterMs = parseRetryAfter(
-    res.headers.get("Retry-After"),
-    res.status === 503 ? 2000 : 5000,
-  );
+  if (res.status !== 503) return;
+  const retryAfterMs = parseRetryAfter(res.headers.get("Retry-After"), 2000);
   const body = await res.json().catch(() => null);
-  const msg =
-    (isEnvelope(body) && body.error?.message) ||
-    (res.status === 503
-      ? "Server busy, try again in a moment"
-      : "Server timed out, retrying…");
-  if (res.status === 503) throw new QueueFullError(msg, retryAfterMs);
-  const queued =
-    isEnvelope(body) && body.error?.details?.reason === "queue_timeout";
-  throw new ClientQueueTimeoutError(msg, retryAfterMs, queued);
+  const error = isEnvelope(body) ? body.error : null;
+  const msg = error?.message || "Server busy, try again in a moment";
+  const reason = error?.details?.reason;
+  if (reason === "queue_timeout" || reason === "transient") {
+    throw new ClientQueueTimeoutError(
+      msg,
+      retryAfterMs,
+      reason === "queue_timeout",
+    );
+  }
+  throw new QueueFullError(msg, retryAfterMs);
 }
 
 const RAW_STATUS_HINTS: Record<number, string> = {
