@@ -2059,9 +2059,10 @@ describe("DashboardWorkspace", () => {
   });
 
   it("clears a child filter whose page was never opened, but not on the URL load (#2780)", () => {
+    // Child first: its value is in the store when the parent's arrives.
     for (const [parameterName, parentParameterName] of [
-      ["cont"],
       ["child", "cont"],
+      ["cont"],
     ]) {
       dashboard.layoutJson.pages[1].widgets.push({
         id: parameterName,
