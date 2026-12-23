@@ -7,7 +7,6 @@ export {
   useSeedQueryOptions,
   type SeedQueryResult,
 } from "./use-seed-query-options";
-export { useCascadingClear } from "./use-cascading-clear";
 
 export { ParamText } from "./param-text";
 export { ParamSelect } from "./param-select";

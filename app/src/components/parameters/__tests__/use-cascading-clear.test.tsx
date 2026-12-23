@@ -1,110 +1,115 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useParameterStore } from "@/stores/parameter-store";
+import {
+  useParameterStore,
+  type ParameterSource,
+} from "@/stores/parameter-store";
+import type { DashboardLayoutV2, DashboardWidget } from "@/lib/db/schema";
+import { useClickAction } from "@/hooks/use-click-action";
 import { useCascadingClear } from "../use-cascading-clear";
 
-function resetStore() {
-  useParameterStore.getState().clearAll();
+const selector = (parameterName: string, parentParameterName?: string) => ({
+  id: parameterName,
+  chartType: "parameter-select",
+  connectionId: "c1",
+  query: "",
+  settings: { chartOptions: { parameterName, parentParameterName } },
+});
+
+/** continent -> country -> city, one selector per page: none is ever mounted. */
+const layout = {
+  version: 2,
+  pages: [
+    selector("continent"),
+    selector("country", "continent"),
+    selector("city", "country"),
+  ].map((w) => ({ id: w.id, title: w.id, widgets: [w], gridLayout: [] })),
+} as unknown as DashboardLayoutV2;
+
+const store = () => useParameterStore.getState();
+const set = (
+  name: string,
+  value: unknown,
+  sourceType: ParameterSource = "selector-widget",
+) => store().setParameter(name, value, "S", name, "select", sourceType);
+const names = () => Object.keys(store().parameters).sort();
+
+function chain(sourceType?: ParameterSource) {
+  set("continent", "Europe", sourceType);
+  set("country", "IT", sourceType);
+  set("city", "Rome", sourceType);
 }
 
-function seedChild(name: string, value: string) {
-  useParameterStore
-    .getState()
-    .setParameter(
-      name,
-      value,
-      "Parameter Selector",
-      name,
-      "select",
-      "selector-widget",
-    );
-}
+const mount = (ready = true) =>
+  renderHook((r: boolean) => useCascadingClear(layout, r), {
+    initialProps: ready,
+  });
 
 describe("useCascadingClear", () => {
-  beforeEach(resetStore);
-
-  it("clears the child parameter when the parent value changes", () => {
-    seedChild("city", "Berlin");
-
-    const { rerender } = renderHook(
-      ({ parentValue }) => useCascadingClear("city", "country", parentValue),
-      { initialProps: { parentValue: "DE" } },
-    );
-
-    // Child should still exist after initial render (no previous value to compare)
-    expect(useParameterStore.getState().parameters["city"]).toBeDefined();
-
-    // Re-set the child (simulating user selecting a value)
-    seedChild("city", "Berlin");
-
-    // Change parent value -- should clear the child
-    rerender({ parentValue: "US" });
-    expect(useParameterStore.getState().parameters["city"]).toBeUndefined();
+  beforeEach(() => {
+    store().setDefaultSeeds([]);
+    store().clearAll();
   });
 
-  it("keeps a child default when the parent moves to its own default", () => {
-    const st = useParameterStore.getState();
-    st.setParameter("city", "Rome", "D", "city", "select", "default");
-    st.setParameter("country", "IT", "D", "country", "select", "default");
-    const { rerender } = renderHook(
-      ({ parentValue }) => useCascadingClear("city", "country", parentValue),
-      { initialProps: { parentValue: "US" } },
-    );
-    rerender({ parentValue: "IT" });
-    expect(useParameterStore.getState().parameters["city"]).toBeDefined();
+  it.each([
+    ["changing", () => set("continent", "Asia"), ["continent"]],
+    ["clearing", () => store().clearParameter("continent"), []],
+    ["resetting", () => store().resetFilter("continent"), []],
+    // A default rewritten as the typed value of its option is no change (#2097).
+    ["retyping", () => set("country", 1), ["city", "continent", "country"]],
+  ])("%s a parent clears only what hangs off a change", (_, act, left) => {
+    chain();
+    set("country", "1");
+    set("city", "Rome");
+    mount();
+    act();
+    expect(names()).toEqual(left);
   });
 
-  it("clears the child when the parent is cleared entirely", () => {
-    seedChild("city", "Berlin");
-
-    const { rerender } = renderHook(
-      ({ parentValue }: { parentValue: string | undefined }) =>
-        useCascadingClear("city", "country", parentValue),
-      { initialProps: { parentValue: "DE" as string | undefined } },
-    );
-
-    seedChild("city", "Berlin");
-    rerender({ parentValue: undefined });
-    expect(useParameterStore.getState().parameters["city"]).toBeUndefined();
+  it("keeps a child default when the parent moves to its own default (#1851)", () => {
+    chain("default");
+    mount();
+    set("continent", "Asia", "default");
+    expect(names()).toEqual(["city", "continent", "country"]);
   });
 
-  it("does not clear when parentParameterName is undefined", () => {
-    seedChild("item", "X");
-
-    const { rerender } = renderHook(
-      ({ parentValue }) => useCascadingClear("item", undefined, parentValue),
-      { initialProps: { parentValue: "A" } },
-    );
-
-    rerender({ parentValue: "B" });
-    expect(useParameterStore.getState().parameters["item"]).toBeDefined();
-    expect(useParameterStore.getState().parameters["item"].value).toBe("X");
+  // The author's rule order must not decide whether a drill-down works.
+  it.each([
+    ["before", ["country", "continent"]],
+    ["after", ["continent", "country"]],
+  ])("keeps a child one click sets %s its parent", (_, order) => {
+    chain();
+    mount();
+    const widget = {
+      id: "t1",
+      settings: {
+        clickAction: {
+          type: "set-parameter",
+          rules: order.map((name) => ({
+            id: name,
+            triggerColumn: "Select",
+            type: "set-parameter",
+            valueColumn: name,
+            parameterMapping: { parameterName: name, sourceField: "Select" },
+          })),
+        },
+      },
+    } as unknown as DashboardWidget;
+    const { result } = renderHook(() => useClickAction(widget));
+    result.current.handleChartClick({
+      _clickedColumn: "Select",
+      _clickedValue: "x",
+      _clickedRow: { continent: "Asia", country: "JP" },
+    });
+    expect(store().parameters.country?.value).toBe("JP");
+    // city was not in the click: it still goes with the old country.
+    expect(names()).toEqual(["continent", "country"]);
   });
 
-  it("does not clear when parentParameterName is an empty string", () => {
-    seedChild("item", "X");
-
-    const { rerender } = renderHook(
-      ({ parentValue }) => useCascadingClear("item", "", parentValue),
-      { initialProps: { parentValue: "A" } },
-    );
-
-    rerender({ parentValue: "B" });
-    expect(useParameterStore.getState().parameters["item"]).toBeDefined();
-  });
-
-  it("does not clear when parent value stays the same", () => {
-    seedChild("city", "Berlin");
-
-    const { rerender } = renderHook(
-      ({ parentValue }) => useCascadingClear("city", "country", parentValue),
-      { initialProps: { parentValue: "DE" } },
-    );
-
-    rerender({ parentValue: "DE" });
-    expect(useParameterStore.getState().parameters["city"]).toBeDefined();
-    expect(useParameterStore.getState().parameters["city"].value).toBe(
-      "Berlin",
-    );
+  it("clears nothing that was loaded before the dashboard was ready", () => {
+    const { rerender } = mount(false);
+    chain("url");
+    rerender(true);
+    expect(names()).toEqual(["city", "continent", "country"]);
   });
 });

@@ -134,6 +134,110 @@ test.describe("Parameter URL sync opt-in", () => {
     }
   });
 
+  // #2780: the child's page is never opened, so no selector for it is mounted
+  // when the parent changes.
+  for (const how of ["a new parent value", "the parent chip's ×"]) {
+    test(`${how} clears a child on a page never opened`, async ({
+      authPage,
+      page,
+    }) => {
+      const selector = (
+        parameterName: string,
+        title: string,
+        options: Record<string, unknown>,
+      ) => ({
+        id: `w-${parameterName}`,
+        chartType: "parameter-select",
+        connectionId: "conn-neo4j-001",
+        query: "",
+        settings: {
+          title,
+          chartOptions: {
+            parameterType: "select",
+            parameterName,
+            syncToUrl: true,
+            ...options,
+          },
+        },
+      });
+      const onePage = (title: string, widget: { id: string }) => ({
+        id: title.toLowerCase(),
+        title,
+        widgets: [widget],
+        gridLayout: [{ i: widget.id, x: 0, y: 0, w: 4, h: 3 }],
+      });
+      await authPage.login(ALICE.email, ALICE.password);
+      const { id, cleanup } = await createDashboard(page.request);
+
+      try {
+        const res = await page.request.put(`/api/dashboards/${id}`, {
+          data: {
+            layoutJson: {
+              version: 2,
+              pages: [
+                onePage(
+                  "Parent",
+                  selector("cont", "Continent", {
+                    seedQuery: "UNWIND ['Europe', 'Asia'] AS v RETURN v",
+                  }),
+                ),
+                onePage(
+                  "Child",
+                  selector("child", "Country", {
+                    parentParameterName: "cont",
+                    seedQuery: "RETURN $param_cont + ' country' AS v",
+                  }),
+                ),
+              ],
+            },
+          },
+        });
+        expect(res.ok()).toBe(true);
+        await page.goto(`/${id}?param_cont=Europe&param_child=Central+EU`);
+
+        // The URL load itself clears nothing.
+        const bar = page.getByRole("region", {
+          name: "Active filters",
+          exact: true,
+        });
+        const chip = (name: string) =>
+          bar.getByRole("button", { name, exact: true });
+        await expect(chip("Country: Central EU")).toBeVisible({
+          timeout: 15_000,
+        });
+        await expect(chip("Continent: Europe")).toBeVisible();
+
+        if (how === "a new parent value") {
+          await chip("Continent: Europe").click();
+          await page
+            .getByRole("dialog", { name: "Continent", exact: true })
+            .getByRole("option", { name: "Asia", exact: true })
+            .click();
+          await expect(chip("Continent: Asia")).toBeVisible();
+        } else {
+          await bar
+            .getByRole("button", {
+              name: "Remove Continent filter",
+              exact: true,
+            })
+            .click();
+          await expect(chip("Continent: not set")).toBeVisible();
+        }
+
+        await expect(chip("Country: not set")).toBeVisible();
+        await expect(page).not.toHaveURL(/param_child/);
+
+        await page.getByRole("tab", { name: "Child", exact: true }).click();
+        await expect(
+          page.locator('[data-widget-id="w-child"]').getByRole("combobox"),
+        ).not.toContainText("Central EU");
+        await expect(chip("Country: not set")).toBeVisible();
+      } finally {
+        await cleanup();
+      }
+    });
+  }
+
   // #2097: a list and a range come back from the link under their own type.
   test("a multi-select and a date range survive a reload", async ({
     authPage,

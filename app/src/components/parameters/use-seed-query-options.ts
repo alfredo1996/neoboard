@@ -142,7 +142,7 @@ export interface SeedQueryResult {
  * "[object Object]" would corrupt the seed query. The caller treats
  * `undefined` as "no parent value yet" and disables the cascade.
  */
-function scalarParentValue(raw: unknown): string | undefined {
+export function scalarParentValue(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw === "string") return raw;
   if (typeof raw === "number" || typeof raw === "boolean") return String(raw);

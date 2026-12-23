@@ -18,7 +18,7 @@ export function useClickAction(
   widget: DashboardWidget,
   onNavigateToPage?: (pageId: string, scrollToWidgetId?: string) => void,
 ) {
-  const setParameter = useParameterStore((s) => s.setParameter);
+  const setParametersBatch = useParameterStore((s) => s.setParametersBatch);
   const setParameterLabel = useParameterStore((s) => s.setParameterLabel);
 
   const handleChartClick = useCallback(
@@ -27,19 +27,23 @@ export function useClickAction(
       if (!result) return;
 
       // One rule sets `setParameter`, several set `setParameters`.
-      const sets =
+      const all =
         result.setParameters ??
         (result.setParameter ? [result.setParameter] : []);
+      // The last rule on a parameter wins whole, its chip label included.
+      const sets = [...new Map(all.map((p) => [p.parameterName, p])).values()];
+      // One click is one write: written rule by rule, a parent set after its
+      // child would cascade-clear the child just set (#2780).
+      setParametersBatch(
+        sets.map((p) => ({
+          name: p.parameterName,
+          value: p.value,
+          source: p.label,
+          field: p.sourceField,
+          sourceWidgetId: widget.id,
+        })),
+      );
       for (const p of sets) {
-        setParameter(
-          p.parameterName,
-          p.value,
-          p.label,
-          p.sourceField,
-          "text",
-          "click-action",
-          widget.id,
-        );
         if (p.chipLabel !== undefined)
           setParameterLabel(p.parameterName, p.chipLabel);
       }
@@ -48,7 +52,7 @@ export function useClickAction(
         onNavigateToPage?.(result.navigateToPageId);
       }
     },
-    [widget, setParameter, setParameterLabel, onNavigateToPage],
+    [widget, setParametersBatch, setParameterLabel, onNavigateToPage],
   );
 
   const ws = widget.settings ?? {};

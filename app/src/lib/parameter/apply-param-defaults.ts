@@ -78,6 +78,16 @@ function selectorOptions(layout: DashboardLayoutV2): Record<string, unknown>[] {
     .map((w) => (w.settings?.chartOptions ?? {}) as Record<string, unknown>);
 }
 
+/** `[child, parent]` for every selector that names a parent parameter. */
+export function extractCascades(layout: DashboardLayoutV2): [string, string][] {
+  return selectorOptions(layout).flatMap(
+    ({ parameterName: child, parentParameterName: parent }) =>
+      typeof child === "string" && typeof parent === "string" && child && parent
+        ? [[child, parent] as [string, string]]
+        : [],
+  );
+}
+
 /**
  * Every parameter whose selector has "Empty means no filter" on (#2628), each
  * with the word it reads empty (`emptyChipWord`), with its range companions (`_from`/`_to`, `_min`/`_max`): all of them bind `null`
