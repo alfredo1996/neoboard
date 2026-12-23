@@ -151,7 +151,7 @@ interface ChartOptionDef {
 - Use `useEChartsClick(onChartClick, data)` to wrap the click handler
 - Set `capabilities.isECharts: true`
 
-**Non-ECharts charts** (graph, map, table, form):
+**Non-ECharts charts** (graph, map, table, single value, form):
 - Load browser-only or heavy renderers with `dynamic(() => import(...), { ssr: false })`. Graph (NVL/WebGL) and map (Leaflet) do this, so their libraries load only when such a widget renders. Lightweight app renderers such as table (`TableRenderer`) and form (`FormWidgetRenderer`) are imported directly.
 - Use `onChartClick` directly (no wrapping needed)
 - Set `capabilities.isECharts: false`

@@ -111,7 +111,6 @@ const LIGHTWEIGHT_DEFS: LightDef[] = [
     ],
     capabilities: {
       supportsClickAction: false,
-      isECharts: true,
       supportsCardBackground: true,
       supportsStyling: true,
     },
