@@ -360,6 +360,12 @@ test.describe("Connections", () => {
     await expect(dialog.getByText("Connection successful!")).toBeVisible({
       timeout: 30_000,
     });
+
+    // #2791: the verdict belongs to the values it was reached with.
+    await dialog.locator("#conn-password").fill("changed");
+    await expect(
+      dialog.getByText("Connection successful!", { exact: true }),
+    ).toBeHidden();
   });
 
   test("should test inline connection before creating — failure shows error", async ({
@@ -575,6 +581,10 @@ test.describe("Connections", () => {
       timeout: 5000,
     });
     await expect(dialog).toBeVisible();
+
+    // #2791: the error goes with the value it was about.
+    await dialog.locator("#conn-uri").fill(TEST_NEO4J_BOLT_URL);
+    await expect(dialog.locator("#conn-uri-error")).toHaveCount(0);
   });
 
   test("should delete a connection with confirmation", async ({ page }) => {

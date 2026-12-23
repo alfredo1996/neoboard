@@ -58,10 +58,13 @@ export function ConnectorConfigForm({
   const advanced = toFormFields(connector.fields, "advanced", mode);
   // An error nobody can see is no error message: a problem inside the section
   // opens it.
-  const advancedOpen =
-    advancedToggled ||
+  const errorInside =
     Boolean(errors?.own.maxRows) ||
     advanced.some((field) => errors?.config[field.name]);
+  // And it stays open: the error clears on the first keystroke of its
+  // correction (#2791), which must not shut the field being typed in.
+  if (errorInside && !advancedToggled) setAdvancedToggled(true);
+  const advancedOpen = advancedToggled || errorInside;
 
   const own = {
     idPrefix: mode === "create" ? "conn-" : "edit-",
