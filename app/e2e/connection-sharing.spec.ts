@@ -295,7 +295,20 @@ test.describe
       .filter({
         has: page.getByRole("button", { name: "Connection actions" }),
       });
+    // #2791: editing stays with the owner — PATCH would answer this admin 404.
+    // The row's name is checked before the menu opens: the open menu hides the
+    // table from role queries, so any count there would be 0.
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: connectionName, exact: true }),
+    ).toHaveCount(0);
     await card.getByRole("button", { name: "Connection actions" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Delete…", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Edit", exact: true }),
+    ).toHaveCount(0);
     await page.getByRole("menuitem", { name: /Test Connection/ }).click();
     // The positive end state, not the absence of an error (#1748).
     await expect(

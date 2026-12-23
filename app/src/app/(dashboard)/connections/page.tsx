@@ -587,9 +587,11 @@ export default function ConnectionsPage() {
                   const { text, tone } = connectionStatusView(status);
                   // The owner manages, or an admin (#901). With its connector
                   // gone there is nothing left to test or configure — only to
-                  // delete.
+                  // delete. Editing is the owner's alone: PATCH answers anyone
+                  // else 404 (#2791).
                   const canManage = canManageAny && (c.isOwner || isAdmin);
                   const canUse = canManage && installed;
+                  const canEdit = canUse && c.isOwner;
                   const canToggle = isAdmin && c.isOwner;
                   const edit = (opener: HTMLElement | null) =>
                     openDialog(
@@ -621,7 +623,7 @@ export default function ConnectionsPage() {
                           )}
                         </span>
                       }
-                      onOpen={canUse ? (opener) => edit(opener) : undefined}
+                      onOpen={canEdit ? (opener) => edit(opener) : undefined}
                       meta={[
                         <StatusCell
                           key="s"
@@ -687,7 +689,7 @@ export default function ConnectionsPage() {
                                   Duplicate
                                 </DropdownMenuItem>
                               )}
-                              {canUse && (
+                              {canEdit && (
                                 <DropdownMenuItem
                                   onClick={() => edit(focusedMenuTrigger())}
                                 >
