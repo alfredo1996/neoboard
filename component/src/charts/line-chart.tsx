@@ -25,6 +25,7 @@ import {
   buildCategoryAxisLabel,
   buildTimeAxisLabelFormatter,
   lineAxisInsets,
+  type ReferenceLine,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
 
@@ -181,6 +182,42 @@ function resolveSeriesRuleColour(
   return { pieces, markPoints };
 }
 
+/** The value-axis stretch for the reference lines: [left axis, right axis]. */
+function refExtentPerAxis(lines: ReferenceLine[], onRight: boolean) {
+  const extent = refAxisExtent(lines);
+  return onRight ? [{}, extent] : [extent, {}];
+}
+
+/** Room right of the plot: end labels sit past the last point (#2778). */
+function planRightSide(
+  endLabels: string[],
+  dualAxis: boolean,
+  width: number,
+  compact: boolean,
+) {
+  const endLabelWidth = endLabels.length
+    ? Math.ceil(
+        Math.min(
+          Math.max(...endLabels.map((name) => measureTextWidth(name, 12))),
+          width / 4 || 100, // width is 0 until measured
+          100,
+        ),
+      )
+    : 0;
+  const endLabelRoom = endLabelWidth ? endLabelWidth + 8 : 0;
+  // A visible right axis moves past the end labels, which would otherwise
+  // cover its numbers; containLabel then counts that offset itself.
+  const axisRoom = dualAxis && !compact ? 56 : 0;
+  const margin = compact ? 8 : 16;
+  return {
+    endLabelWidth,
+    endLabelRoom,
+    gridRight: axisRoom || margin + endLabelRoom,
+    // About the plot: the card less its value ticks, titles and right side.
+    plotWidth: width && width - (compact ? 60 : 100) - axisRoom - endLabelRoom,
+  };
+}
+
 function LineChart({
   data,
   xAxisLabel,
@@ -236,30 +273,17 @@ function LineChart({
       samplingThreshold > 0 && data.length > samplingThreshold;
 
     // The reference lines hang on the first series, so its axis stretches.
-    const refAxisIndex = useDualAxis && rightAxisSet.has(seriesKeys[0]) ? 1 : 0;
-    // Room for the end labels, which sit past the last point (#2778).
-    const endLabelWidth = endLabel
-      ? Math.ceil(
-          Math.min(
-            Math.max(...seriesKeys.map((key) => measureTextWidth(key, 12))),
-            width / 4 || 100, // width is 0 until measured
-            100,
-          ),
-        )
-      : 0;
-    const endLabelRoom = endLabelWidth ? endLabelWidth + 8 : 0;
-    // A visible right axis moves past the end labels, which would otherwise
-    // cover its numbers; containLabel then counts that offset itself.
-    const rightAxisShown = useDualAxis && !compact;
-    const plainRight = compact ? 8 : 16;
-    const gridRight = rightAxisShown ? 56 : plainRight + endLabelRoom;
-    // About the plot: the card less its value ticks, titles and right side.
-    const sideRoom = (rightAxisShown ? 56 : 0) + endLabelRoom;
-    const markLine = buildMarkLineFromRefs(
+    const [leftExtent, rightExtent] = refExtentPerAxis(
       refLines,
-      "y",
-      width && width - (compact ? 60 : 100) - sideRoom,
+      useDualAxis && rightAxisSet.has(seriesKeys[0]),
     );
+    const { endLabelWidth, endLabelRoom, gridRight, plotWidth } = planRightSide(
+      endLabel ? seriesKeys : [],
+      useDualAxis,
+      width,
+      compact,
+    );
+    const markLine = buildMarkLineFromRefs(refLines, "y", plotWidth);
 
     // ECharts keeps a name it pushes apart on the canvas, not above the plot,
     // so only a name drawn high enough to stay clear of the ticks and the
@@ -280,7 +304,7 @@ function LineChart({
       nameGap: 50,
       axisLabel: { show: !compact },
       splitLine: { show: showGridLines },
-      ...(refAxisIndex === 0 ? refAxisExtent(refLines) : {}),
+      ...leftExtent,
     };
     const rightYAxis = {
       type: "value" as const,
@@ -291,7 +315,7 @@ function LineChart({
       // Only the left axis draws grid split lines to avoid visual clutter
       splitLine: { show: false },
       offset: endLabelRoom,
-      ...(refAxisIndex === 1 ? refAxisExtent(refLines) : {}),
+      ...rightExtent,
     };
 
     const visualMap: Array<{
