@@ -27,7 +27,7 @@ describe("isTimeSeriesData", () => {
       "Neo4j nanoseconds",
       ["2024-06-01T14:30:05.123456789+02:00", "2024-06-01T14:30:05.5"],
     ],
-    ["a timestamp cast to text", ["2024-06-01 14:30:00"]],
+    ["a timestamp cast to text", ["2024-06-01 14:30:00", "2024-06-01 9:30"]],
     ["year-month and slashed dates", ["2024-06", "2024/06/01"]],
     // The movie demo draws `released::text` on a time axis.
     ["years as text", ["1999", "2003"]],

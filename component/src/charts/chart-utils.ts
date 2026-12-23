@@ -1220,7 +1220,7 @@ export function buildTimeAxisLabelFormatter(locale?: string) {
 // The text ECharts' time axis can place: year-month[-day], optionally a clock
 // and a zone. `new Date()` alone reads 'Store 1' as 1 January 2001.
 const DATE_SHAPE =
-  /^\d{4}[-/]\d{1,2}(?:[-/]\d{1,2}(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?)?$/;
+  /^\d{4}[-/]\d{1,2}(?:[-/]\d{1,2}(?:[T ]\d{1,2}:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?)?$/;
 // A year sent as text (`released::text`); a year sent as a number is a category.
 const YEAR_TEXT = /^(?:19|20)\d\d$/;
 
