@@ -127,5 +127,5 @@ export function validateNumericValueColumns(
 
   const named = offenders.map((k) => `"${k}"`).join(", ");
   const plural = offenders.length > 1;
-  return `${chartLabel} cannot plot ${named} — ${plural ? "those columns contain" : "that column contains"} no numeric values. This usually means the result is in long format, one row per category and series, with the series name in a column of its own. The chart needs one label column followed by one numeric column per series: pivot the result into that shape, or map the value column explicitly.`;
+  return `${chartLabel} cannot plot ${named} — ${plural ? "those columns contain" : "that column contains"} no numeric values. This usually means the result is in long format, one row per category and series, with the series name in a column of its own. The chart needs one label column followed by one numeric column per series: put the label column first, or pivot the result into that shape.`;
 }

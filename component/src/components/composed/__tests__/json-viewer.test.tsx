@@ -9,6 +9,17 @@ describe("JsonViewer", () => {
     expect(screen.getByText('"Alice"')).toBeInTheDocument();
   });
 
+  it("applies a changed expand depth without a remount (#2794)", () => {
+    const data = { outer: { inner: 1 } };
+    const { container, rerender } = render(
+      <JsonViewer data={data} initialExpanded={1} />,
+    );
+    const folded = () => container.querySelectorAll('[aria-expanded="false"]');
+    expect(folded()).toHaveLength(1);
+    rerender(<JsonViewer data={data} initialExpanded={4} />);
+    expect(folded()).toHaveLength(0);
+  });
+
   it("renders number values", () => {
     render(<JsonViewer data={{ age: 30 }} initialExpanded={true} />);
     expect(screen.getByText("30")).toBeInTheDocument();

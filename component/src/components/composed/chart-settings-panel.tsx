@@ -175,11 +175,12 @@ function ChartSettingsPanel({
             {sections.map((s) => (
               // The app sidebar's NavButton classes; under 1024px it is its rail,
               // and the tooltip names the icon (it hides when the label shows).
+              // Painted from aria-selected: the tooltip owns data-state (#2794).
               <Tooltip key={s.id}>
                 <TooltipTrigger asChild>
                   <TabsPrimitive.Trigger
                     value={s.id}
-                    className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-sm px-2.5 py-[7px] text-sm font-medium text-foreground-2 transition-colors hover:bg-active hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-active data-[state=active]:text-foreground"
+                    className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-sm px-2.5 py-[7px] text-sm font-medium text-foreground-2 transition-colors hover:bg-active hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-active aria-selected:text-foreground"
                   >
                     <s.icon className="h-4 w-4 shrink-0" aria-hidden />
                     <span className="sr-only lg:not-sr-only">{s.label}</span>

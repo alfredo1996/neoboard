@@ -205,7 +205,9 @@ function SortableRuleItem({
                 onUpdate(rule.id, { parameterRef: ref })
               }
               value={rule.value}
-              onValueChange={(v) => onUpdate(rule.id, { value: v })}
+              onValueChange={(v) =>
+                onUpdate(rule.id, { value: v, parameterRef: undefined })
+              }
               parameterSuggestions={parameterSuggestions}
               inputType={inputType}
               placeholder={valuePlaceholder}
@@ -223,7 +225,9 @@ function SortableRuleItem({
                   onUpdate(rule.id, { parameterRef: ref })
                 }
                 value={rule.value}
-                onValueChange={(v) => onUpdate(rule.id, { value: v })}
+                onValueChange={(v) =>
+                  onUpdate(rule.id, { value: v, parameterRef: undefined })
+                }
                 parameterSuggestions={parameterSuggestions}
               />
             </Field>
@@ -234,7 +238,9 @@ function SortableRuleItem({
                   onUpdate(rule.id, { parameterRefTo: ref })
                 }
                 value={rule.valueTo ?? ""}
-                onValueChange={(v) => onUpdate(rule.id, { valueTo: v })}
+                onValueChange={(v) =>
+                  onUpdate(rule.id, { valueTo: v, parameterRefTo: undefined })
+                }
                 parameterSuggestions={parameterSuggestions}
                 placeholder="100"
               />
