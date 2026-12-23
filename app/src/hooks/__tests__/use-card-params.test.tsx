@@ -180,6 +180,16 @@ describe("substituteMarkdownParams (#2723)", () => {
     expect(substituteMarkdownParams(template, params)).toBe(expected);
   });
 
+  it.each([
+    ["ends in ! before it", "$param_x[doc](/d)", "Wow!"],
+    ["holds ![ earlier on the line", "$param_x see [doc](/d)", "!["],
+    ["puts a [ after the author's !", "Hi!$param_x see [doc](/d)", "["],
+  ])("a value that %s leaves the author's link a link", (_n, template, x) => {
+    const { links, images } = draw(template, { x });
+    expect(images).toEqual([]);
+    expect(links).toEqual(["/d"]);
+  });
+
   it("keeps an empty value from joining a ] and a (", () => {
     const { links } = draw("[a]$param_x(https://evil.example)", { x: "" });
     expect(links).toEqual([]);

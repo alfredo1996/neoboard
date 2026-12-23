@@ -64,14 +64,14 @@ function fillAddress(address: string, params: Record<string, string>): string {
 }
 
 /**
- * Outside an address a value is one line of text that cannot complete a link
- * or open a code fence: a zero-width space goes where it would, and only there,
- * so that copied text is what it shows.
+ * Outside an address a value is one line of text that cannot complete a link,
+ * turn one into an image ("![") or open a code fence: a zero-width space goes
+ * where it would, and only there, so that copied text is what it shows.
  */
 function fillText(text: string, params: Record<string, string>): string {
   let out = "";
   const add = (piece: string) => {
-    if (out.endsWith("]") && piece.startsWith("(")) out += "\u200b";
+    if (/^(\]\(|!\[)$/.test(out.slice(-1) + piece.slice(0, 1))) out += "\u200b";
     out += piece;
   };
   let from = 0;
@@ -82,7 +82,7 @@ function fillText(text: string, params: Record<string, string>): string {
       Object.hasOwn(params, key)
         ? params[key]
             .replace(/[\r\n]+/g, " ")
-            .replace(/\](?=\()|^(?=```)/g, "$&\u200b")
+            .replace(/\](?=\()|!(?=\[)|^(?=```)/g, "$&\u200b")
         : placeholder,
     );
     from = match.index + placeholder.length;
