@@ -147,4 +147,20 @@ describe("#1662 — sort comparator from the whole column", () => {
     // Numeric cells are formatted ("9.00"); the order is what matters.
     expect(shown.map(Number)).toEqual([9, 10, 100]);
   });
+
+  it("sorts a boolean column that takes its id from its header (#2789)", async () => {
+    const user = userEvent.setup();
+    render(
+      <DataGrid
+        columns={[
+          { accessorKey: "label", header: "Label" },
+          { accessorFn: (row: Row) => row.v, header: "V" },
+        ]}
+        data={rows([false, true, null])}
+        enableSorting
+      />,
+    );
+    await sortV(user, "Desc");
+    expect(shownV()).toEqual(["true", "false", ""]);
+  });
 });
