@@ -214,7 +214,7 @@ function parseMarkdown(md: string): string {
         // `\|` is a literal pipe, inside backticks too, as in GFM.
         const parts = row
           .split(/(?<!\\)\|/)
-          .map((c) => c.replace(/\\\|/g, "|").trim());
+          .map((c) => c.replaceAll(String.raw`\|`, "|").trim());
         // Strip leading/trailing empty strings produced by outer pipes,
         // but preserve empty middle cells to maintain column alignment.
         if (parts.length > 0 && parts[0] === "") parts.shift();
