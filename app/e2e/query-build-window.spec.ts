@@ -332,11 +332,15 @@ test("a list of fields sits inside the preview's card", async ({
   await button(dialog, "Build…").click();
   const win = windowOf(page);
   await pick(page, win, "Start entity", "movies");
+  await pick(page, win, "What to show", "A list of fields");
   // The table pulls itself 8px out of its box, which crossed the card's
   // border while the box had no padding (#2784).
   const preview = win.getByTestId("build-preview");
   const rows = preview.getByRole("region");
-  await expect(rows.getByRole("table")).toBeVisible({ timeout: 20_000 });
+  // "title" is a column of the list only, not of the default measure by a group.
+  await expect(
+    rows.getByRole("columnheader", { name: "title", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
   const table = await boxOf(rows);
   const frame = await boxOf(preview);
   expect(table.x).toBeGreaterThan(frame.x);
