@@ -37,9 +37,12 @@ export function useCardParams(): Record<string, string> {
 
 const PLACEHOLDER = /\$(param_\w+)/g;
 
-/** Parentheses would end a link's address, and "![" would start an image. */
+/** Parentheses would end a link's address, and a "!" that meets a "[" would start an image. */
 const encodeMarks = (s: string) =>
-  s.replaceAll("!", "%21").replaceAll("(", "%28").replaceAll(")", "%29");
+  s
+    .replace(/!(?=\[|$)/g, "%21")
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
 
 /**
  * A link's or image's address. A value that starts it is a whole address and

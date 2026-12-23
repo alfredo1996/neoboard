@@ -190,6 +190,11 @@ describe("substituteMarkdownParams (#2723)", () => {
     expect(links).toEqual(["/d"]);
   });
 
+  it("keeps the #! route of a whole address", () => {
+    const x = "https://a.example/#!/page";
+    expect(draw("[site]($param_x)", { x }).links).toEqual([x]);
+  });
+
   it("a value that starts an address cannot turn the next link into an image", () => {
     const template = "[site]($param_x) see [doc]($param_y)";
     const { links, images } = draw(template, {
