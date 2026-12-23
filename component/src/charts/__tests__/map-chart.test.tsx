@@ -19,6 +19,7 @@ const emit = (event: string) => mapListeners.get(event)?.();
 const mockLayerGroup = {
   addTo: mockAddTo,
   clearLayers: mockClearLayers,
+  on: vi.fn<(event: string, fn: () => void) => void>(),
 };
 
 const mockCircleMarker = {
@@ -31,6 +32,7 @@ const mockCircleMarker = {
 const mockLatLngBounds = { isValid: () => true };
 
 const mockRemoveLayer = vi.fn();
+const mockFire = vi.fn();
 const mockAddAttribution = vi.fn();
 const mockRemoveAttribution = vi.fn();
 
@@ -43,6 +45,7 @@ vi.mock("leaflet", () => ({
       invalidateSize: mockInvalidateSize,
       remove: mockRemove,
       removeLayer: mockRemoveLayer,
+      fire: mockFire,
       attributionControl: {
         addAttribution: mockAddAttribution,
         removeAttribution: mockRemoveAttribution,
@@ -484,6 +487,17 @@ describe("MapChart", () => {
       expect(getDefaultChartSettings("map").tileLayer).toBe(OSM_TILE_URL);
     });
 
+    // The editor showed Min Zoom 2 while the chart zoomed out to 0 (#2782).
+    it("starts from the Min Zoom the editor shows", () => {
+      render(<MapChart />);
+      expect(L.map).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          minZoom: getDefaultChartSettings("map").minZoom,
+        }),
+      );
+    });
+
     it("draws markers with no tile layer when tileLayer is none", () => {
       render(
         <MapChart tileLayer="none" markers={[{ id: "1", lat: 10, lng: 20 }]} />,
@@ -540,6 +554,7 @@ describe("MapChart", () => {
     ]);
     expect(mockFitBounds).toHaveBeenCalledWith(mockLatLngBounds, {
       padding: [20, 20],
+      animate: false,
     });
   });
 
@@ -550,6 +565,7 @@ describe("MapChart", () => {
     );
     expect(mockFitBounds).toHaveBeenCalledWith(mockLatLngBounds, {
       padding: [50, 50],
+      animate: false,
     });
   });
 
@@ -778,6 +794,7 @@ describe("MapChart", () => {
       // invalidateSize emits move and moveend, never movestart.
       fireResize();
       emit("moveend");
+      mockFitBounds.mockClear();
       rerender(<MapChart markers={changed()} autoFitBounds />);
       expect(mockFitBounds).toHaveBeenCalledTimes(1);
     });
@@ -1002,12 +1019,38 @@ describe("MapChart", () => {
       expect(mockFitBounds).toHaveBeenCalledTimes(1);
     });
 
-    it("does not re-fit on a later resize, leaving the user's pan alone", () => {
+    // Coming back to a page, the card's width is animated from 0 (#2782).
+    it("keeps fitting while the container grows to its full width", () => {
+      measured.width = 0;
       render(<MapChart markers={markers} autoFitBounds />);
-      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+      const fittedAt: number[] = [];
+      mockFitBounds.mockImplementation(() => fittedAt.push(measured.width));
+      // 35px is narrower than the 2 x 20px padding: fitting it gives maxZoom.
+      for (const width of [35, 240, 800]) {
+        measured.width = width;
+        fireResize();
+      }
+      mockFitBounds.mockReset();
+      expect(fittedAt).toEqual([240, 800]);
+    });
 
+    // Leaflet drops a view change that arrives while a zoom is animating, so
+    // an animated fit would swallow the one for the final size.
+    it("fits without animating", () => {
+      render(<MapChart markers={markers} autoFitBounds />);
+      expect(mockFitBounds).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ animate: false }),
+      );
+    });
+
+    it("does not re-fit on a resize once the viewer has moved the map", () => {
+      render(<MapChart markers={markers} autoFitBounds />);
+      emit("moveend");
+      emit("movestart");
+      mockFitBounds.mockClear();
       fireResize();
-      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+      expect(mockFitBounds).not.toHaveBeenCalled();
     });
 
     it("does not fit from a resize when auto-fit is off", () => {
@@ -1078,6 +1121,16 @@ describe("MapChart", () => {
     };
     return opts.iconCreateFunction({ getChildCount: () => n }).options;
   };
+
+  // markercluster ignores a `moveend` that lands while its zoom animation
+  // runs, which left markers undrawn after a fit (#2782).
+  it("repeats the map's moveend once a cluster animation ends", () => {
+    render(<MapChart markers={[{ id: "1", lat: 1, lng: 1 }]} clusterMarkers />);
+    const [event, onEnd] = mockLayerGroup.on.mock.calls.at(-1) ?? [];
+    expect(event).toBe("animationend");
+    onEnd?.();
+    expect(mockFire).toHaveBeenCalledWith("moveend");
+  });
 
   it("draws the cluster count in the icon at the formula size", () => {
     const icon = clusterIcon(100);

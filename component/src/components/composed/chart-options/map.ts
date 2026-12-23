@@ -49,7 +49,7 @@ export const mapOptions: ChartOptionDef[] = [
     key: "minZoom",
     label: "Min Zoom",
     type: "number",
-    default: 2,
+    default: 0,
     category: "Map",
     description: "Minimum zoom level the user can zoom out to.",
   },

@@ -592,3 +592,104 @@ test.describe("Graph widget survives a scroll round-trip (#1367)", () => {
     expect(webglErrors, webglErrors.join("\n")).toHaveLength(0);
   });
 });
+
+test.describe("Map across a page round trip", () => {
+  test.beforeEach(async ({ authPage }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+  });
+
+  test("is fitted to the card at its full width, and a clicked marker gets no focus box (#2782)", async ({
+    page,
+  }) => {
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Map round trip ${uid()}`,
+    );
+    try {
+      const res = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "p1",
+                title: "Cities",
+                widgets: [
+                  {
+                    id: "w1",
+                    chartType: "map",
+                    connectionId: "conn-neo4j-001",
+                    query:
+                      "UNWIND [['New York', 40.7, -74.0], ['London', 51.5, -0.1]] AS c RETURN c[0] AS name, c[1] AS lat, c[2] AS lng",
+                    settings: {
+                      title: "Cities",
+                      chartOptions: { tileLayer: "none" },
+                    },
+                  },
+                ],
+                gridLayout: [{ i: "w1", x: 0, y: 0, w: 12, h: 6 }],
+              },
+              { id: "p2", title: "Other", widgets: [], gridLayout: [] },
+            ],
+          },
+        },
+      });
+      expect(res.ok(), await res.text()).toBe(true);
+      // The suite runs with reduced motion; the bug needs the grid's 200ms growth.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(`/${id}`);
+
+      const map = page.locator(
+        "[data-testid='widget-card'] .leaflet-container",
+      );
+      const markers = map.locator(".leaflet-overlay-pane path");
+      await expect(markers).toHaveCount(2, { timeout: 15_000 });
+      // How far apart the two markers are drawn: it halves per zoom level.
+      // Read once it has stopped changing: no fit is still in progress.
+      const spread = async () => {
+        const a = await markers.first().boundingBox();
+        const b = await markers.last().boundingBox();
+        return Math.round(Math.abs((a?.x ?? 0) - (b?.x ?? 0)));
+      };
+      const settled = async () => {
+        let value = 0;
+        await expect(async () => {
+          const before = await spread();
+          await page.waitForTimeout(500);
+          value = await spread();
+          expect(value).toBe(before);
+        }).toPass();
+        return value;
+      };
+      const fitted = await settled();
+
+      // Again, but the rows arrive while the other page is on screen: the fit
+      // then waits for the card, which the grid grows from 0 on the way back.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/api/query", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.reload();
+      const tab = (name: string) =>
+        page.getByTestId("page-tab").filter({ hasText: name });
+      await tab("Other").click();
+      release();
+      await expect(markers).toHaveCount(2, { timeout: 15_000 });
+      await expect(map).toBeHidden();
+      await tab("Cities").click();
+      await expect(map).toBeVisible();
+      // Zoomed out to the world the two cities are a few pixels apart.
+      await expect.poll(settled).toBeGreaterThan(fitted * 0.9);
+      expect(await settled()).toBeLessThan(fitted * 1.1);
+
+      const marker = markers.first();
+      await marker.click();
+      await expect(marker).toBeFocused();
+      await expect(marker).toHaveCSS("outline-style", "none");
+    } finally {
+      await cleanup();
+    }
+  });
+});
