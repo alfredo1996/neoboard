@@ -27,9 +27,11 @@ export function useClickAction(
       if (!result) return;
 
       // One rule sets `setParameter`, several set `setParameters`.
-      const sets =
+      const all =
         result.setParameters ??
         (result.setParameter ? [result.setParameter] : []);
+      // The last rule on a parameter wins whole, its chip label included.
+      const sets = [...new Map(all.map((p) => [p.parameterName, p])).values()];
       // One click is one write: written rule by rule, a parent set after its
       // child would cascade-clear the child just set (#2780).
       setParametersBatch(
