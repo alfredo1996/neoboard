@@ -2112,6 +2112,17 @@ describe("GraphChart — colours, layout setting and relationship names (#2788)"
     fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
     fireEvent.click(name, { clientX: 40, clientY: 0 });
     expect(followed).not.toHaveBeenCalled();
+    // A pan that comes back to where it started is still a pan.
+    fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 40, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 0, clientY: 0 });
+    fireEvent.click(name, { clientX: 0, clientY: 0 });
+    expect(followed).not.toHaveBeenCalled();
+    // The next press is a click again, jitter included.
+    fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 3, clientY: 0 });
+    fireEvent.click(name, { clientX: 3, clientY: 0 });
+    expect(followed).toHaveBeenCalledTimes(1);
     rerender(chart(false));
     expect((capturedProps.rels as object[])[0]).not.toHaveProperty(
       "captionHtml",
