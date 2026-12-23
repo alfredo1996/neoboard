@@ -11,55 +11,45 @@ describe("useGraphWidgetStore", () => {
   });
 
   it("setState creates new widget state", () => {
-    const nodes = [{ id: "n1", labels: ["Person"], properties: {} }];
-    const edges = [{ id: "e1", source: "n1", target: "n2", from: "n1", to: "n2", type: "KNOWS", properties: {} }];
-    useGraphWidgetStore.getState().setState("w1", { nodes, edges });
-    const state = useGraphWidgetStore.getState().states["w1"];
-    expect(state.nodes).toEqual(nodes);
-    expect(state.edges).toEqual(edges);
+    const positions = { n1: { x: 1, y: 2 } };
+    useGraphWidgetStore.getState().setState("w1", { positions });
+    expect(useGraphWidgetStore.getState().states["w1"].positions).toEqual(
+      positions,
+    );
   });
 
   it("setState partially merges into existing state", () => {
     useGraphWidgetStore.getState().setState("w1", {
-      nodes: [{ id: "n1", labels: [], properties: {} }],
-      edges: [],
+      positions: { n1: { x: 1, y: 2 } },
       layout: "force",
     });
-    // Update only layout, preserve nodes and edges
+    // Update only layout, preserve the positions
     useGraphWidgetStore.getState().setState("w1", { layout: "hierarchical" });
     const state = useGraphWidgetStore.getState().states["w1"];
     expect(state.layout).toBe("hierarchical");
-    expect(state.nodes).toHaveLength(1);
-    expect(state.edges).toHaveLength(0);
+    expect(state.positions).toEqual({ n1: { x: 1, y: 2 } });
   });
 
   it("setState on new widget does not affect other widgets", () => {
-    useGraphWidgetStore.getState().setState("w1", {
-      nodes: [{ id: "n1", labels: [], properties: {} }],
-      edges: [],
-    });
-    useGraphWidgetStore.getState().setState("w2", {
-      nodes: [{ id: "n2", labels: [], properties: {} }],
-      edges: [],
-    });
-    expect(useGraphWidgetStore.getState().states["w1"].nodes[0].id).toBe("n1");
-    expect(useGraphWidgetStore.getState().states["w2"].nodes[0].id).toBe("n2");
+    useGraphWidgetStore.getState().setState("w1", { resultId: "r1" });
+    useGraphWidgetStore.getState().setState("w2", { resultId: "r2" });
+    expect(useGraphWidgetStore.getState().states["w1"].resultId).toBe("r1");
+    expect(useGraphWidgetStore.getState().states["w2"].resultId).toBe("r2");
   });
 
   it("setState updates resultId for stale detection", () => {
-    useGraphWidgetStore.getState().setState("w1", { nodes: [], edges: [], resultId: "abc123" });
+    useGraphWidgetStore
+      .getState()
+      .setState("w1", { layout: "circular", resultId: "abc123" });
     expect(useGraphWidgetStore.getState().states["w1"].resultId).toBe("abc123");
 
     useGraphWidgetStore.getState().setState("w1", { resultId: "def456" });
     expect(useGraphWidgetStore.getState().states["w1"].resultId).toBe("def456");
-    // nodes/edges preserved
-    expect(useGraphWidgetStore.getState().states["w1"].nodes).toEqual([]);
+    expect(useGraphWidgetStore.getState().states["w1"].layout).toBe("circular");
   });
 
   it("setState handles captionMap", () => {
     useGraphWidgetStore.getState().setState("w1", {
-      nodes: [],
-      edges: [],
       captionMap: { Person: "name", Movie: "title" },
     });
     expect(useGraphWidgetStore.getState().states["w1"].captionMap).toEqual({

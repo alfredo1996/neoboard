@@ -491,3 +491,70 @@ describe("transformToGraphData property structure (#2349)", () => {
     expect(result.nodes[0].label).toBe('["A","B"]');
   });
 });
+
+describe("graph values inside lists (#2788)", () => {
+  const node = (n: number) => ({
+    $type: "node",
+    elementId: `n${n}`,
+    labels: ["Person"],
+    properties: {},
+  });
+  const rel = (n: number) => ({
+    $type: "relationship",
+    elementId: `r${n}`,
+    startNodeElementId: `n${n}`,
+    endNodeElementId: "n0",
+    type: "ACTED_IN",
+    properties: {},
+  });
+  const ids = (data: unknown) => {
+    const g = transformToGraphData(data) as {
+      nodes: { id: string }[];
+      edges: { id: string }[];
+    };
+    return [g.nodes.map((n) => n.id), g.edges.map((e) => e.id)];
+  };
+
+  it.each([
+    [
+      "collect()",
+      [{ m: node(0), actors: [node(1), node(2)], rels: [rel(1), rel(2)] }],
+      [
+        ["n0", "n1", "n2"],
+        ["r1", "r2"],
+      ],
+    ],
+    [
+      "lists in lists",
+      [{ a: [[node(1)], [[node(2), [rel(1)]]]] }],
+      [["n1", "n2"], ["r1"]],
+    ],
+  ])("draws and accepts %s", (_name, data, expected) => {
+    expect(ids(data)).toEqual(expected);
+    expect(validateGraphData(data)).toBeNull();
+  });
+
+  it("still refuses lists that hold no graph value", () => {
+    const data = [{ names: ["a", ["b"]], like: [{ labels: ["x"] }] }];
+    expect(ids(data)).toEqual([[], []]);
+    expect(validateGraphData(data)).not.toBeNull();
+  });
+
+  // The path guard reads the tag alone, so its parts can be anything.
+  it("skips the missing or untagged parts of a path", () => {
+    const data = [
+      { p: { $type: "path", segments: [] } },
+      { p: { $type: "path", segments: [{}], start: { labels: ["x"] } } },
+      { p: { $type: "path", segments: [{ start: node(1) }], end: node(2) } },
+    ];
+    expect(ids(data)).toEqual([["n1", "n2"], []]);
+  });
+
+  it("walks a very deep and a very long list without overflowing", () => {
+    let deep: unknown = node(1);
+    for (let i = 0; i < 100_000; i++) deep = [deep];
+    const long = Array.from({ length: 300_000 }, () => node(2));
+    expect(ids([{ deep, long }])).toEqual([["n1", "n2"], []]);
+    expect(validateGraphData([{ deep }])).toBeNull();
+  });
+});

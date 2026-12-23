@@ -80,6 +80,11 @@ export interface GraphChartProps {
   /** Seed the layout state (takes precedence over layout prop when provided) */
   initialLayout?: GraphLayout;
   /**
+   * Label → palette slot, by position. Labels it lacks follow, sorted: a graph
+   * that grows passes the order it has, so nothing is repainted (#2788).
+   */
+  labelOrder?: readonly string[];
+  /**
    * Where each node already sits, by node id (a settled copy of this graph,
    * e.g. the tile an expanded view opens from). When it covers every node the
    * chart opens on those positions with no loading overlay (#1509).
@@ -366,6 +371,31 @@ function toNvlRelationship(
 }
 
 /**
+ * The element NVL lays over a relationship's name (`captionHtml`): it moves,
+ * turns and zooms it with the drawing. NVL sizes it to the whole line, so the
+ * hit area is a child as wide as the name, holding the same text unpainted.
+ * Aria-hidden: the canvas is not keyboard-reachable either; a caller that
+ * needs that offers the choice beside the graph, as the Build map does.
+ */
+function captionHitArea(
+  id: string,
+  name: string,
+  captionSize = 1,
+): HTMLElement {
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  // NVL wraps it in an element it positions, sizes and turns: fill that.
+  box.style.cssText = "position:absolute;inset:0;pointer-events:none";
+  const text = document.createElement("span");
+  text.dataset.relCaption = id;
+  text.textContent = name;
+  // 6 units a caption step, NVL's own relationship font size.
+  text.style.cssText = `position:absolute;left:50%;top:0;transform:translateX(-50%);height:100%;max-width:100%;overflow:hidden;white-space:nowrap;font-size:${6 * captionSize}px;line-height:1;color:transparent;pointer-events:auto;cursor:pointer;user-select:none`;
+  box.appendChild(text);
+  return box;
+}
+
+/**
  * GraphChart — renders a property graph with NVL (`@neo4j-nvl/react`).
  *
  * Features a built-in overlay toolbar (top-right) with:
@@ -382,6 +412,7 @@ function GraphChartInner({
   edges,
   layout: layoutProp = "force",
   initialLayout,
+  labelOrder,
   initialPositions,
   onPositionsChange,
   showLabels = true,
@@ -442,13 +473,22 @@ function GraphChartInner({
     if (layoutReady) setLayoutReady(false);
   }
 
+  // A new layout setting replaces whatever the toolbar chose; a re-render with
+  // the same one leaves the viewer's choice alone (#2788).
+  const [prevLayoutProp, setPrevLayoutProp] = useState(layoutProp);
+  if (prevLayoutProp !== layoutProp) {
+    setPrevLayoutProp(layoutProp);
+    setLayout(layoutProp);
+    fittedRef.current = false;
+  }
+
   // Build the label → property keys map from current nodes
   const labelPropertyMap = useMemo(() => buildLabelPropertyMap(nodes), [nodes]);
 
   // Build the label → color map for palette-based coloring (theme-aware)
   const labelColorMap = useMemo(
-    () => buildLabelColorMap(nodes, dark),
-    [nodes, dark],
+    () => buildLabelColorMap(nodes, dark, labelOrder),
+    [nodes, dark, labelOrder],
   );
 
   const legendRows = useMemo(
@@ -553,6 +593,30 @@ function GraphChartInner({
     ],
   );
 
+  // NVL's hit test knows the line, not the name drawn beside it, and counts any
+  // line within 10 units: between parallel relationships that is a neighbour.
+  // Its caption element sits exactly on each name, so that is the hit area.
+  // ponytail: only on fixed positions (a small graph to click, the Build map);
+  // elsewhere it would cost one element per relationship on every frame.
+  const nameClicks = !!(
+    fixedPositions &&
+    showRelationshipLabels &&
+    onRelationshipClick
+  );
+  const captionElements = useMemo(
+    () =>
+      new Map(
+        (nameClicks ? edges : []).map((e, i) => {
+          const id = relationshipId(e, i);
+          return [
+            id,
+            captionHitArea(id, e.label ?? "", relationshipCaptionSize),
+          ];
+        }),
+      ),
+    [nameClicks, edges, relationshipCaptionSize],
+  );
+
   // Keyed by content: a parent passing a fresh array each render must not
   // rebuild every relationship.
   const highlightKey = JSON.stringify([
@@ -565,23 +629,59 @@ function GraphChartInner({
       string[] | undefined,
     ];
     const selected = new Set([...(one == null ? [] : [one]), ...(many ?? [])]);
-    return edges.map((e, i) =>
-      toNvlRelationship(
+    return edges.map((e, i) => {
+      const rel = toNvlRelationship(
         e,
         i,
         showRelationshipLabels,
         dark,
         selected,
         relationshipCaptionSize,
-      ),
-    );
+      );
+      const captionHtml = captionElements.get(rel.id);
+      return captionHtml ? { ...rel, captionHtml } : rel;
+    });
   }, [
     edges,
     showRelationshipLabels,
     dark,
     highlightKey,
     relationshipCaptionSize,
+    captionElements,
   ]);
+
+  // By NVL's id: several relationships can join the same two nodes (#2518).
+  const relationshipClicked = useCallback(
+    (
+      id: string,
+      event: { clientX: number; clientY: number },
+      fallback?: GraphEdge,
+    ) => {
+      const edge =
+        edgesRef.current.find((e, i) => relationshipId(e, i) === id) ??
+        fallback;
+      if (!edge) return;
+      onRelationshipClickRef.current?.({
+        edge,
+        position: { x: event.clientX, y: event.clientY },
+      });
+    },
+    [],
+  );
+
+  // Capture phase, above NVL's own capture listener: a click on a name is that
+  // relationship's alone. A pointer that travelled was panning, not clicking.
+  const pressRef = useRef({ x: 0, y: 0 });
+  const handleNameClick = (event: React.MouseEvent) => {
+    const id = (event.target as Element).closest<HTMLElement>(
+      "[data-rel-caption]",
+    )?.dataset.relCaption;
+    if (!id) return;
+    event.stopPropagation();
+    const { x, y } = pressRef.current;
+    if (Math.hypot(event.clientX - x, event.clientY - y) > 10) return;
+    relationshipClicked(id, event);
+  };
 
   const fitGraph = useCallback(() => {
     const nvl = nvlRef.current;
@@ -719,18 +819,14 @@ function GraphChartInner({
         _hit: unknown,
         event: MouseEvent,
       ) => {
-        if (!onRelationshipClickRef.current) return;
-        // By NVL's id: several relationships can join the same two nodes (#2518).
-        const graphEdge = edgesRef.current.find(
-          (e, i) => relationshipId(e, i) === rel.id,
-        ) ?? { source: rel.from, target: rel.to, label: rel.type };
-        onRelationshipClickRef.current({
-          edge: graphEdge as GraphEdge,
-          position: { x: event.clientX, y: event.clientY },
+        relationshipClicked(rel.id, event, {
+          source: rel.from,
+          target: rel.to,
+          label: rel.type,
         });
       },
     }),
-    [],
+    [relationshipClicked],
   );
 
   const nvlCallbacks = useMemo(
@@ -822,6 +918,10 @@ function GraphChartInner({
       ref={containerRef}
       className={`group/graph relative h-full w-full ${className ?? ""}`}
       onMouseLeave={() => setHover(null)}
+      onPointerDownCapture={(e) => {
+        pressRef.current = { x: e.clientX, y: e.clientY };
+      }}
+      onClickCapture={handleNameClick}
     >
       {/* Node count display (top-left) — suppressed by a consumer that renders
           its own status bar, so the counts never appear twice (#1521). */}
