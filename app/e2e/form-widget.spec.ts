@@ -1456,6 +1456,7 @@ test.describe("Dropdown list inside the widget editor (#2774)", () => {
 
     const trigger = dialog.getByRole("combobox", {
       name: "Refresh widgets",
+      exact: true,
     });
     const list = page.getByRole("listbox").filter({ hasText: "Target 19" });
     const scrollTop = () => list.evaluate((el) => el.scrollTop);
