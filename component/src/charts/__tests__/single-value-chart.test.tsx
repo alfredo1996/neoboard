@@ -488,6 +488,32 @@ describe("SingleValueChart in a narrow card", () => {
     expect(figure.style.fontSize).toBe(fontSize);
   });
 
+  // A unit wrapped below the card's edge would vanish with no mark, and
+  // "1,234,567 thousand euros" would read as 1,234,567: one line gets an "…".
+  it("keeps a number's unit on its line when no size fits, and only then", () => {
+    card(177, 900, 20);
+    const { rerender } = inCard(
+      <SingleValueChart value={1234567} suffix=" thousand euros" />,
+    );
+    const figure = screen.getByTitle("1234567 thousand euros");
+    expect(figure.style.whiteSpace).toBe("nowrap");
+
+    vi.restoreAllMocks();
+    card(177, 900, 400);
+    rerender(
+      <div data-card="true">
+        <SingleValueChart value={1234567} suffix=" thousand euros" />
+      </div>,
+    );
+    expect(figure.style.whiteSpace).toBe("");
+  });
+
+  it("still wraps a text no size fits: more of it shows", () => {
+    card(177, 900, 20);
+    inCard(<SingleValueChart value="a long sentence" />);
+    expect(screen.getByTitle("a long sentence").style.whiteSpace).toBe("");
+  });
+
   // A class's line height is fixed (text-2xl), so a smaller font alone frees
   // no room: the fitted figure's lines must scale with it.
   it("tightens a shrunk figure's line, and only a shrunk one", () => {

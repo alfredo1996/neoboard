@@ -84,6 +84,7 @@ function fitFigure(figure: HTMLElement, boxes: Element[]) {
     figure.scrollWidth <= figure.clientWidth && inside(bottom);
   figure.style.fontSize = "";
   figure.style.lineHeight = "";
+  figure.style.whiteSpace = "";
   if (fits(lines)) return;
   // Some size classes fix the line height, so a shrunk figure's line scales
   // with the font: at 1.1, or the class's own where that is tighter.
@@ -110,6 +111,11 @@ function fitFigure(figure: HTMLElement, boxes: Element[]) {
     else high = mid - 1;
   }
   setSize(low);
+  // A number's unit must not wrap out of sight: on one line it ends in an
+  // ellipsis instead. A text value has no child element, and wraps.
+  if (figure.firstElementChild && !fits(bottom)) {
+    figure.style.whiteSpace = "nowrap";
+  }
 }
 
 function refit(figure: HTMLElement) {
