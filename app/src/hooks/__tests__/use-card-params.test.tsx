@@ -163,8 +163,35 @@ describe("substituteMarkdownParams (#2723)", () => {
     ["a heading with the template", "$param_x b", { x: "#" }],
     ["a code fence from two values", "$param_x$param_y", { x: "``", y: "`" }],
     ["a code fence with the template", "$param_x`", { x: "``" }],
+    ["a list when the value is empty", "$param_x- b", { x: "" }],
   ])("lets no line start open %s", (_n, line, values) => {
     expect(draw(`${line}\nafter`, values).blocks).toBe(0);
+  });
+
+  it.each<[string, string, string]>([
+    ["a line of a code block", "```\n$param_x\n```", "# comment"],
+    ["a dash row before more text", "$param_x suffix", "---"],
+  ])("adds no invisible character to %s", (_n, template, value) => {
+    expect(substituteMarkdownParams(template, { param_x: value })).toBe(
+      template.replace("$param_x", value),
+    );
+  });
+
+  it("lets no value close the template's code block", () => {
+    const { container } = render(
+      <MarkdownWidget
+        content={substituteMarkdownParams("```\n$param_x\n# b\n```", {
+          param_x: "```",
+        })}
+      />,
+    );
+    expect(container.querySelector("h1")).toBeNull();
+  });
+
+  it("fills many parameters on one line in linear time", () => {
+    const before = process.cpuUsage();
+    substituteMarkdownParams("$param_x".repeat(20_000), { param_x: "1" });
+    expect(process.cpuUsage(before).user).toBeLessThan(500_000);
   });
 
   it("reads plain values as written and keeps an unknown name", () => {

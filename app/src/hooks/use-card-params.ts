@@ -37,9 +37,8 @@ export function useCardParams(): Record<string, string> {
 
 const PLACEHOLDER = /\$(param_\w+)/g;
 
-/** What the card renders as a block when a line starts with it. */
-const BLOCK_START =
-  /^(?:(?:#{1,6}|>|[-*+]|\d+\.)[^\S\n]|```|(?:-{3,}|\*{3,}|_{3,})(?![^\n]))/;
+/** A line the card draws as a heading, a quote, a list or a rule. */
+const BLOCK_LINE = /^(?:(?:#{1,6}|[-*+]|\d+\.)\s|> |(?:-{3,}|\*{3,}|_{3,})$)/;
 
 /** Parentheses would end a link's address, and a "!" that meets a "[" would start an image. */
 const encodeMarks = (s: string) =>
@@ -72,23 +71,13 @@ function fillAddress(address: string, params: Record<string, string>): string {
 }
 
 /**
- * Outside an address a value is one line of text that cannot complete a link,
- * turn one into an image ("![") or, at a line's start, open a block: a
- * zero-width space goes where it would, and only there, so that copied text is
- * what it shows.
+ * Outside an address a value is one line of text that cannot complete a link or
+ * turn one into an image ("!["): a zero-width space goes where it would, and
+ * only there, so that copied text is what it shows.
  */
 function fillText(text: string, params: Record<string, string>): string {
   let out = "";
-  const add = (piece: string, isValue = false) => {
-    // A block the template writes by itself is the author's.
-    const line = out.slice(out.lastIndexOf("\n") + 1);
-    if (
-      (isValue || line) &&
-      !BLOCK_START.test(line) &&
-      BLOCK_START.test(line + piece)
-    ) {
-      out += "\u200b";
-    }
+  const add = (piece: string) => {
     if (/^(\]\(|!\[)$/.test(out.slice(-1) + piece.slice(0, 1))) out += "\u200b";
     out += piece;
   };
@@ -102,12 +91,33 @@ function fillText(text: string, params: Record<string, string>): string {
             .replace(/[\r\n]+/g, " ")
             .replace(/\](?=\()|!(?=\[)/g, "$&\u200b")
         : placeholder,
-      true,
     );
     from = match.index + placeholder.length;
   }
   add(text.slice(from));
   return out;
+}
+
+/**
+ * A zero-width space before each line that opens a block, or a code fence, only
+ * since it was filled in. Values hold no line break, so the lines pair up.
+ */
+function guardLines(template: string, filled: string): string {
+  const own = template.split("\n");
+  let inFence = false;
+  return filled
+    .split("\n")
+    .map((line, i) => {
+      if (own[i].startsWith("```")) {
+        inFence = !inFence;
+        return line;
+      }
+      const opens =
+        line.startsWith("```") ||
+        (!inFence && BLOCK_LINE.test(line) && !BLOCK_LINE.test(own[i]));
+      return opens ? "\u200b" + line : line;
+    })
+    .join("\n");
 }
 
 /** Substitute into markdown; a value adds no markup of its own to a link. */
@@ -117,7 +127,7 @@ export function substituteMarkdownParams(
 ): string {
   // Split, not a regex over the whole link: linear on unclosed ones.
   const parts = content.split("](");
-  return parts
+  const filled = parts
     .map((part, i) => {
       if (i === 0) return fillText(part, params);
       // An address runs to ")" or the line's end. Unclosed counts too: a
@@ -130,4 +140,5 @@ export function substituteMarkdownParams(
       );
     })
     .join("](");
+  return guardLines(content, filled);
 }
