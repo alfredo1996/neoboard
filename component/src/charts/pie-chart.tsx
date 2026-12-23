@@ -17,6 +17,7 @@ import {
   highlight,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
+import { fitFontSize, wrapLines } from "./fit-text";
 import { CHART_FONT_FAMILY, INK, LABEL_MUTED } from "./theme";
 
 /** Up to this many slices every label fits, so the legend stays off. */
@@ -80,6 +81,21 @@ function insideRoom(o: {
   const arc = 2 * Math.PI * ((inner + outer) / 2) * o.share;
   const sin = Math.abs(Math.sin(2 * Math.PI * (o.before + o.share / 2)));
   return sin > 1e-6 ? Math.min(arc, (outer - inner) / sin) : arc;
+}
+
+/**
+ * The donut's hole text: the total, with the author's text under it in at most
+ * two lines, both kept to 80% of the hole's diameter (48% of the smaller side,
+ * 0 while unmeasured: nothing is cut).
+ */
+function donutCentre(total: string, caption: string, side: number) {
+  const room = side ? 0.8 * 0.48 * side : Infinity;
+  return {
+    size: fitFontSize(total, room, 22, 12),
+    text: caption
+      ? `{a|${total}}\n{b|${wrapLines(caption, room, 12, 2)}}`
+      : total,
+  };
 }
 
 /**
@@ -210,12 +226,15 @@ function PieChart({
       : showLegend && !labelsNameSlices;
 
     // The centre is the total, with the author's donutCenterText under it as
-    // its label; the text is user copy and is left exactly as given (#1248,
-    // #2227).
-    const total = fmtValue(sortedData.reduce((s, d) => s + d.value, 0));
-    const centreText = donutCenterText
-      ? `{a|${total}}\n{b|${donutCenterText}}`
-      : total;
+    // its label; the words are user copy and are never reworded (#1248, #2227).
+    const centre = donutCentre(
+      fmtValue(dataTotal),
+      donutCenterText ?? "",
+      Math.min(width, height),
+    );
+    // A centred slice label would print on top of that total (#2792).
+    const underTotal = donut && !compact && labelPosition === "center";
+    const sliceLabels = effectiveShowLabel && !underTotal;
 
     return {
       tooltip: {
@@ -262,7 +281,7 @@ function PieChart({
             };
           }),
           label: {
-            show: effectiveShowLabel,
+            show: sliceLabels,
             position: labelPosition,
             formatter: labelFormatter,
             fontSize: 12,
@@ -279,7 +298,7 @@ function PieChart({
           labelLayout: effectiveShowLabel ? { hideOverlap: true } : undefined,
           emphasis: {
             label: {
-              show: true,
+              show: !underTotal,
               fontSize: compact ? 12 : 14,
               fontWeight: "bold",
             },
@@ -302,17 +321,17 @@ function PieChart({
                 left: "center",
                 top: effectiveShowLegend ? "42%" : "middle",
                 style: {
-                  text: centreText,
+                  text: centre.text,
                   align: "center",
                   fontFamily: CHART_FONT_FAMILY,
-                  fontSize: 20,
+                  fontSize: Math.min(20, centre.size),
                   fontWeight: 600,
                   fill: INK[dark ? "dark" : "light"].ink,
                   rich: {
                     a: {
                       align: "center",
                       fontFamily: CHART_FONT_FAMILY,
-                      fontSize: 22,
+                      fontSize: centre.size,
                       fontWeight: 600,
                       lineHeight: 26,
                     },

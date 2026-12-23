@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useFormatLocale } from "../lib/format-locale";
 import { ChartErrorCard } from "./chart-error-card";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,36 @@ export interface SingleValueChartProps {
   error?: Error | null;
 }
 
+// Below this the figure stops shrinking and ends in an ellipsis instead.
+const MIN_FIGURE_PX = 14;
+
+/**
+ * Shrinks a one-line figure until it fits its box (#2792). Measured on the
+ * element, so it holds for every size class, font and card width.
+ */
+function useFitFigure(refitOn: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const figure = ref.current;
+    if (!figure) return;
+    const fit = () => {
+      figure.style.fontSize = "";
+      const { clientWidth, scrollWidth } = figure;
+      if (scrollWidth <= clientWidth) return;
+      const base = Number.parseFloat(getComputedStyle(figure).fontSize);
+      const size = Math.floor((base * clientWidth) / scrollWidth);
+      figure.style.fontSize = `${Math.max(MIN_FIGURE_PX, size)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(figure);
+    // A web font that arrives late is wider than the fallback it replaces.
+    void document.fonts?.ready.then(fit);
+    return () => observer.disconnect();
+  }, [refitOn]);
+  return ref;
+}
+
 /**
  * Single-value display for KPIs and summary metrics.
  * Pure HTML/CSS -- does not use ECharts.
@@ -70,13 +101,6 @@ function SingleValueChart({
   error = null,
 }: SingleValueChartProps) {
   const locale = useFormatLocale();
-  if (error) {
-    return (
-      <ChartErrorCard className={cn("min-h-[120px]", className)}>
-        {error.message}
-      </ChartErrorCard>
-    );
-  }
 
   let displayValue: string | number | null;
   if (typeof value === "number") {
@@ -91,6 +115,18 @@ function SingleValueChart({
     }
   } else {
     displayValue = value;
+  }
+
+  const figureText =
+    value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
+  const figureRef = useFitFigure(`${loading}:${fontSize}:${figureText}`);
+
+  if (error) {
+    return (
+      <ChartErrorCard className={cn("min-h-[120px]", className)}>
+        {error.message}
+      </ChartErrorCard>
+    );
   }
 
   // A compact figure ("$3.3M") prints its full value underneath (#2228).
@@ -164,9 +200,11 @@ function SingleValueChart({
         ) : (
           <>
             <div
+              ref={figureRef}
+              title={figureText || undefined}
               className={cn(
                 valueSizeClass,
-                "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
+                "truncate font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
             >
@@ -185,22 +223,22 @@ function SingleValueChart({
                 </>
               )}
             </div>
-            {fullValue &&
-              fullValue !== `${prefix ?? ""}${displayValue}${suffix ?? ""}` && (
-                <div
-                  className={cn(
-                    "mt-1 text-xs tabular-nums",
-                    !fullLineColor && "text-muted-foreground",
-                  )}
-                  style={
-                    fullLineColor
-                      ? { color: fullLineColor, opacity: 0.7 }
-                      : undefined
-                  }
-                >
-                  {fullValue}
-                </div>
-              )}
+            {fullValue && fullValue !== figureText && (
+              <div
+                title={fullValue}
+                className={cn(
+                  "mt-1 truncate text-xs tabular-nums",
+                  !fullLineColor && "text-muted-foreground",
+                )}
+                style={
+                  fullLineColor
+                    ? { color: fullLineColor, opacity: 0.7 }
+                    : undefined
+                }
+              >
+                {fullValue}
+              </div>
+            )}
             {trend && (
               <div className={cn("mt-1 text-sm", trendColor)}>
                 {trendArrow} {trend.label}

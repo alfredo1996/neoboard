@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { SingleValueChart } from "../single-value-chart";
 
 describe("SingleValueChart", () => {
@@ -328,5 +328,36 @@ describe("SingleValueChart", () => {
     expect(container).not.toHaveTextContent("0");
     expect(container).not.toHaveTextContent("$");
     expect(container).not.toHaveTextContent("M");
+  });
+});
+
+// #2792: jsdom has no layout, so the figure's box and content widths are
+// stubbed; the content scales with the font, as text does.
+describe("SingleValueChart in a narrow card", () => {
+  function layout(box: number, textAt34: number) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(box);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        const px = Number.parseFloat(this.style.fontSize) || 34;
+        return Math.ceil((textAt34 * px) / 34);
+      },
+    );
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      fontSize: "34px",
+    } as CSSStyleDeclaration);
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [177, 205, "29px"],
+    [300, 205, ""],
+    [40, 205, "14px"],
+  ])("in %ipx a %ipx figure is set at '%s'", (box, text, fontSize) => {
+    layout(box, text);
+    render(<SingleValueChart value="1234567,89" prefix="$" />);
+    const figure = screen.getByTitle("$1234567,89");
+    expect(figure.style.fontSize).toBe(fontSize);
+    // Whatever still does not fit ends in an ellipsis, never a cut digit.
+    expect(figure).toHaveClass("truncate");
   });
 });
