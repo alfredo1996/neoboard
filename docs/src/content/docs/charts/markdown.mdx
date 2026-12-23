@@ -39,7 +39,15 @@ This widget does not use a query. Content is entered directly in the Chart Optio
 
 Write `$param_<name>` in the content to show the current value of a [dashboard parameter](/using/parameters): `Selected: $param_cluster`. A list shows its items joined by commas, and an optional parameter with no value shows nothing. A name that no parameter holds stays as written.
 
-In the query part of a link, the value is percent-encoded, so a link can carry a filter to another dashboard: `[Open the list](/<dashboard id>?param_cluster=$param_cluster)`. A value is always shown as text: it cannot add a link or an image of its own.
+In the address of a link or an image, the value is percent-encoded. An address that starts with a value is the exception: the value is used as the whole address, so a parameter can hold `https://example.com/page`. After a host name, write a `/` before the value, so the value cannot extend the name.
+
+Elsewhere the value is shown on one line. It cannot add a link or an image of its own, but markdown formatting in it, such as `**bold**`, does apply.
+
+A link can carry a filter to another dashboard: give it the address `/<dashboard id>?param_cluster=$param_cluster`. Some values need care there:
+
+- For a date range, pass `param_<name>_from=$param_<name>_from` and `param_<name>_to=$param_<name>_to`. For a number range, pass `_min` and `_max` the same way, both of them.
+- A multi-select does not carry over: several items arrive as one.
+- A number arrives as text. Write `n:` before the placeholder (`?param_year=n:$param_year`) to keep it a number.
 
 ## Supported Markdown Syntax
 

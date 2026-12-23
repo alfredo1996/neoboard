@@ -37,7 +37,7 @@ This widget does not use a query. Configure the URL and settings in the Chart Op
 
 ## Dashboard parameters
 
-Write `$param_<name>` in the URL to pass a [dashboard parameter](/using/parameters) to the page: `https://example.com/search?q=$param_cluster`. The value is percent-encoded, and the page reloads when it changes. An optional parameter with no value leaves its place empty, and the header's link opens the same address.
+Write `$param_<name>` in the URL to pass a [dashboard parameter](/using/parameters) to the page: `https://example.com/search?q=$param_cluster`. The value is percent-encoded, and the page reloads when it changes. An optional parameter with no value leaves its place empty, and the header's link opens the same address. For a date range, write `$param_<name>_from` and `$param_<name>_to`; for a number range, `_min` and `_max`.
 
 ## Sandbox Policy
 

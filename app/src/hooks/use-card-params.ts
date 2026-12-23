@@ -1,15 +1,16 @@
 import { useMemo } from "react";
-import { substituteParams } from "@neoboard/components";
-import { resolveParameterValues } from "@/hooks/use-widget-query";
+import { useResolvedParameterValues } from "@/hooks/use-widget-query";
 import { formatParameterValue } from "@/lib/parameter/format-parameter-value";
-import { useParameterStore } from "@/stores/parameter-store";
 
 /** A value as readable text, never "[object Object]". */
 function toText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) return value.map(toText).join(",");
-  if (typeof value !== "object") return String(value);
-  return "from" in value && "to" in value
+  return typeof value === "object" && "from" in value && "to" in value
     ? formatParameterValue(value)
     : JSON.stringify(value);
 }
@@ -20,49 +21,80 @@ function toText(value: unknown): string {
  * keyed `param_<name>`.
  */
 export function useCardParams(): Record<string, string> {
-  const parameters = useParameterStore((s) => s.parameters);
-  const optional = useParameterStore((s) => s.optionalNames);
-  const empties = useParameterStore((s) => s.optionalEmpties);
+  const values = useResolvedParameterValues();
   return useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(
-          resolveParameterValues(parameters, optional, empties),
-        ).map(([name, value]) => [`param_${name}`, toText(value)]),
+        Object.entries(values).map(([name, value]) => [
+          `param_${name}`,
+          // A lone surrogate would make encodeURIComponent throw.
+          toText(value).replace(/\p{Surrogate}/gu, "\ufffd"),
+        ]),
       ),
-    [parameters, optional, empties],
+    [values],
   );
 }
 
-/** A markdown link's or image's address, split where its query starts. */
-const LINK_QUERY = /(\]\([^()\s?]*\?)([^)\s]*\))/g;
+const PLACEHOLDER = /\$(param_\w+)/g;
+
+/** Parentheses would end a link's address. */
+const noParens = (s: string) => s.replaceAll("(", "%28").replaceAll(")", "%29");
 
 /**
- * Substitute into markdown. A value is text there, so it cannot open a link or
- * image of its own, and in a link's query it is percent-encoded, so a space or
- * `&` neither breaks the link nor adds to it.
+ * A link's or image's address. A value that starts it is a whole address and
+ * stays as written, bar what would end it; any other is percent-encoded, so it
+ * cannot name another host.
  */
+function fillAddress(address: string, params: Record<string, string>): string {
+  const filled = address.replace(
+    PLACEHOLDER,
+    (placeholder, key: string, at: number) => {
+      if (!Object.hasOwn(params, key)) return placeholder;
+      return noParens(
+        at === 0
+          ? params[key].replace(/[\s\p{Cc}]/gu, encodeURIComponent)
+          : encodeURIComponent(params[key]),
+      );
+    },
+  );
+  // "/$param_a/$param_b" with an empty first value must not become "//host".
+  return /^\s*\/(?!\/)/.test(address)
+    ? filled.replace(/^(\s*\/)\/+/, "$1")
+    : filled;
+}
+
+/**
+ * Outside an address a value is one line of text that cannot complete a link:
+ * a zero-width space goes wherever it could meet "](", or open a code fence.
+ */
+function fillText(text: string, params: Record<string, string>): string {
+  return text.replace(PLACEHOLDER, (placeholder, key: string) =>
+    Object.hasOwn(params, key)
+      ? params[key]
+          .replace(/[\r\n]+/g, " ")
+          .replace(/\](?=\(|$)|^(?=\(|```)/g, "$&\u200b")
+      : placeholder,
+  );
+}
+
+/** Substitute into markdown; a value adds no markup of its own to a link. */
 export function substituteMarkdownParams(
   content: string,
   params: Record<string, string>,
 ): string {
-  const linked = content.replace(
-    LINK_QUERY,
-    (_link, address: string, query: string) =>
-      address +
-      query.replace(/\$(param_\w+)/g, (placeholder, key: string) =>
-        Object.hasOwn(params, key)
-          ? // encodeURIComponent leaves parentheses, which would end the link.
-            encodeURIComponent(params[key])
-              .replaceAll("(", "%28")
-              .replaceAll(")", "%29")
-          : placeholder,
-      ),
-  );
-  // A zero-width space between "]" and "(": no link is parsed there.
-  const asText = Object.entries(params).map(([key, value]) => [
-    key,
-    value.replaceAll("](", "]\u200b("),
-  ]);
-  return substituteParams(linked, Object.fromEntries(asText));
+  // Split, not a regex over the whole link: linear on unclosed ones.
+  const parts = content.split("](");
+  return parts
+    .map((part, i) => {
+      if (i === 0) return fillText(part, params);
+      // An address runs to ")" or the line's end. Unclosed counts too: a
+      // value's own ")" would close it.
+      const at = part.search(/[)\n]/);
+      const end = at < 0 ? part.length : at;
+      return (
+        fillAddress(part.slice(0, end), params) +
+        fillText(part.slice(end), params)
+      );
+    })
+    .join("](");
 }
