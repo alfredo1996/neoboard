@@ -1097,6 +1097,111 @@ test.describe("Form field labels, database errors and text drafts (#1409, #1410,
     await expect(fullName).toBeFocused();
   });
 
+  test("a second submit writes the range and dates the form shows, after a success message under a cascading field (#2779)", async ({
+    page,
+  }) => {
+    const run = `resubmit-${uid()}`;
+    const form = await openForm(page, {
+      id: "w-resubmit",
+      chartType: "form",
+      connectionId: "conn-neo4j-001",
+      query: `CREATE (n:FormResubmitE2E {run: '${run}', town: $param_town, lo: $param_score_min, hi: $param_score_max, from: $param_when_from, to: $param_when_to}) RETURN n.town AS town`,
+      settings: {
+        title: "Resubmit",
+        formFields: [
+          {
+            id: "f-country",
+            label: "Country",
+            parameterName: "cs_country",
+            parameterType: "select",
+            staticOptions: "IT,FR",
+          },
+          {
+            id: "f-town",
+            label: "Town",
+            parameterName: "town",
+            parameterType: "cascading-select",
+            parentParameterName: "cs_country",
+            seedQuery:
+              "UNWIND [$param_cs_country + '-town'] AS v RETURN v AS value, v AS label",
+            required: true,
+          },
+          {
+            id: "f-score",
+            label: "Score",
+            parameterName: "score",
+            parameterType: "number-range",
+            rangeMin: 1,
+            rangeMax: 5,
+            required: true,
+          },
+          {
+            id: "f-when",
+            label: "When",
+            parameterName: "when",
+            parameterType: "date-relative",
+            required: true,
+          },
+        ],
+      },
+    });
+    const yesterday = await page.evaluate(() => {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return d.toLocaleDateString("en-CA");
+    });
+
+    async function fillAndSubmit() {
+      await form
+        .getByRole("combobox", { name: "Country (optional)", exact: true })
+        .click();
+      await page.getByRole("option", { name: "IT", exact: true }).click();
+      await form.getByRole("combobox", { name: "Town", exact: true }).click();
+      await page.getByRole("option", { name: "IT-town", exact: true }).click();
+      await form.getByRole("radio", { name: "Yesterday", exact: true }).click();
+      await form.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect(
+        form.getByText("Form submitted successfully", { exact: true }),
+      ).toBeVisible({
+        timeout: 15_000,
+      });
+    }
+
+    try {
+      await expect(
+        form.getByText("Select Country first…", { exact: true }),
+      ).toBeVisible();
+      await fillAndSubmit();
+      // The slider is never touched: the second submit sends what it shows.
+      await fillAndSubmit();
+
+      const res = await page.request.post("/api/query", {
+        data: {
+          connectionId: "conn-neo4j-001",
+          query:
+            "MATCH (n:FormResubmitE2E {run: $run}) RETURN n.town AS town, n.lo AS lo, n.hi AS hi, n.from AS from, n.to AS to",
+          params: { run },
+        },
+      });
+      const row = {
+        town: "IT-town",
+        lo: 1,
+        hi: 5,
+        from: yesterday,
+        to: yesterday,
+      };
+      expect((await res.json()).data.data).toEqual([row, row]);
+    } finally {
+      await page.request.post("/api/query/write", {
+        data: {
+          connectionId: "conn-neo4j-001",
+          query: "MATCH (n:FormResubmitE2E {run: $run}) DELETE n",
+          params: { run },
+        },
+      });
+    }
+  });
+
   test("a blank field the database requires is a 400 shown on that field", async ({
     page,
   }) => {

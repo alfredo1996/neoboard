@@ -15,6 +15,8 @@ import {
 export interface DebouncedTextInputHandle {
   /** Flush any pending debounced value immediately. */
   flush: () => void;
+  /** Drop a pending draft and show the value again. */
+  cancel: () => void;
 }
 
 /**
@@ -50,6 +52,11 @@ export const DebouncedTextInput = forwardRef<
       if (draftRef.current !== value) {
         onChangeRef.current(draftRef.current);
       }
+    },
+    cancel() {
+      clearTimeout(timerRef.current);
+      timerRef.current = undefined;
+      setDraft(value);
     },
   }));
 

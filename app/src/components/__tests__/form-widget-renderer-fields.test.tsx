@@ -42,6 +42,9 @@ const dateRelativeProps: Array<Record<string, unknown>> = [];
 const numberRangeProps: Array<Record<string, unknown>> = [];
 
 vi.mock("@neoboard/components", async () => ({
+  ParamLabelScope: (p: { parentLabel?: string; children: React.ReactNode }) => (
+    <div data-parent-label={p.parentLabel}>{p.children}</div>
+  ),
   Field: (await import("@/__tests__/helpers/field-stub")).FieldStub,
   ParamSelector: (p: Record<string, unknown>) => {
     paramSelectorProps.push(p);
@@ -1212,5 +1215,338 @@ describe("FormWidgetRenderer — server field errors (#1409)", () => {
       screen.getByText('The field "category" is required.'),
     ).toBeInTheDocument();
     expect(screen.queryByText("Enter a value.")).toBeNull();
+  });
+});
+
+describe("FormWidgetRenderer — after a successful submit (#2779)", () => {
+  const succeed = () =>
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+  const submit = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+  it("sends the slider's range again on a second submit nobody touched it for", () => {
+    succeed();
+    renderForm([
+      makeField({
+        parameterName: "rating",
+        parameterType: "number-range",
+        rangeMin: 1,
+        rangeMax: 5,
+        required: true,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("nrs-change-rating"));
+    submit();
+    submit();
+
+    expect(mockMutate.mock.calls.map(([input]) => input.params)).toEqual([
+      { param_rating_min: 10, param_rating_max: 20 },
+      { param_rating_min: 1, param_rating_max: 5 },
+    ]);
+  });
+
+  it("goes back to the dashboard parameter a field started from", () => {
+    succeed();
+    externalParams = { name: "seeded" };
+    renderForm([makeField({ parameterName: "name" })]);
+
+    fireEvent.change(screen.getByTestId("input-name"), {
+      target: { value: "typed" },
+    });
+    submit();
+
+    expect(screen.getByTestId("input-name")).toHaveValue("seeded");
+  });
+
+  it("resets to the dashboard parameter as it is when the write finishes", () => {
+    externalParams = { name: "old" };
+    const form = () => (
+      <FormWidgetRenderer
+        connectionId="c1"
+        query="CREATE (n)"
+        settings={{ formFields: [makeField({ parameterName: "name" })] }}
+      />
+    );
+    const { rerender } = render(form());
+
+    submit();
+    externalParams = { name: "new" };
+    rerender(form());
+    act(() => mockMutate.mock.calls[0][1].onSuccess());
+
+    expect(screen.getByTestId("input-name")).toHaveValue("new");
+  });
+
+  it("keeps the success message when the reset empties a cascading parent", () => {
+    succeed();
+    renderForm([
+      makeField({
+        id: "p",
+        parameterName: "country",
+        parameterType: "select",
+        staticOptions: "IT",
+      }),
+      makeField({
+        id: "c",
+        parameterName: "town",
+        parameterType: "cascading-select",
+        parentParameterName: "country",
+        seedQuery: "SELECT 1",
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("param-selector-country"));
+    fireEvent.click(screen.getByTestId("param-selector-town"));
+    submit();
+
+    expect(screen.getByText("Form submitted successfully")).toBeInTheDocument();
+    expect(paramSelectorProps.at(-1)).toMatchObject({ value: "" });
+  });
+
+  it("gives a cascading field its parent's label, not the parameter name", () => {
+    renderForm([
+      makeField({
+        id: "p",
+        label: "Country",
+        parameterName: "cs_country",
+        parameterType: "select",
+        staticOptions: "IT",
+      }),
+      makeField({
+        id: "c",
+        parameterName: "town",
+        parameterType: "cascading-select",
+        parentParameterName: "cs_country",
+        seedQuery: "SELECT 1",
+      }),
+    ]);
+
+    expect(
+      screen.getByTestId("param-selector-town").closest("[data-parent-label]"),
+    ).toHaveAttribute("data-parent-label", "Country");
+  });
+});
+
+describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () => {
+  const child = (parameterName: string, parentParameterName: string) =>
+    makeField({
+      id: parameterName,
+      parameterName,
+      parameterType: "cascading-select",
+      parentParameterName,
+      seedQuery: "SELECT 1",
+    });
+  const fields = [
+    makeField({
+      id: "country",
+      parameterName: "country",
+      parameterType: "select",
+      staticOptions: "IT,FR",
+    }),
+    child("town", "country"),
+    child("street", "town"),
+    makeField({ id: "note", parameterName: "note" }),
+  ];
+  const propsOf = (name: string) =>
+    paramSelectorProps.filter((p) => p.parameterName === name).at(-1)!;
+  const shown = () =>
+    ["country", "town", "street"].map((name) => propsOf(name).value);
+  const pick = (name: string, value: string) =>
+    act(() => (propsOf(name).onChange as (v: string) => void)(value));
+  const defaults = {
+    country: "IT",
+    town: "IT-town",
+    street: "IT-street",
+  };
+  const form = (formFields: FormFieldDef[] = fields) => (
+    <FormWidgetRenderer
+      connectionId="c1"
+      query="CREATE (n)"
+      settings={{ formFields }}
+    />
+  );
+  const submitted = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    return mockMutate.mock.calls.at(-1)![0].params;
+  };
+
+  it("keeps the children the dashboard defaults seed on load", () => {
+    externalParams = defaults;
+    render(form());
+
+    expect(shown()).toEqual(["IT", "IT-town", "IT-street"]);
+  });
+
+  it("restores the children's defaults on the reset after a submit", () => {
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+    externalParams = defaults;
+    render(form());
+
+    pick("country", "FR");
+    pick("town", "FR-town");
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(shown()).toEqual(["IT", "IT-town", "IT-street"]);
+  });
+
+  it("clears the children when the user changes the parent", () => {
+    externalParams = defaults;
+    render(form());
+
+    pick("country", "FR");
+
+    expect(shown()).toEqual(["FR", "", ""]);
+  });
+
+  it.each([
+    [
+      "clears",
+      "only the parent",
+      { ...defaults, country: "FR" },
+      ["FR", "", ""],
+    ],
+    [
+      "keeps",
+      "the children with the parent",
+      { country: "FR", town: "FR-town", street: "FR-street" },
+      ["FR", "FR-town", "FR-street"],
+    ],
+  ])(
+    "%s the children when the dashboard changes %s",
+    (_verb, _what, next, expected) => {
+      externalParams = defaults;
+      const { rerender } = render(form());
+
+      externalParams = next;
+      rerender(form());
+
+      expect(shown()).toEqual(expected);
+    },
+  );
+
+  // Only a parameter whose own value changed is followed.
+  type Move = (next: Record<string, unknown>) => void;
+  it.each([
+    [
+      "the user changed the parent",
+      () => pick("country", "FR"),
+      ["FR", "", ""],
+    ],
+    [
+      "the dashboard changed only the parent",
+      (move: Move) => move({ ...defaults, country: "FR" }),
+      ["FR", "", ""],
+    ],
+    [
+      "the user emptied a seeded select",
+      () => pick("country", ""),
+      ["", "", ""],
+    ],
+  ])(
+    "another parameter moving does not restore a value after %s",
+    (_what, change: (move: Move) => void, expected) => {
+      externalParams = defaults;
+      const { rerender } = render(form());
+      const move: Move = (next) => {
+        externalParams = next;
+        rerender(form());
+      };
+
+      change(move);
+      move({ ...externalParams, note: "hello" });
+
+      expect(shown()).toEqual(expected);
+      expect(screen.getByTestId("input-note")).toHaveValue("hello");
+    },
+  );
+
+  it("takes the dashboard's new pair over a child the user had picked", () => {
+    externalParams = defaults;
+    const { rerender } = render(form());
+    pick("town", "IT-other");
+
+    externalParams = { country: "FR", town: "FR-town", street: "FR-street" };
+    rerender(form());
+
+    expect(shown()).toEqual(["FR", "FR-town", "FR-street"]);
+    expect(submitted()).toMatchObject({ param_town: "FR-town" });
+  });
+
+  it("takes the dashboard's new values over a child the user had emptied", () => {
+    externalParams = defaults;
+    const { rerender } = render(form());
+    pick("town", "");
+
+    externalParams = { country: "FR", town: "FR-town", street: "FR-street" };
+    rerender(form());
+
+    expect(shown()).toEqual(["FR", "FR-town", "FR-street"]);
+  });
+
+  it("submits the range a field shows after it becomes a number range in the editor", () => {
+    const text = makeField({ id: "r", parameterName: "r" });
+    const { rerender } = render(form([text]));
+
+    rerender(
+      form([
+        { ...text, parameterType: "number-range", rangeMin: 1, rangeMax: 5 },
+      ]),
+    );
+
+    expect(submitted()).toMatchObject({ param_r_min: 1, param_r_max: 5 });
+  });
+
+  it("follows a dashboard value that changes only from a number to text", () => {
+    externalParams = { note: 1 };
+    const { rerender } = render(form());
+
+    externalParams = { note: "1" };
+    rerender(form());
+
+    expect(submitted()).toMatchObject({ param_note: "1" });
+  });
+
+  const region = makeField({
+    id: "region",
+    parameterName: "region",
+    parameterType: "select",
+    staticOptions: "north",
+  });
+  it.each([
+    [
+      "is re-pointed to another parent",
+      [fields[0], region, child("town", "region"), fields[2]],
+    ],
+    [
+      "follows its renamed parent",
+      [
+        { ...fields[0], parameterName: "nation" },
+        child("town", "nation"),
+        fields[2],
+      ],
+    ],
+  ])("empties a child that %s in the editor", (_what, edited) => {
+    const { rerender } = render(form([...fields, region]));
+    pick("country", "IT");
+    pick("town", "IT-town");
+    pick("street", "IT-street");
+
+    rerender(form(edited));
+
+    expect([propsOf("town").value, propsOf("street").value]).toEqual(["", ""]);
+  });
+
+  // The reset writes every field at once: the cascade rule is not for it.
+  it("restores a default child the user had picked again under another parent", () => {
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+    externalParams = { country: "IT", town: "same" };
+    render(form());
+
+    pick("country", "FR");
+    pick("town", "same");
+    submitted();
+
+    expect(shown()).toEqual(["IT", "same", ""]);
   });
 });
