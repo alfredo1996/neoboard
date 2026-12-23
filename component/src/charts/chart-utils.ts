@@ -1217,20 +1217,56 @@ export function buildTimeAxisLabelFormatter(locale?: string) {
   };
 }
 
+// The text ECharts' time axis can place: year-month[-day], optionally a clock
+// and a zone. `new Date()` alone reads 'Store 1' as 1 January 2001.
+const MONTH_SHAPE = /^\d{4}[-/]\d{1,2}$/;
+const DAY_SHAPE = /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/;
+const CLOCK_SHAPE = /^\d{1,2}:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?$/;
+// A year sent as text (`released::text`); a year sent as a number is a category.
+const YEAR_TEXT = /^(?:19|20)\d\d$/;
+
+// Epoch seconds (2001 to 2286); anything smaller is a count, a month, an age.
+const isEpochSeconds = (n: number) => n >= 1e9 && n < 1e10;
+// Epoch milliseconds, either side of 1970 (not between late 1966 and early 1973).
+const isEpochMillis = (n: number) => Math.abs(n) >= 1e11 && Math.abs(n) < 1e13;
+
+function hasDateShape(text: string): boolean {
+  const split = text.search(/[T ]/);
+  if (split === -1) return MONTH_SHAPE.test(text) || DAY_SHAPE.test(text);
+  return (
+    DAY_SHAPE.test(text.slice(0, split)) &&
+    CLOCK_SHAPE.test(text.slice(split + 1))
+  );
+}
+
+function isTimeValue(v: unknown): boolean {
+  if (typeof v === "number") return isEpochSeconds(v) || isEpochMillis(v);
+  if (typeof v !== "string") return false;
+  if (YEAR_TEXT.test(v)) return true;
+  return hasDateShape(v) && !Number.isNaN(new Date(v).getTime());
+}
+
+/**
+ * A time column as ECharts reads it: numbers are milliseconds. The unit is the
+ * column's, read off the same sample as isTimeSeriesData, so an epoch-seconds
+ * value before 2001 is not left as milliseconds.
+ */
+export function toTimeAxisValues<T>(values: T[]): (T | number)[] {
+  const inSeconds = values
+    .slice(0, 5)
+    .some((v) => typeof v === "number" && isEpochSeconds(v));
+  return inSeconds
+    ? values.map((v) => (typeof v === "number" ? v * 1000 : v))
+    : values;
+}
+
 /**
  * Check if x-axis values look like dates/timestamps.
- * Samples up to the first 5 values — if all parse as valid dates, returns true.
+ * Samples up to the first 5 values: all of them must be an unambiguous date.
  */
 export function isTimeSeriesData(values: unknown[]): boolean {
   if (values.length === 0) return false;
-  const sample = values.slice(0, 5);
-  return sample.every((v) => {
-    if (v === null || v === undefined) return false;
-    // Skip pure numbers that look like years (1900-2100) — those are category, not time
-    if (typeof v === "number" && v >= 1900 && v <= 2100) return false;
-    const d = new Date(v as string | number);
-    return !isNaN(d.getTime());
-  });
+  return values.slice(0, 5).every(isTimeValue);
 }
 
 let measureContext: CanvasRenderingContext2D | null | undefined;

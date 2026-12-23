@@ -20,6 +20,7 @@ import {
   parseReferenceLines,
   buildMarkLineFromRefs,
   isTimeSeriesData,
+  toTimeAxisValues,
   buildCategoryAxisLabel,
   buildTimeAxisLabelFormatter,
   lineAxisInsets,
@@ -218,6 +219,7 @@ function LineChart({
     );
     const xValues = data.map((d) => d.x);
     const useTimeAxis = isTimeSeriesData(xValues);
+    const timeValues = useTimeAxis ? toTimeAxisValues(xValues) : [];
     const rightAxisSet = new Set(rightAxisSeries ?? []);
     const useDualAxis = rightAxisSet.size > 0;
     const useSampling =
@@ -274,7 +276,7 @@ function LineChart({
         type: "line" as const,
         yAxisIndex: useDualAxis && rightAxisSet.has(key) ? 1 : 0,
         data: useTimeAxis
-          ? data.map((d) => [d.x, d[key]])
+          ? data.map((d, i) => [timeValues[i], d[key]])
           : data.map((d) => d[key] as number | null),
         smooth,
         step: stepped ? ("start" as const) : undefined,

@@ -44,6 +44,34 @@ describe("LineChart", () => {
     vi.clearAllMocks();
   });
 
+  it.each([
+    ["text labels ending in a number", ["Store 1", "Store 2", "Store 3"]],
+    ["plain numbers", [1, 2, 3]],
+  ])("draws its points over %s", (_name, xs) => {
+    render(<LineChart data={xs.map((x, i) => ({ x, n: i + 5 }))} />);
+    const { xAxis, series } = mockSetOption.mock.calls.at(-1)![0];
+    expect(xAxis.type).toBe("category");
+    expect(xAxis.data).toEqual(xs.map(String));
+    expect(series[0].data).toEqual([5, 6, 7]);
+  });
+
+  it("places epoch seconds on the time axis as milliseconds", () => {
+    render(<LineChart data={[{ x: 1717245005, n: 5 }]} />);
+    const { xAxis, series } = mockSetOption.mock.calls.at(-1)![0];
+    expect(xAxis.type).toBe("time");
+    expect(series[0].data).toEqual([[1717245005000, 5]]);
+  });
+
+  // The unit is the column's: a value before 9 September 2001 is below 1e9.
+  it("reads a whole epoch-seconds column as seconds", () => {
+    const xs = [
+      1717245005, 1577836800, 1420070400, 1262304000, 1104537600, 883612800,
+    ];
+    render(<LineChart data={xs.map((x) => ({ x, n: 5 }))} />);
+    const { series } = mockSetOption.mock.calls.at(-1)![0];
+    expect(series[0].data).toEqual(xs.map((x) => [x * 1000, 5]));
+  });
+
   it("renders without errors", () => {
     render(<LineChart data={sampleData} />);
     expect(screen.getByTestId("base-chart")).toBeInTheDocument();
