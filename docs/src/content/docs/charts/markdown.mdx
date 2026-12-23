@@ -29,11 +29,17 @@ This widget does not use a query. Content is entered directly in the Chart Optio
 
 ## Options
 
-| Option           | Type | Default | Description                                                                                          |
-| ---------------- | ---- | ------- | ---------------------------------------------------------------------------------------------------- |
-| Markdown Content | text | (empty) | Markdown text to render. Supports headings, bold, italic, links, lists, code blocks, and blockquotes |
-| Text size        | select | Medium | Small (13px), Medium (14px) or Large (18px). Headings scale with it; code blocks and tables keep their size. In Style |
-| Alignment        | select | Left   | Left, Center or Right for paragraphs, headings, lists and blockquotes. Tables keep their column alignment and code blocks stay left. In Style |
+| Option           | Type   | Default | Description                                                                                                                                   |
+| ---------------- | ------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown Content | text   | (empty) | Markdown text to render. Supports headings, bold, italic, links, lists, code blocks, and blockquotes                                          |
+| Text size        | select | Medium  | Small (13px), Medium (14px) or Large (18px). Headings scale with it; code blocks and tables keep their size. In Style                         |
+| Alignment        | select | Left    | Left, Center or Right for paragraphs, headings, lists and blockquotes. Tables keep their column alignment and code blocks stay left. In Style |
+
+## Dashboard parameters
+
+Write `$param_<name>` in the content to show the current value of a [dashboard parameter](/using/parameters): `Selected: $param_cluster`. A list shows its items joined by commas, and an optional parameter with no value shows nothing. A name that no parameter holds stays as written.
+
+In the query part of a link, the value is percent-encoded, so a link can carry a filter to another dashboard: `[Open the list](/<dashboard id>?param_cluster=$param_cluster)`. A value is always shown as text: it cannot add a link or an image of its own.
 
 ## Supported Markdown Syntax
 

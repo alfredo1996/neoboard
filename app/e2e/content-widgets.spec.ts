@@ -280,3 +280,102 @@ test.describe("Markdown overflow (#2335)", () => {
     }
   });
 });
+
+test.describe("Dashboard parameters in content cards (#2723)", () => {
+  test("picking a value fills the markdown text, its link, the embedded URL and the source link", async ({
+    authPage,
+    page,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Content params ${uid()}`,
+    );
+    try {
+      // The embedded page is stubbed: the test reads its address only.
+      await page.route("https://example.com/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<p>stub</p>" }),
+      );
+      const content = {
+        connectionId: "",
+        query: "",
+      };
+      await putPage(
+        page.request,
+        id,
+        [
+          {
+            ...content,
+            id: "filter",
+            chartType: "parameter-select",
+            settings: {
+              title: "Cluster",
+              chartOptions: {
+                parameterName: "cluster",
+                parameterType: "text",
+              },
+            },
+          },
+          {
+            ...content,
+            id: "md",
+            chartType: "markdown",
+            settings: {
+              title: "Note",
+              chartOptions: {
+                content:
+                  "Selected: $param_cluster\n\n[Open the list](/?param_cluster=$param_cluster)",
+              },
+            },
+          },
+          {
+            ...content,
+            id: "frame",
+            chartType: "iframe",
+            settings: {
+              title: "Page",
+              chartOptions: {
+                url: "https://example.com/?q=$param_cluster",
+                iframeTitle: "Embedded search",
+              },
+            },
+          },
+        ],
+        [
+          { i: "filter", x: 0, y: 0, w: 4, h: 3 },
+          { i: "md", x: 4, y: 0, w: 4, h: 3 },
+          { i: "frame", x: 8, y: 0, w: 4, h: 3 },
+        ],
+      );
+      await page.goto(`/${id}`);
+      const note = page.getByRole("region", {
+        name: "Markdown content",
+        exact: true,
+      });
+      await expect(note).toContainText("Selected: $param_cluster", {
+        timeout: 15_000,
+      });
+
+      await page
+        .locator('[data-widget-id="filter"]')
+        .getByRole("textbox")
+        .fill("a b&c");
+
+      await expect(note).toContainText("Selected: a b&c");
+      await expect(
+        note.getByRole("link", { name: "Open the list", exact: true }),
+      ).toHaveAttribute("href", "/?param_cluster=a%20b%26c");
+      const address = "https://example.com/?q=a%20b%26c";
+      await expect(
+        page.locator('iframe[title="Embedded search"]'),
+      ).toHaveAttribute("src", address);
+      await expect(
+        page
+          .locator('[data-widget-id="frame"]')
+          .getByRole("link", { name: /opens in a new tab/ }),
+      ).toHaveAttribute("href", address);
+    } finally {
+      await cleanup();
+    }
+  });
+});

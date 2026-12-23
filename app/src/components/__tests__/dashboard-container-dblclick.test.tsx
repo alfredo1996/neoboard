@@ -122,6 +122,8 @@ vi.mock("@/stores/parameter-store", () => ({
   useParameterStore: (sel: (s: Record<string, unknown>) => unknown) =>
     sel({
       parameters: {},
+      optionalNames: new Map(),
+      optionalEmpties: new Map(),
       clearParameter: vi.fn(),
       clearAll: vi.fn(),
     }),

@@ -4,6 +4,10 @@ import { useWidgetRunStore } from "@/stores/widget-run-store";
 import { useWidgetQuery } from "@/hooks/use-widget-query";
 import { useSavedQueryRef } from "@/hooks/use-saved-query-ref";
 import { useClickAction } from "@/hooks/use-click-action";
+import {
+  substituteMarkdownParams,
+  useCardParams,
+} from "@/hooks/use-card-params";
 import { resolveWidgetCacheOptions } from "@/lib/query/resolve-cache-options";
 import {
   connectorMismatch,
@@ -60,7 +64,6 @@ import {
   EmptyState,
   ColumnMappingOverlay,
   ParamLabelScope,
-  substituteParams,
   substituteParamsInUrl,
 } from "@neoboard/components";
 import { ChartRenderer } from "./chart-renderer";
@@ -479,6 +482,7 @@ export function CardContainer({
 
   // Resolve styling config (new format or migrated from legacy)
   const allParamValues = useParameterValues();
+  const cardParams = useCardParams();
   const paramEntries = useParameterStore((s) => s.parameters);
   // Subscribed, so the title re-reads when a selector turns optional (#2628).
   const optionalParams = useParameterStore((s) => s.optionalNames);
@@ -710,15 +714,15 @@ export function CardContainer({
   if (isContentOnly) {
     const resolvedContentOptions: Record<string, unknown> = { ...chartOptions };
     if (typeof chartOptions.content === "string") {
-      resolvedContentOptions.content = substituteParams(
+      resolvedContentOptions.content = substituteMarkdownParams(
         chartOptions.content,
-        allParamValues,
+        cardParams,
       );
     }
     if (typeof chartOptions.url === "string") {
       resolvedContentOptions.url = substituteParamsInUrl(
         chartOptions.url,
-        allParamValues,
+        cardParams,
       );
     }
     return (

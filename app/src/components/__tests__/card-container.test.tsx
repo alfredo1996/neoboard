@@ -28,7 +28,8 @@ let widgetQueryData: unknown = null;
 /** The stubbed query is refetching and still shows its previous data. */
 let widgetQueryPlaceholder = false;
 
-vi.mock("@/hooks/use-widget-query", () => ({
+vi.mock("@/hooks/use-widget-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-widget-query")>()),
   useWidgetQuery: () => ({
     isPending: false,
     isError: false,
@@ -42,6 +43,9 @@ vi.mock("@/hooks/use-widget-query", () => ({
 let hasClickAction = false;
 const liveClick = vi.fn();
 let paramValuesNow: Record<string, unknown> = {};
+/** The store entries and optional names a content card reads (#2723). */
+let storeParameters: Record<string, { value: unknown; type: string }> = {};
+let storeOptional = new Map<string, string>();
 
 vi.mock("@/hooks/use-click-action", () => ({
   useClickAction: () => ({
@@ -53,8 +57,12 @@ vi.mock("@/hooks/use-click-action", () => ({
 
 vi.mock("@/stores/parameter-store", () => ({
   useParameterValues: () => paramValuesNow,
-  useParameterStore: (sel: (s: { parameters: object }) => unknown) =>
-    sel({ parameters: {} }),
+  useParameterStore: (sel: (s: object) => unknown) =>
+    sel({
+      parameters: storeParameters,
+      optionalNames: storeOptional,
+      optionalEmpties: new Map(),
+    }),
 }));
 
 vi.mock("@/lib/plugin/chart-helpers", () => ({
@@ -92,7 +100,7 @@ vi.mock("@/lib/widget/scroll-to-widget", () => ({
   scrollAndHighlight: () => false,
 }));
 
-vi.mock("@neoboard/components", () => ({
+vi.mock("@neoboard/components", async () => ({
   Skeleton: () => <div data-testid="skeleton" />,
   Alert: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AlertDescription: ({ children }: { children: React.ReactNode }) => (
@@ -121,7 +129,13 @@ vi.mock("@neoboard/components", () => ({
     </div>
   ),
   ColumnMappingOverlay: () => null,
-  substituteParams: (s: string) => s,
+  // The real functions: what the card passes them is the behaviour (#2723).
+  ...(await vi
+    .importActual<typeof import("@neoboard/components")>("@neoboard/components")
+    .then((m) => ({
+      substituteParams: m.substituteParams,
+      substituteParamsInUrl: m.substituteParamsInUrl,
+    }))),
   Popover: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -166,6 +180,8 @@ function renderWithProviders(ui: React.ReactElement) {
 
 describe("CardContainer", () => {
   beforeEach(() => {
+    storeParameters = {};
+    storeOptional = new Map();
     capturedChartProps = {};
     chartMounts = 0;
     widgetQueryPlaceholder = false;
@@ -424,6 +440,81 @@ describe("CardContainer", () => {
 
       const meta = capturedChartProps.meta as { widgetId?: string };
       expect(meta?.widgetId).toBe("widget-123--preview");
+    });
+  });
+
+  describe("$param_ in a content card (#2723)", () => {
+    const text = (value: unknown) => ({ value, type: "text" });
+
+    it.each([
+      ["the selected value", "Selected: $param_x", text("A"), "Selected: A"],
+      ["a number", "$param_x items", text(0), "0 items"],
+      ["a list", "$param_x", text(["a", "b"]), "a,b"],
+      [
+        "a date range",
+        "$param_x",
+        { value: { from: "2024-01-01", to: "2024-02-01" }, type: "date-range" },
+        "2024-01-01 → 2024-02-01",
+      ],
+      ["another object", "$param_x", text({ a: 1 }), '{"a":1}'],
+      [
+        "a value that tries to add a link of its own",
+        "Selected: $param_x",
+        text("[x](https://evil.example)"),
+        "Selected: [x]\u200b(https://evil.example)",
+      ],
+      [
+        "a whole address as a link's address, as written",
+        "[site]($param_x?tab=1)",
+        text("https://example.com/a"),
+        "[site](https://example.com/a?tab=1)",
+      ],
+      [
+        "a value in a markdown link's query, encoded",
+        "[list](/d1?param_x=$param_x) $param_x",
+        text("North (a&b)"),
+        "[list](/d1?param_x=North%20%28a%26b%29) North (a&b)",
+      ],
+    ])("a markdown card shows %s", (_n, content, entry, expected) => {
+      storeParameters = { x: entry };
+      renderWithProviders(
+        <CardContainer
+          widget={createWidget({ settings: { chartOptions: { content } } })}
+        />,
+      );
+      expect(capturedChartProps.settings).toMatchObject({ content: expected });
+    });
+
+    it("an iframe url gets the value percent-encoded", () => {
+      storeParameters = { x: text("a b&c") };
+      renderWithProviders(
+        <CardContainer
+          widget={createWidget({
+            settings: {
+              chartOptions: { url: "https://example.com/?q=$param_x" },
+            },
+          })}
+        />,
+      );
+      expect(capturedChartProps.settings).toMatchObject({
+        url: "https://example.com/?q=a%20b%26c",
+      });
+    });
+
+    it("an empty optional selector substitutes an empty string (#2628)", () => {
+      storeOptional = new Map([["x", "w1"]]);
+      renderWithProviders(
+        <CardContainer
+          widget={createWidget({
+            settings: {
+              chartOptions: { content: "[list](/d1?param_x=$param_x)" },
+            },
+          })}
+        />,
+      );
+      expect(capturedChartProps.settings).toMatchObject({
+        content: "[list](/d1?param_x=)",
+      });
     });
   });
 
