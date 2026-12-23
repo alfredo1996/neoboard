@@ -579,6 +579,10 @@ export function CardContainer({
         )}
         <div className="flex-1 min-h-0">
           <ChartRenderer
+            // A map keeps the author's pan and zoom across new rows, so a
+            // changed query needs a fresh one to be fitted (#2773). The other
+            // charts redraw from their data and keep what was set on them.
+            key={chartConfig.type === "map" ? previewResultId : undefined}
             type={chartConfig.type}
             data={mappedData}
             settings={chartOptions}

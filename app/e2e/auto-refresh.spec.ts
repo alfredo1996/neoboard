@@ -131,6 +131,107 @@ test.describe("Auto-refresh", () => {
   });
 });
 
+// A refresh returns the same rows in a new array; a map that took that for new
+// data animated back to its fitted view and rebuilt every marker (#2773).
+test.describe("Auto-refresh on a map", () => {
+  test.beforeEach(async ({ authPage }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+  });
+
+  test("keeps the viewer's zoom and the drawn markers", async ({ page }) => {
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `Auto-refresh map ${uid()}`,
+    );
+    try {
+      const res = await page.request.put(`/api/dashboards/${id}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            settings: { autoRefresh: true, refreshIntervalSeconds: 5 },
+            pages: [
+              {
+                id: "p1",
+                title: "Page 1",
+                widgets: [
+                  {
+                    id: "w1",
+                    chartType: "map",
+                    connectionId: "conn-neo4j-001",
+                    query:
+                      "UNWIND [[40.7, -74.0], [51.5, -0.1]] AS c RETURN c[0] AS lat, c[1] AS lng",
+                    settings: {
+                      title: "Cities",
+                      chartOptions: { tileLayer: "none" },
+                    },
+                  },
+                ],
+                gridLayout: [{ i: "w1", x: 0, y: 0, w: 12, h: 6 }],
+              },
+            ],
+          },
+        },
+      });
+      if (!res.ok()) throw new Error(`PUT dashboard failed: ${res.status()}`);
+      await page.goto(`/${id}`);
+
+      const map = page.locator(
+        "[data-testid='widget-card'] .leaflet-container",
+      );
+      const markers = map.locator(".leaflet-overlay-pane path");
+      await expect(markers).toHaveCount(2, { timeout: 15_000 });
+      // How far apart the two markers are drawn: it halves per zoom level.
+      const spread = async () => {
+        const a = await markers.first().boundingBox();
+        const b = await markers.last().boundingBox();
+        return Math.round(Math.abs((a?.x ?? 0) - (b?.x ?? 0)));
+      };
+
+      // The spread once it has stopped changing: no zoom is in progress.
+      const settled = async () => {
+        let value = 0;
+        await expect(async () => {
+          const before = await spread();
+          await page.waitForTimeout(500);
+          value = await spread();
+          expect(value).toBe(before);
+        }).toPass();
+        return value;
+      };
+
+      const fitted = await settled();
+      // Leaflet drops a click that lands while it is animating a zoom, so
+      // click until one takes.
+      await expect(async () => {
+        await map.locator(".leaflet-control-zoom-out").click();
+        await expect
+          .poll(spread, { timeout: 1_000 })
+          .toBeLessThan(fitted * 0.6);
+      }).toPass();
+      const zoomed = await settled();
+      await markers
+        .first()
+        .evaluate((el) => el.setAttribute("data-kept", "yes"));
+
+      // Two refreshes: by the second, the first one's rows have been drawn.
+      for (let i = 0; i < 2; i++) {
+        const response = await page.waitForResponse(
+          (r) => r.url().includes("/api/query"),
+          { timeout: 10_000 },
+        );
+        await response.finished();
+      }
+      // A refit animates for 250ms; give it time to have moved the markers.
+      await page.waitForTimeout(1_000);
+
+      expect(await spread()).toBe(zoomed);
+      await expect(map.locator("path[data-kept='yes']")).toHaveCount(1);
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
 test.describe("Manual refresh and disable auto-refresh", () => {
   test.beforeEach(async ({ authPage }) => {
     await authPage.login(ALICE.email, ALICE.password);

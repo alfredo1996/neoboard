@@ -60,7 +60,9 @@ vi.mock("@/stores/parameter-store", () => ({
 vi.mock("@/lib/plugin/chart-helpers", () => ({
   getChartConfig: (type: string) => {
     if (
-      ["bar", "markdown", "parameter-select", "form", "graph"].includes(type)
+      ["bar", "markdown", "parameter-select", "form", "graph", "map"].includes(
+        type,
+      )
     ) {
       return {
         type,
@@ -277,6 +279,29 @@ describe("CardContainer", () => {
         </CardRefreshContext.Provider>,
       );
       expect(onRefreshingChange).toHaveBeenLastCalledWith(false);
+    });
+
+    // A map keeps the viewer's pan and zoom across new rows (#2773), so in the
+    // editor a changed query needs a fresh one to be fitted. The other charts
+    // redraw from their data and keep what the author set on them.
+    it.each([
+      ["map", 2],
+      ["bar", 1],
+    ])("in the preview, a %s is mounted %i time(s)", (chartType, mounts) => {
+      const ui = (previewResultId: string) => (
+        <QueryClientProvider client={new QueryClient()}>
+          <CardContainer
+            widget={createWidget({ chartType, query: "RETURN 1" })}
+            previewData={[{ lat: 1, lng: 2 }]}
+            previewResultId={previewResultId}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(ui("r1"));
+      rerender(ui("r1"));
+      expect(chartMounts).toBe(1);
+      rerender(ui("r2"));
+      expect(chartMounts).toBe(mounts);
     });
 
     it("remounts the chart when a new result lands, and not on a rerender of the same one", () => {
