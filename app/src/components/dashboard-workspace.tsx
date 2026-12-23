@@ -37,6 +37,7 @@ import {
   buildParamsUrl,
   extractSyncParams,
 } from "@/lib/shared/url-params";
+import { useCascadingClear } from "@/components/parameters/use-cascading-clear";
 import {
   extractParamDefaults,
   expandParamDefaults,
@@ -358,6 +359,8 @@ export function DashboardWorkspace({
     return useParameterStore.subscribe(syncUrl);
   }, [pathname, router, syncParams]);
   const activeLayout = editMode ? layout : (serverLayout ?? layout);
+  // Declared after the URL and default effects: what they load clears nothing.
+  useCascadingClear(activeLayout, serverLayout !== null);
   // Which selectors say "Empty means no filter" (#2628) follows what the bar's
   // chips are drawn from, the edit draft included, so a switch turned on in
   // the editor counts at once and the gate and the chip never disagree. The
