@@ -6,6 +6,7 @@ import {
   typeInEditor,
   uid,
   editingCrumb,
+  putPage,
 } from "./fixtures";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -784,4 +785,88 @@ test.describe("Parameter selector label", () => {
       await page.request.delete(`/api/dashboards/${id}`);
     }
   });
+});
+
+// ECharts drags sankey nodes by default, under a "move" cursor (#2786).
+test.describe("Sankey nodes", () => {
+  const clickAction = {
+    type: "set-parameter",
+    parameterMapping: { parameterName: "flow", sourceField: "source" },
+  };
+
+  for (const [name, action, cursor] of [
+    ["with a click action", clickAction, "pointer"],
+    ["without one", undefined, "default"],
+  ] as const) {
+    test(`show the ${cursor} cursor ${name} and stay where they are`, async ({
+      authPage,
+      page,
+    }) => {
+      await authPage.login(ALICE.email, ALICE.password);
+      const { id, cleanup } = await createTestDashboard(
+        page.request,
+        `Sankey cursor ${uid()}`,
+      );
+      try {
+        // One flow, so both nodes and the flow span the card's width.
+        await putPage(
+          page.request,
+          id,
+          [
+            {
+              id: "s",
+              chartType: "sankey",
+              connectionId: "conn-neo4j-001",
+              query: "RETURN 'Alpha' AS source, 'Beta' AS target, 5 AS value",
+              settings: {
+                title: "Flow",
+                chartOptions: { orient: "vertical" },
+                clickAction: action,
+              },
+            },
+          ],
+          [{ i: "s", x: 0, y: 0, w: 12, h: 6 }],
+        );
+        await page.goto(`/${id}`);
+        const canvas = page
+          .locator("[data-testid='widget-card'] canvas")
+          .first();
+        await expect(canvas).toBeVisible({ timeout: 20_000 });
+        const box = (await canvas.boundingBox())!;
+        const x = box.x + box.width / 2;
+        // The top row starts under the 24px kept for its labels.
+        const node = box.y + 34;
+        const cursorAt = async (y: number) => {
+          await page.mouse.move(x - 5, y);
+          await page.mouse.move(x, y);
+          return canvas.evaluate((el) => el.parentElement!.style.cursor);
+        };
+        // An empty canvas reads "default" too: the node's own tooltip says it
+        // is under the pointer. The flow's reads "Alpha -- Beta".
+        const tooltip = page
+          .getByTestId("widget-card")
+          .getByText("Alpha", { exact: true });
+        const overNode = async () => {
+          await expect.poll(() => cursorAt(node)).toBe(cursor);
+          await expect(tooltip).toBeVisible();
+        };
+
+        await overNode();
+        await expect.poll(() => cursorAt(box.y + box.height / 2)).toBe(cursor);
+        await expect(tooltip).toBeHidden();
+
+        await page.mouse.move(x, node);
+        await page.mouse.down();
+        await page.mouse.move(x, node + 100, { steps: 5 });
+        await page.mouse.up();
+        // A dragged node would leave nothing under the pointer here. Over the
+        // flow first, so the node's tooltip has to come back.
+        await cursorAt(box.y + box.height / 2);
+        await expect(tooltip).toBeHidden();
+        await overNode();
+      } finally {
+        await cleanup();
+      }
+    });
+  }
 });

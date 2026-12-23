@@ -10,6 +10,10 @@ import { HASTINGS_DARK, HASTINGS_LIGHT } from "../theme";
 const mockSetOption = vi.fn();
 const measured = { width: 800, height: 400 };
 
+// The drawn tests render the captured option with the real ECharts.
+vi.unmock("echarts/charts");
+vi.unmock("echarts/renderers");
+
 // Spied, not replaced: a test counts the measurements a label costs.
 vi.mock("../chart-utils", async (importOriginal) => {
   const real = await importOriginal<typeof import("../chart-utils")>();
@@ -395,5 +399,214 @@ describe("SankeyChart", () => {
       expect(series().left).toBeGreaterThan(0);
       expect(series().right).toBeGreaterThan(0);
     });
+  });
+});
+
+// What ECharts draws, not what the option says (#2786).
+describe("SankeyChart vertical, drawn (#2786)", () => {
+  type Box = { x: number; y: number; width: number; height: number };
+  type Drawn = {
+    type: string;
+    cursor: string;
+    style: { text?: string };
+    transform: number[] | null;
+    parent: unknown;
+    getBoundingRect(): {
+      clone(): Box & { applyTransform(m: number[] | null): void };
+    };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  type Link = { source: string; target: string; value: number };
+
+  /** Each value flows from its name into the last name: a row over a sink. */
+  const intoLast = (names: string[], values: number[]): Link[] =>
+    values.map((value, i) => ({
+      source: names[i],
+      target: names[names.length - 1],
+      value,
+    }));
+
+  async function draw(names: string[], links: Link[], width: number) {
+    measured.width = width;
+    render(
+      <SankeyChart
+        orient="vertical"
+        data={{ nodes: names.map((name) => ({ name })), links }}
+      />,
+    );
+    const option = mockSetOption.mock.calls[0][0];
+    const echarts =
+      await vi.importActual<typeof import("echarts/core")>("echarts/core");
+    const { SankeyChart: Sankey } = await import("echarts/charts");
+    const { SVGRenderer } = await import("echarts/renderers");
+    echarts.use([Sankey, SVGRenderer]);
+    // ECharts measures as the component does, as in a browser with one face.
+    echarts.setPlatformAPI({
+      measureText: (text) => ({ width: measureTextWidth(text ?? "", 12) }),
+    });
+    const chart = echarts.init(null, undefined, {
+      renderer: "svg",
+      ssr: true,
+      width,
+      height: 400,
+    });
+    chart.setOption({ ...option, animation: false });
+    const list = chart
+      .getZr()
+      .storage.getDisplayList(true) as unknown as Drawn[];
+    // A label's name and value are two spans: one box per label.
+    const byLabel = new Map<unknown, { text: string; box: Box }>();
+    for (const e of list) {
+      if (e.type !== "tspan" || !e.style.text?.trim()) continue;
+      const box = e.getBoundingRect().clone();
+      box.applyTransform(e.transform);
+      const seen = byLabel.get(e.parent);
+      if (!seen) {
+        byLabel.set(e.parent, { text: e.style.text, box });
+        continue;
+      }
+      const x = Math.min(seen.box.x, box.x);
+      const y = Math.min(seen.box.y, box.y);
+      byLabel.set(e.parent, {
+        text: seen.text + e.style.text,
+        box: {
+          x,
+          y,
+          width: Math.max(seen.box.x + seen.box.width, box.x + box.width) - x,
+          height:
+            Math.max(seen.box.y + seen.box.height, box.y + box.height) - y,
+        },
+      });
+    }
+    const labels = [...byLabel.values()];
+    const rects = list.filter((e) => e.type === "rect");
+    const nodes = rects.map((e) => {
+      const box = e.getBoundingRect().clone();
+      box.applyTransform(e.transform);
+      return box;
+    });
+    chart.dispose();
+    return {
+      labels,
+      text: labels.map((l) => l.text).join("|"),
+      nodes,
+      nodeGap: (option.series[0] as { nodeGap: number }).nodeGap,
+      nodeCursors: rects.map((e) => e.cursor),
+    };
+  }
+
+  const overlap = (a: Box, b: Box) =>
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height;
+
+  const regions = [
+    "West Coast US",
+    "East Coast US",
+    "Northern Europe",
+    "Southern Europe",
+    "South East Asia",
+    "Latin America",
+    "Everything sold",
+  ];
+  const sold = [60, 50, 40, 30, 20, 10];
+  const cases: [string, string[], number[]][] = [
+    ["short names", ["a", "b", "c", "d", "e", "All"], [9, 8, 7, 6, 5]],
+    ["long names", regions, sold],
+    // The third source is thinner than one character of its label.
+    ["a sliver", ["Alpha", "Beta", "Sliver", "Total"], [500, 400, 1]],
+  ];
+
+  describe.each([1000, 360])("on a %ipx card", (width) => {
+    it.each(cases)(
+      "keeps %s apart and on the card",
+      async (_name, names, values) => {
+        const { labels } = await draw(names, intoLast(names, values), width);
+        expect(labels.length).toBeGreaterThan(0);
+        const outside = labels.filter(
+          ({ box }) => box.x < 0 || box.y < 0 || box.x + box.width > width,
+        );
+        expect(outside.map((l) => l.text)).toEqual([]);
+        const clashes = labels.flatMap((a, i) =>
+          labels
+            .slice(i + 1)
+            .filter((b) => overlap(a.box, b.box))
+            .map((b) => `${a.text} / ${b.text}`),
+        );
+        expect(clashes).toEqual([]);
+      },
+    );
+  });
+
+  // Three rows: the labels are only as wide as the drawn node allows if the
+  // component puts every node in the row ECharts puts it in.
+  const [from, mid, end, early] = ["from ", "mid ", "end ", "early "].map(
+    (start) => start + "x".repeat(80),
+  );
+  const link = (source: string, target: string, value: number): Link => ({
+    source,
+    target,
+    value,
+  });
+
+  it.each([
+    [
+      "a middle row and a link to no node",
+      [
+        link(from, mid, 60),
+        link(mid, end, 60),
+        link(from, early, 40),
+        link(mid, "undeclared", 500),
+      ],
+    ],
+    // The sink that stops early counts in the last row, the fullest.
+    [
+      "an early sink",
+      [
+        link(from, mid, 10),
+        link(mid, end, 200),
+        link(from, end, 100),
+        link(from, early, 190),
+      ],
+    ],
+  ])("fits each label to its drawn node, with %s", async (_name, links) => {
+    const names = [from, mid, end, early];
+    const { labels, nodes, nodeGap } = await draw(names, links, 360);
+    expect(labels).toHaveLength(names.length);
+    const centre = (b: Box) => b.x + b.width / 2;
+    for (const { text, box } of labels) {
+      // A label sits centred over its node.
+      const node = nodes.find((n) => Math.abs(centre(n) - centre(box)) < 1)!;
+      const room = node.width + nodeGap - 4;
+      const used = measureTextWidth(text, 12);
+      expect(used).toBeLessThanOrEqual(room + 0.5);
+      // Cut by no more than the node asks: under two characters to spare.
+      expect(used).toBeGreaterThan(room - 16);
+    }
+  });
+
+  it("cuts a long name with an ellipsis and keeps its value", async () => {
+    const { text } = await draw(regions, intoLast(regions, sold), 800);
+    expect(text).toContain("…");
+    expect(text).toContain(" 60");
+  });
+
+  it("drops the label of a node too thin for one character", async () => {
+    const names = ["Alpha", "Sliver", "Total"];
+    const { text } = await draw(names, intoLast(names, [500, 1]), 800);
+    expect(text).toContain("Alpha");
+    expect(text).not.toContain("Sli");
+  });
+
+  // ECharts drags sankey nodes by default, under a "move" cursor.
+  it("leaves its nodes in place, under the click cursor", async () => {
+    const names = ["A", "B"];
+    const { nodeCursors } = await draw(names, intoLast(names, [1]), 800);
+    expect(nodeCursors).toEqual(["pointer", "pointer"]);
   });
 });
