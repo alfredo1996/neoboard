@@ -164,7 +164,11 @@ function ParamMultiSelector({
   };
 
   const list = (
-    <Command filter={filterOnLabel} shouldFilter={!serverFiltered}>
+    <Command
+      filter={filterOnLabel}
+      shouldFilter={!serverFiltered}
+      label={searchable || inline ? "Search…" : undefined}
+    >
       {/*
         CommandInput only renders when `searchable` is true, or inside a filter's
         popover, where cmdk's input is what announces the active option. The

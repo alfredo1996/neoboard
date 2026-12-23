@@ -67,7 +67,7 @@ function DataGridFacetedFilter<TData, TValue>({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[200px] p-0" align="start">
-        <Command>
+        <Command label={title}>
           <CommandInput placeholder={title} />
           {/* #1283: options carry aria-checked, so the listbox must say
               multiple may be checked at once. */}

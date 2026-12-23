@@ -15,8 +15,6 @@ const meta = {
   title: "Composed/MultiSelect",
   component: MultiSelect,
   parameters: {
-    // #1676: the role=combobox trigger takes no accessible name from its content
-    a11y: { test: "todo" },
     layout: "centered",
     docs: {
       description: {
@@ -26,6 +24,8 @@ const meta = {
     },
   },
   tags: ["autodocs"],
+  // A trigger takes no name from its content (#1676): every story passes one.
+  args: { "aria-label": "Framework" },
   argTypes: {
     placeholder: { control: "text" },
     searchPlaceholder: { control: "text" },

@@ -109,7 +109,7 @@ function Combobox({
         className="p-0"
         style={{ width: "var(--radix-popover-trigger-width)" }}
       >
-        <Command filter={filterOnLabel}>
+        <Command filter={filterOnLabel} label={searchPlaceholder}>
           <CommandInput
             placeholder={searchPlaceholder}
             value={search}

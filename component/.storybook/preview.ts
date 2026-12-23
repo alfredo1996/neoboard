@@ -5,8 +5,8 @@ const preview: Preview = {
   parameters: {
     // Every story is an axe run in real Chromium, and a violation fails it
     // (#1505). Exemptions are per story or per file, each carrying the issue
-    // that owns the fix — today all ten point at #1676, the accessible-name
-    // gap on role=combobox triggers. Add one only with an issue number.
+    // that owns the fix — today only ui/command's separator (#1676). Add one
+    // only with an issue number.
     a11y: { test: "error" },
     controls: {
       matchers: {

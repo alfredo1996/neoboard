@@ -209,8 +209,16 @@ vi.mock("@neoboard/components", () => {
       </button>
     ),
     Select: Box,
-    SelectTrigger: ({ children }: { children?: React.ReactNode }) => (
-      <div data-testid="select-trigger">{children}</div>
+    SelectTrigger: ({
+      children,
+      "aria-label": label,
+    }: {
+      children?: React.ReactNode;
+      "aria-label"?: string;
+    }) => (
+      <div data-testid="select-trigger" aria-label={label}>
+        {children}
+      </div>
     ),
     SelectValue: ({ placeholder }: { placeholder: string }) => (
       <span>{placeholder}</span>
@@ -384,6 +392,18 @@ describe("WidgetLibraryPage — connector facts come from the descriptor list (#
       ["acme-sheets", "Acme Sheets"],
       ["acme-graph", "Acme Graph"],
     ]);
+  });
+
+  it("names each filter dropdown (#1676)", () => {
+    templates = [{ ...BASE_TEMPLATES[0], tags: ["finance"] }];
+    render(<WidgetLibraryPage />);
+    for (const name of [
+      "Filter by chart type",
+      "Filter by connector",
+      "Filter by tag",
+    ]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
   });
 
   // #1905: the connector was printed as the raw `connectorType`.

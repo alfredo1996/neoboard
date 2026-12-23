@@ -157,13 +157,19 @@ vi.mock("@neoboard/components", async () => {
     "LoadingButton",
     "LoadingOverlay",
     "SelectContent",
-    "SelectTrigger",
     "SelectValue",
     "TimeAgo",
   ];
   const PickCtx = React.createContext<(v: string) => void>(() => {});
   return {
     Field: FieldStub,
+    SelectTrigger: ({
+      children,
+      "aria-label": label,
+    }: {
+      children?: React.ReactNode;
+      "aria-label"?: string;
+    }) => <div aria-label={label}>{children}</div>,
     // Picks through the item's click, which the real Select does by value.
     Select: ({
       onValueChange,
@@ -729,7 +735,25 @@ describe("DashboardListPage NeoDash import", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("No Acme Graph connections")).toBeTruthy();
+    // #1676: the dropdown is named by the card's visible heading.
+    expect(screen.getByLabelText("Acme Graph connection")).toBeTruthy();
     expect(screen.queryByText(/acme-graph/)).toBeNull();
+  });
+
+  it("names the dropdown by the connector when the file's connection has no name (#1676)", async () => {
+    connectorsQuery.data = [
+      { type: "acme-graph", label: "Acme Graph", queryLanguage: "cypher" },
+    ];
+    render(<DashboardListPage />);
+
+    pickNeoDashFile({
+      formatVersion: 1,
+      dashboard: { name: "D" },
+      connections: { conn_0: { name: "", type: "acme-graph" } },
+      layout: { pages: [] },
+    });
+
+    expect(await screen.findByLabelText("Acme Graph")).toBeTruthy();
   });
 
   it("refuses permanently when no installed connector speaks Cypher", async () => {

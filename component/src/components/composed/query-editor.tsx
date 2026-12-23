@@ -783,7 +783,10 @@ function QueryEditor({
           {toolbar}
           {history && history.length > 0 && (
             <Select onValueChange={handleHistorySelect}>
-              <SelectTrigger className="h-7 w-auto gap-1 border-none bg-transparent text-xs text-muted-foreground hover:text-foreground">
+              <SelectTrigger
+                aria-label="History"
+                className="h-7 w-auto gap-1 border-none bg-transparent text-xs text-muted-foreground hover:text-foreground"
+              >
                 <Clock className="h-3 w-3" />
                 <SelectValue placeholder="History" />
               </SelectTrigger>
