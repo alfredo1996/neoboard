@@ -254,7 +254,7 @@ function FilterRow({
       <div className="flex flex-wrap items-center gap-2">
         <Choice
           label={`Filter ${n} field`}
-          className="min-w-48"
+          className="min-w-36 flex-1"
           value={
             filter.field ? JSON.stringify([filter.step, filter.field]) : ""
           }
@@ -282,27 +282,31 @@ function FilterRow({
           options={FILTER_OP_LABELS.map(([value, label]) => ({ value, label }))}
           onChange={(v) => onSet({ ...filter, op: v as FilterOp })}
         />
-        <Choice
-          label={`Filter ${n} selector`}
-          className="min-w-44"
-          value={filter.parameter}
-          placeholder="A selector"
-          disabled={!filter.field}
-          options={fits.map((s) => ({
-            value: s.name,
-            label: `Selector: ${s.title}`,
-          }))}
-          onChange={(v) => onSet({ ...filter, parameter: v })}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Remove filter ${n}`}
-          onClick={onRemove}
-        >
-          <X className="h-3.5 w-3.5" aria-hidden />
-        </Button>
+        {/* The selector and its remove wrap together, never the X alone. */}
+        <div className="flex min-w-44 flex-1 items-center gap-2">
+          <Choice
+            label={`Filter ${n} selector`}
+            className="min-w-0 flex-1"
+            value={filter.parameter}
+            placeholder="A selector"
+            disabled={!filter.field}
+            options={fits.map((s) => ({
+              value: s.name,
+              label: `Selector: ${s.title}`,
+            }))}
+            onChange={(v) => onSet({ ...filter, parameter: v })}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label={`Remove filter ${n}`}
+            onClick={onRemove}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+        </div>
       </div>
       {filter.field && (
         <p className="mt-1 text-xs text-muted-foreground">

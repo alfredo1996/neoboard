@@ -319,17 +319,51 @@ function place<N extends { id: string }>(nodes: N[], edges: ModelEdge[]) {
   return nodes.map((n) => ({ ...n, ...spots.get(n.id)! }));
 }
 
+/**
+ * The longest start ending in "." that every key has, and has more than. A
+ * fact about the strings on screen, not about any connector's naming.
+ */
+function sharedPrefix(keys: string[]) {
+  let prefix = keys[0] ?? "";
+  do {
+    prefix = prefix.slice(0, prefix.slice(0, -1).lastIndexOf(".") + 1);
+  } while (
+    prefix &&
+    !keys.every((k) => k.length > prefix.length && k.startsWith(prefix))
+  );
+  return prefix;
+}
+
+/**
+ * The entities as nodes. `label` is what is drawn in the node, where there is
+ * room for a few characters: the shared prefix goes (#2784), unless what is
+ * left is another entity's name, short or whole. `labels` keeps the whole name,
+ * for the lists.
+ */
+function drawNodes(entities: ModelTerm[]) {
+  const cut = sharedPrefix(entities.map((t) => t.key)).length;
+  const names = entities.map((t) => ({
+    key: t.key,
+    full: t.displayName || t.key,
+    short: t.displayName || t.key.slice(cut),
+  }));
+  // How many entities could be drawn under each name.
+  const times = new Map<string, number>();
+  for (const { full, short } of names)
+    for (const name of new Set([full, short]))
+      times.set(name, (times.get(name) ?? 0) + 1);
+  return names.map(({ key, full, short }) => ({
+    id: key,
+    label: times.get(short)! > 1 ? full : short,
+    labels: [full],
+    // A fixed size: the map shows structure, not counts.
+    value: 50,
+  }));
+}
+
 function drawGraph(terms: ModelTerm[]) {
   const shown = terms.filter((t) => !t.hidden && !t.orphaned);
-  const nodes = shown
-    .filter((t) => t.kind === "entity")
-    .map((t) => ({
-      id: t.key,
-      label: t.displayName || t.key,
-      labels: [t.displayName || t.key],
-      // A fixed size: the map shows structure, not counts.
-      value: 50,
-    }));
+  const nodes = drawNodes(shown.filter((t) => t.kind === "entity"));
   const known = new Set(nodes.map((n) => n.id));
   const edges: ModelEdge[] = shown
     .filter((t) => t.kind === "relationship")
