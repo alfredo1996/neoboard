@@ -2124,6 +2124,11 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
       `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
     ],
     [
+      "a map inside a sub-query that also holds escaped quotes",
+      String.raw`CALL apoc.cypher.run("WITH \"x\" AS t, \"y\" AS u, \"z\" AS v CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: $neodash_a}) YIELD value RETURN value", {neodash_a: $neodash_a})`,
+      String.raw`CALL apoc.cypher.run("WITH \"x\" AS t, \"y\" AS u, \"z\" AS v CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
+    ],
+    [
       "the sub-query returns a column of the same name",
       'CALL apoc.cypher.run("RETURN $neodash_a AS neodash_a", {neodash_a: $neodash_a}) YIELD value RETURN value.neodash_a AS a',
       'CALL apoc.cypher.run("RETURN $param_a AS neodash_a", {param_a: $param_a}) YIELD value RETURN value.neodash_a AS a',
@@ -2259,23 +2264,19 @@ describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
   });
 
   it.each([
-    ["a map", { foo: 1 }, { foo: 1 }],
-    ["a list of maps", [{ name: "x" }], [{ name: "x" }]],
-    [
-      "the integers and dates inside a map",
-      { n: int(1), since: date(), none: {} },
-      { n: 1, since: "2025-05-30", none: {} },
-    ],
-    ["a point", { x: 1, y: 2, srid: int(4326) }, { x: 1, y: 2, srid: 4326 }],
-  ])("keeps %s as the default", (_n, value, expected) => {
+    ["a map", { foo: 1 }],
+    ["a list of maps", [{ name: "x" }]],
+    ["a map with its integers and dates", { n: int(1), since: date(9) }],
+    ["a point", { x: 1, y: 2, srid: int(4326) }],
+  ])("keeps %s as the default, as saved", (_n, value) => {
     const { opts, notes } = convert(value);
-    expect(opts.defaultValue).toEqual(expected);
+    expect(opts.defaultValue).toEqual(value);
+    expect(notes).not.toContain("time of day");
     expect(notes).not.toContain("could not be imported");
   });
 
   it.each([
     ["an integer beyond 2^53", int(0, 2 ** 30), "select"],
-    ["a map holding one", { n: int(0, 2 ** 30) }, "select"],
     ["a list holding one", [1, int(0, 2 ** 30)], "multi-select"],
     ["a list holding no value", [1, {}], "multi-select"],
   ])("leaves %s out and says so", (_n, value, type) => {

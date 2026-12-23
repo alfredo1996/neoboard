@@ -54,10 +54,14 @@ const DOWNGRADED_TYPES: Record<string, string> = {
   "3d-graph": "graph (2D — 3D view lost)",
 };
 
-/** The spans of a query that are not code: comments, strings, quoted names. */
+/**
+ * The spans of a query that are not code: comments, strings, quoted names. An
+ * escaped character comes first: inside a string, `\"` opens no other string.
+ */
 const NOT_CODE = new RegExp(
   "(" +
     [
+      String.raw`\\.`,
       String.raw`\/\/[^\n]*`,
       String.raw`\/\*[^*]*(?:\*+[^*/][^*]*)*(?:\*+\/)?`,
       String.raw`'[^'\\]*(?:\\.[^'\\]*)*'?`,
@@ -70,9 +74,6 @@ const NOT_CODE = new RegExp(
 
 const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
 
-/** Sub-queries inside sub-queries whose maps are still read. */
-const MAX_SUBQUERY_DEPTH = 3;
-
 /**
  * Rename map keys with their parameters (#2750): `apoc.cypher.run` and
  * `apoc.when` take `{name: $name}` and read `$name` in a string. A key is
@@ -81,7 +82,6 @@ const MAX_SUBQUERY_DEPTH = 3;
 function renameMapKeys(
   query: string,
   renamed: (key: string) => string | undefined,
-  depth = 0,
 ): string {
   const spans = query.split(NOT_CODE);
   const read = new Set(
@@ -109,15 +109,18 @@ function renameMapKeys(
     from = at + key.length;
   }
   out += query.slice(from);
-  if (depth === MAX_SUBQUERY_DEPTH) return out;
   // A sub-query in a string can pass a map on to its own sub-query.
   // ponytail: its strings must use the other quote; `\"` inside is not read.
   return out.replaceAll(NOT_CODE, (s) =>
-    isString(s) ? s[0] + renameMapKeys(s.slice(1), renamed, depth + 1) : s,
+    isString(s) ? s[0] + renameMapKeys(s.slice(1), renamed) : s,
   );
 }
 
-/** `$from` becomes `$to`, and so does the map key that passes it on. */
+/**
+ * `$from` becomes `$to`, and so does the map key that passes it on.
+ * ponytail: one pass per parameter; rename all pairs at once if a dashboard
+ * ever has thousands of number parameters in one query.
+ */
 function renameParam(query: string, from: string, to: string): string {
   return renameMapKeys(query, (k) => (k === from ? to : undefined)).replaceAll(
     new RegExp(String.raw`\$${from}(?!\w)`, "g"),
@@ -1025,40 +1028,16 @@ interface SavedValue {
   timeDropped?: true;
 }
 
-/** The values read from a list or a map, as one. */
-function combine(read: SavedValue[], value: unknown): SavedValue {
-  if (read.some((r) => r.unknown)) return { value: undefined, unknown: true };
+function readList(items: unknown[]): SavedValue {
+  const read = items.map(readSaved);
+  // Not imported in part. The selector stays a list, so a later pick sends one.
+  if (read.some((r) => r.unknown || r.optional)) {
+    return { value: undefined, unknown: true, type: "multi-select" };
+  }
   return {
-    value,
+    value: read.map((r) => r.value),
     ...(read.some((r) => r.timeDropped) ? { timeDropped: true } : {}),
   };
-}
-
-function readList(items: unknown[]): SavedValue {
-  // A list holding `{}` is not imported in part.
-  const read = items.map((item) => {
-    const saved = readSaved(item);
-    return saved.optional ? { ...saved, unknown: true as const } : saved;
-  });
-  const list = combine(
-    read,
-    read.map((r) => r.value),
-  );
-  // Its selector stays a list, so a later pick still sends one.
-  return list.unknown ? { ...list, type: "multi-select" } : list;
-}
-
-/** A map is kept, with the values in it read the same way. */
-function readMap(map: Record<string, unknown>): SavedValue {
-  const read = Object.entries(map).map(
-    ([key, v]) => [key, readSaved(v)] as const,
-  );
-  return combine(
-    read.map(([, r]) => r),
-    Object.fromEntries(
-      read.map(([key, r]) => [key, r.optional ? {} : r.value]),
-    ),
-  );
 }
 
 /** NeoDash saves some values as objects, which a selector would show as is. */
@@ -1073,7 +1052,8 @@ function readSaved(v: unknown): SavedValue {
       : { value: integer };
   }
   const date = readDate(v);
-  if (!date) return readMap(v);
+  // Any other map is kept as saved: NeoDash converts nothing inside one.
+  if (!date) return { value: v };
   const timed = [v.hour, v.minute, v.second].some((t) => !!readInteger(t));
   return {
     value: date,
