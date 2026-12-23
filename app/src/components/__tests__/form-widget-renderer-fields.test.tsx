@@ -1473,6 +1473,40 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
     expect(submitted()).toMatchObject({ param_town: "FR-town" });
   });
 
+  it("takes the dashboard's new values over a child the user had emptied", () => {
+    externalParams = defaults;
+    const { rerender } = render(form());
+    pick("town", "");
+
+    externalParams = { country: "FR", town: "FR-town", street: "FR-street" };
+    rerender(form());
+
+    expect(shown()).toEqual(["FR", "FR-town", "FR-street"]);
+  });
+
+  it("submits the range a field shows after it becomes a number range in the editor", () => {
+    const text = makeField({ id: "r", parameterName: "r" });
+    const { rerender } = render(form([text]));
+
+    rerender(
+      form([
+        { ...text, parameterType: "number-range", rangeMin: 1, rangeMax: 5 },
+      ]),
+    );
+
+    expect(submitted()).toMatchObject({ param_r_min: 1, param_r_max: 5 });
+  });
+
+  it("follows a dashboard value that changes only from a number to text", () => {
+    externalParams = { note: 1 };
+    const { rerender } = render(form());
+
+    externalParams = { note: "1" };
+    rerender(form());
+
+    expect(submitted()).toMatchObject({ param_note: "1" });
+  });
+
   const region = makeField({
     id: "region",
     parameterName: "region",

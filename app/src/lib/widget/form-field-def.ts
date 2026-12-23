@@ -92,7 +92,7 @@ export interface FormSeed {
  * The fields' values after the dashboard parameters or the field definitions
  * change. An untouched field follows its parameter when that parameter's own
  * value moved; every other value on screen stays, an emptied one too (#2779).
- * A child the cascade rule empties here leaves `touched`, so it takes a new
+ * A child left empty by its parent's change leaves `touched`, so it takes a new
  * dashboard value written together with its parent's.
  */
 export function seedFormValues(
@@ -103,24 +103,29 @@ export function seedFormValues(
 ): Record<string, unknown> {
   const { fields, dashboardValues } = now;
   const initial = formInitialValues(fields, dashboardValues);
-  const parentsSeen = new Map(
-    seen.fields.map((f) => [f.parameterName, f.parentParameterName]),
-  );
+  const fieldsSeen = new Map(seen.fields.map((f) => [f.parameterName, f]));
   const moved = new Set(
     fields
       .map((f) => f.parameterName)
       .filter(
         (name) =>
           dashboardValues[name] !== undefined &&
-          !sameValue(seen.dashboardValues[name], dashboardValues[name]),
+          // Strict, unlike the cascade: a database may tell 1 from "1".
+          JSON.stringify(seen.dashboardValues[name]) !==
+            JSON.stringify(dashboardValues[name]),
       ),
   );
 
   const next = Object.fromEntries(
-    fields.map(({ parameterName: name, parentParameterName: parent }) => {
+    fields.map((field) => {
+      const { parameterName: name, parentParameterName: parent } = field;
+      const old = fieldsSeen.get(name) ?? field;
       // Re-pointed in the editor: the old value belongs to the old parent.
-      if (parent && parentsSeen.has(name) && parentsSeen.get(name) !== parent) {
+      if (parent && old.parentParameterName !== parent)
         return [name, undefined];
+      // Another type in the editor: the old value has the old type's shape.
+      if (old.parameterType !== field.parameterType) {
+        return [name, initial[name]];
       }
       const follows = moved.has(name) && !touched.has(name);
       const keeps = !follows && Object.hasOwn(prev, name);
@@ -129,11 +134,17 @@ export function seedFormValues(
   );
 
   const settled = clearOrphans(fields, prev, next);
-  for (const { parameterName: name, parentParameterName: parent } of fields) {
-    if (parent && prev[name] !== undefined && settled[name] === undefined) {
-      touched.delete(name);
-      if (moved.has(name)) settled[name] = dashboardValues[name];
-    }
+  const parentMoved = (parent: string) =>
+    !sameValue(prev[parent], settled[parent]);
+  const orphans = fields.filter(
+    ({ parameterName: name, parentParameterName: parent }) =>
+      parent &&
+      settled[name] === undefined &&
+      (prev[name] !== undefined || parentMoved(parent)),
+  );
+  for (const { parameterName: name } of orphans) {
+    touched.delete(name);
+    if (moved.has(name)) settled[name] = dashboardValues[name];
   }
   return settled;
 }

@@ -488,7 +488,10 @@ export function FormWidgetRenderer({
 
   // Sync local values when fields change OR when matching external params change.
   const fieldKey = fields
-    .map((f) => `${f.parameterName}:${f.parentParameterName ?? ""}`)
+    .map(
+      (f) =>
+        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}`,
+    )
     .join(",");
   const lastSeed = useRef<FormSeed>({ fields: [], dashboardValues: {} });
   useEffect(() => {
