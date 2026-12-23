@@ -841,16 +841,29 @@ test.describe("Sankey nodes", () => {
           await page.mouse.move(x, y);
           return canvas.evaluate((el) => el.parentElement!.style.cursor);
         };
+        // An empty canvas reads "default" too: the node's own tooltip says it
+        // is under the pointer. The flow's reads "Alpha -- Beta".
+        const tooltip = page
+          .getByTestId("widget-card")
+          .getByText("Alpha", { exact: true });
+        const overNode = async () => {
+          await expect.poll(() => cursorAt(node)).toBe(cursor);
+          await expect(tooltip).toBeVisible();
+        };
 
-        await expect.poll(() => cursorAt(node)).toBe(cursor);
+        await overNode();
         await expect.poll(() => cursorAt(box.y + box.height / 2)).toBe(cursor);
+        await expect(tooltip).toBeHidden();
 
         await page.mouse.move(x, node);
         await page.mouse.down();
         await page.mouse.move(x, node + 100, { steps: 5 });
         await page.mouse.up();
-        // A dragged node would leave nothing under the pointer here.
-        await expect.poll(() => cursorAt(node)).toBe(cursor);
+        // A dragged node would leave nothing under the pointer here. Over the
+        // flow first, so the node's tooltip has to come back.
+        await cursorAt(box.y + box.height / 2);
+        await expect(tooltip).toBeHidden();
+        await overNode();
       } finally {
         await cleanup();
       }
