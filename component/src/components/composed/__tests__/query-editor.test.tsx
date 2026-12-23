@@ -730,7 +730,10 @@ describe("QueryEditor — history select", () => {
     render(<QueryEditor history={["MATCH (n) RETURN n", "RETURN 1"]} />);
     await flushAsync();
 
-    expect(screen.getByText("History")).toBeInTheDocument();
+    // #1676: a combobox takes no name from its content.
+    expect(
+      screen.getByRole("combobox", { name: "History" }),
+    ).toBeInTheDocument();
   });
 });
 

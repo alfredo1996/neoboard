@@ -573,7 +573,7 @@ function ImportDashboardDialog({
                             }
                             disabled={hasNoCompatible}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger aria-label={info.name}>
                               <SelectValue placeholder="Select connection" />
                             </SelectTrigger>
                             <SelectContent>

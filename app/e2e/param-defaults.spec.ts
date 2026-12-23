@@ -175,6 +175,10 @@ test.describe("Parameter defaults are applied on load (#1421)", () => {
         .getByRole("combobox", { name: "Chart Type", exact: true })
         .click();
       await page.getByRole("option", { name: "Parameter Selector" }).click();
+      // #1676: the label names the dropdown.
+      await expect(
+        dialog.getByRole("combobox", { name: "Parameter Type", exact: true }),
+      ).toBeVisible();
       await dialog
         .getByRole("combobox", { name: "Connection", exact: true })
         .click();

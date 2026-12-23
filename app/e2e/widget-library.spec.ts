@@ -927,6 +927,7 @@ test.describe("Widget Library", () => {
       const neo4jBar = await page.request.post("/api/widget-templates", {
         data: {
           name: "Neo4j Bar Template",
+          tags: [`e2e-${uid()}`],
           chartType: "bar",
           connectorType: "neo4j",
           query: "MATCH (m:Movie) RETURN m.title AS label, count(*) AS value",
@@ -997,9 +998,14 @@ test.describe("Widget Library", () => {
       await expect(neo4jCard).toBeVisible({ timeout: 10_000 });
       await expect(pgCard).toBeVisible();
 
-      // Filter to bar charts only — shadcn Select uses combobox role
-      await page.locator("button[role='combobox']").nth(0).click();
+      // #1676: each filter is named; its chosen value is still its content.
+      const byType = page.getByRole("combobox", {
+        name: "Filter by chart type",
+        exact: true,
+      });
+      await byType.click();
       await page.getByRole("option", { name: "Bar Chart" }).click();
+      await expect(byType).toHaveText("Bar Chart");
 
       await expect(neo4jCard).toBeVisible();
       await expect(pgCard).not.toBeVisible();
@@ -1013,8 +1019,15 @@ test.describe("Widget Library", () => {
         .first();
       await expect(neo4jCard).toBeVisible({ timeout: 10_000 });
 
-      // Filter to PostgreSQL only — connector select is the second combobox
-      await page.locator("button[role='combobox']").nth(1).click();
+      // The tag filter shows once a template has a tag.
+      await expect(
+        page.getByRole("combobox", { name: "Filter by tag", exact: true }),
+      ).toBeVisible();
+
+      // Filter to PostgreSQL only
+      await page
+        .getByRole("combobox", { name: "Filter by connector", exact: true })
+        .click();
       await page
         .getByRole("option", { name: "PostgreSQL", exact: true })
         .click();

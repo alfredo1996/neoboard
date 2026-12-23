@@ -93,7 +93,10 @@ test.describe("NeoDash empty-default selectors (#2683)", () => {
         exact: true,
       });
       await dialog.locator("#import-file").setInputFiles(file);
-      await dialog.locator("button[role='combobox']").first().click();
+      // #1676: the mapping dropdown is named by the card's heading.
+      await dialog
+        .getByRole("combobox", { name: "Neo4j connection", exact: true })
+        .click();
       await page
         .getByRole("option", { name: /^Movies Graph \(Neo4j\)/ })
         .click();

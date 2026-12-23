@@ -59,7 +59,16 @@ vi.mock("@neoboard/components", async () => ({
   }: React.PropsWithChildren<{ value: string }>) => (
     <option value={value}>{children}</option>
   ),
-  SelectTrigger: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  // An <option> is the one element the stubbed <select> can hold an id on.
+  SelectTrigger: ({
+    children,
+    id,
+  }: React.PropsWithChildren<{ id?: string }>) => (
+    <>
+      {id && <option id={id} value="" />}
+      {children}
+    </>
+  ),
   SelectValue: ({ placeholder }: { placeholder?: string }) => (
     <span>{placeholder}</span>
   ),
@@ -438,7 +447,9 @@ describe("ParameterConfigSection", () => {
         seedPreviewOptions={null}
       />,
     );
-    expect(screen.getByText("Parameter Type")).toBeInTheDocument();
+    // #1676: the label points at the dropdown, so it names it.
+    const label = screen.getByText("Parameter Type") as HTMLLabelElement;
+    expect(document.getElementById(label.htmlFor)).not.toBeNull();
   });
 
   it("renders parameter name input", () => {

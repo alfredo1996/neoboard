@@ -294,7 +294,10 @@ export default function WidgetLibraryPage() {
           />
 
           <Select value={filterChartType} onValueChange={setFilterChartType}>
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger
+              className="w-[160px]"
+              aria-label="Filter by chart type"
+            >
               <SelectValue placeholder="Chart type" />
             </SelectTrigger>
             <SelectContent>
@@ -308,7 +311,10 @@ export default function WidgetLibraryPage() {
           </Select>
 
           <Select value={filterConnector} onValueChange={setFilterConnector}>
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger
+              className="w-[160px]"
+              aria-label="Filter by connector"
+            >
               <SelectValue placeholder="Connector" />
             </SelectTrigger>
             <SelectContent>
@@ -323,7 +329,7 @@ export default function WidgetLibraryPage() {
 
           {allTags.length > 0 && (
             <Select value={filterTag} onValueChange={setFilterTag}>
-              <SelectTrigger className="w-[160px]">
+              <SelectTrigger className="w-[160px]" aria-label="Filter by tag">
                 <SelectValue placeholder="Tag" />
               </SelectTrigger>
               <SelectContent>

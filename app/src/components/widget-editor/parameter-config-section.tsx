@@ -294,12 +294,12 @@ export function ParameterConfigSection({
 
       {/* Parameter Type dropdown */}
       <div className="space-y-1.5">
-        <Label>Parameter Type</Label>
+        <Label htmlFor="param-type">Parameter Type</Label>
         <Select
           value={paramUIType}
           onValueChange={(v) => onParamUITypeChange(v as ParamUIType)}
         >
-          <SelectTrigger data-testid="param-type-select">
+          <SelectTrigger id="param-type" data-testid="param-type-select">
             <SelectValue placeholder="Select parameter type..." />
           </SelectTrigger>
           <SelectContent>
