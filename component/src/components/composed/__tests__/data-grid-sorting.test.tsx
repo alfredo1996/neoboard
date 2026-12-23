@@ -49,6 +49,22 @@ const shownV = () =>
     .map((r) => r.querySelectorAll("td")[1]?.textContent ?? "");
 
 describe("#1662 — sort comparator from the whole column", () => {
+  it("sorts a boolean column both ways (#2789)", async () => {
+    const user = userEvent.setup();
+    render(
+      <DataGrid
+        columns={columns}
+        data={rows([false, true, null, false, true])}
+        enableSorting
+      />,
+    );
+    await sortV(user, "Asc");
+    expect(shownV()).toEqual(["false", "false", "true", "true", ""]);
+    await sortV(user, "Desc");
+    // As the numeric kind: descending is the exact reverse, nulls included.
+    expect(shownV()).toEqual(["", "true", "true", "false", "false"]);
+  });
+
   it("sorts numeric strings numerically in a table of fewer than ten rows", async () => {
     const user = userEvent.setup();
     render(

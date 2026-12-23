@@ -66,7 +66,7 @@ const ValueCell: GridColumn["cell"] = ({ getValue, column }) => {
 const AggregatedCell: GridColumn["aggregatedCell"] = ({ column, getValue }) => {
   const v = getValue();
   const format = (column.columnDef.meta as DataGridColumnMeta | undefined)
-    ?.formatNumber;
+    ?.formatAggregate;
   if (v == null) return null;
   // The columns memo sets a name here, never a function.
   const symbol = AGG_SYMBOLS[column.columnDef.aggregationFn as string] ?? "Σ";

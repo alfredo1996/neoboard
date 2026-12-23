@@ -418,3 +418,30 @@ describe("DataGrid grouping across new rows (#2634)", () => {
     expect(screen.getAllByText("Sales").length).toBeGreaterThan(0);
   });
 });
+
+describe("DataGrid grouped count (#2789)", () => {
+  type Row = { region: string; spend: number; rating: number };
+  const rowsIn: Row[] = [
+    { region: "north", spend: 1.25, rating: 1.5 },
+    { region: "north", spend: 2.5, rating: 2 },
+  ];
+
+  it("shows a count as a whole number beside an average with decimals", () => {
+    render(
+      <DataGrid
+        columns={[
+          { accessorKey: "region", header: "Region" },
+          { accessorKey: "spend", header: "Spend", aggregationFn: "count" },
+          { accessorKey: "rating", header: "Rating", aggregationFn: "mean" },
+        ]}
+        data={rowsIn}
+        enableGrouping
+        initialGrouping={["region"]}
+      />,
+    );
+    const group = screen.getAllByRole("row")[1];
+    expect(
+      [...group.querySelectorAll("td")].slice(1).map((c) => c.textContent),
+    ).toEqual(["2", "1.75"]);
+  });
+});

@@ -12,7 +12,7 @@ import { compareNumericCells, isNumericCell } from "./numeric-cell";
  * for numeric strings. Which comparator a column gets must not depend on
  * which rows a sample happens to hit.
  */
-export type ColumnKind = "numeric" | "datetime" | "text" | "empty";
+export type ColumnKind = "numeric" | "datetime" | "boolean" | "text" | "empty";
 
 /**
  * A calendar day, or a point in time, as ISO-8601 (#1904). Matched by pattern
@@ -50,6 +50,7 @@ export function inferColumnKind(values: readonly unknown[]): ColumnKind {
   let seen = 0;
   let numbers = 0;
   let temporals = 0;
+  let booleans = 0;
   for (const v of values) {
     if (v === null || v === undefined) continue;
     seen++;
@@ -57,12 +58,17 @@ export function inferColumnKind(values: readonly unknown[]): ColumnKind {
     // could not hold (#1304, #1307), not text that happens to contain digits.
     if (isNumericCell(v)) numbers++;
     else if (typeof v === "string" && isIsoTemporal(v)) temporals++;
+    else if (typeof v === "boolean") booleans++;
   }
   if (seen === 0) return "empty";
   if (numbers === seen) return "numeric";
   if (temporals === seen) return "datetime";
+  if (booleans === seen) return "boolean";
   return "text";
 }
+
+const booleanRank = (v: unknown): number =>
+  typeof v === "boolean" ? Number(v) : 2;
 
 /**
  * The comparator for a kind.
@@ -81,6 +87,11 @@ export function sortingFnForKind<TData>(kind: ColumnKind): SortingFn<TData> {
         compareNumericCells(a.getValue(columnId), b.getValue(columnId));
     case "datetime":
       return sortingFns.datetime;
+    // `alphanumeric` reads a boolean as "", so every row tied (#2789).
+    // false, true, then null, as the numeric kind places its non-numbers.
+    case "boolean":
+      return (a, b, columnId) =>
+        booleanRank(a.getValue(columnId)) - booleanRank(b.getValue(columnId));
     case "text":
       return sortingFns.alphanumeric;
     case "empty":

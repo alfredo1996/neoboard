@@ -42,7 +42,7 @@ export const tableOptions: ChartOptionDef[] = [
     default: false,
     category: "Columns",
     description:
-      "Allow drag-to-resize column borders. Double-click to auto-fit.",
+      "Allow drag-to-resize column borders. Double-click one to fit columns again.",
   },
   {
     key: "enablePagination",
