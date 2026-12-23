@@ -416,6 +416,29 @@ describe("seedFormValues (#2779)", () => {
     expect(after.note).toBe("b");
   });
 
+  it.each([
+    ["the dashboard's own parent keeps", "IT", "Rome"],
+    ["a parent the viewer picked loses", "FR", undefined],
+  ])(
+    "a child retyped under %s the dashboard's value",
+    (_what, country, town) => {
+      const dashboardValues = { country: "IT", town: "Rome" };
+      const form = (type: FormFieldDef["parameterType"]) => ({
+        fields: [field("country"), field("town", "country", type)],
+        dashboardValues,
+      });
+
+      const next = seedFormValues(
+        { country, town },
+        form("select"),
+        form("cascading-select"),
+        new Set(["country"]),
+      );
+
+      expect(next).toEqual({ country, town });
+    },
+  );
+
   // Listed children first: each one settles after its parent.
   const chain = [field("town", "region", "select"), field("region", "country")];
   const fields = [...chain, field("country")];

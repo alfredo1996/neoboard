@@ -175,7 +175,7 @@ export function seedFormValues(
   );
 
   const next: Record<string, unknown> = {};
-  // The fields this change brought a value: moved, or new to the form.
+  // The fields this change brought a value: moved, new to the form or retyped.
   const brought = new Set<string>();
   const edited = new Set<string>();
   for (const field of fields) {
@@ -186,7 +186,7 @@ export function seedFormValues(
     // shape.
     if (retyped || old.parentParameterName !== parent) edited.add(name);
     const isNew = !Object.hasOwn(prev, name);
-    if (moved.has(name) || isNew) brought.add(name);
+    if (moved.has(name) || isNew || retyped) brought.add(name);
     // A restarted field holds nothing of the viewer's: it follows again.
     if (isNew || retyped) touched.delete(name);
     const restarts =
