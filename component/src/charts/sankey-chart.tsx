@@ -38,8 +38,13 @@ function fitName(name: string, value: string, limit: number): string {
   return out === name ? name : out + "…";
 }
 
-/** Columns ECharts lays out: the longest path from a source, plus one. */
-function columnCount(links: { source: string; target: string }[]): number {
+/**
+ * Each target's column as ECharts lays it out: the longest path from a source.
+ * A source is in column 0 and has no entry.
+ */
+function columnDepths(
+  links: { source: string; target: string }[],
+): Map<string, number> {
   const out = new Map<string, string[]>();
   const waiting = new Map<string, number>();
   for (const l of links) {
@@ -57,7 +62,53 @@ function columnCount(links: { source: string; target: string }[]): number {
       if (waiting.get(t) === 0) ready.push(t);
     }
   }
-  return Math.max(0, ...depth.values()) + 1;
+  return depth;
+}
+
+/** Each node's total flow in and out. */
+function flowTotals(links: SankeyLink[]) {
+  const inTotal = new Map<string, number>();
+  const outTotal = new Map<string, number>();
+  for (const l of links) {
+    outTotal.set(l.source, (outTotal.get(l.source) ?? 0) + l.value);
+    inTotal.set(l.target, (inTotal.get(l.target) ?? 0) + l.value);
+  }
+  return { inTotal, outTotal };
+}
+
+/**
+ * Each node's width in a vertical Sankey, as ECharts lays it out: its flow
+ * times the scale the fullest row allows. Sinks are in the last row.
+ */
+function verticalNodeWidths(
+  nodes: SankeyNode[],
+  links: SankeyLink[],
+  plotWidth: number,
+  nodeGap: number,
+): Map<string, number> {
+  const names = new Set(nodes.map((n) => n.name));
+  // ECharts draws no link to a node that was not declared.
+  const drawn = links.filter((l) => names.has(l.source) && names.has(l.target));
+  const { inTotal, outTotal } = flowTotals(drawn);
+  const depths = columnDepths(drawn);
+  const last = Math.max(0, ...depths.values());
+  const flow = (name: string) =>
+    Math.max(inTotal.get(name) ?? 0, outTotal.get(name) ?? 0);
+  const rows = new Map<number, { count: number; sum: number }>();
+  for (const { name } of nodes) {
+    const depth = outTotal.has(name) ? (depths.get(name) ?? 0) : last;
+    const row = rows.get(depth) ?? { count: 0, sum: 0 };
+    rows.set(depth, { count: row.count + 1, sum: row.sum + flow(name) });
+  }
+  const scale = Math.min(
+    ...[...rows.values()].map(
+      (r) => (plotWidth - (r.count - 1) * nodeGap) / r.sum,
+    ),
+  );
+  // No flow at all scales to Infinity, and 0 times that is NaN.
+  return new Map(
+    nodes.map(({ name }) => [name, flow(name) * scale || 0] as const),
+  );
 }
 
 echarts.use([ESankeyChart, TitleComponent, TooltipComponent, CanvasRenderer]);
@@ -136,9 +187,79 @@ function middleColumnGap(
   plotWidth: number,
   nodeWidth: number,
 ): number {
-  const columns = columnCount(links);
+  // Columns are the longest path from a source, plus one.
+  const columns = Math.max(0, ...columnDepths(links).values()) + 1;
   if (columns <= 2) return Number.POSITIVE_INFINITY;
   return (plotWidth - nodeWidth) / (columns - 1) - nodeWidth - 8;
+}
+
+/**
+ * The series' margins, and the width each node's label has.
+ *
+ * Horizontal: the first column's labels sit left of the plot and the last
+ * column's right of it; ECharts clips what leaves the canvas, so the margins
+ * are measured from the labels rather than guessed. A sink is in the last
+ * column (the default alignment pushes them there). Past the cap a label is cut
+ * to it, so a long edge name cannot leave the canvas or squeeze the plot. A
+ * middle label sits on the flows to its right: it is cut to the gap between
+ * columns, or dropped when not even one character fits (#2708).
+ *
+ * Vertical: a label is centred over its node and gets the node's width plus the
+ * gap, less 4px of air, so two neighbours cannot meet (#2786). The side margins
+ * hold the half gap an end label sticks out, the top one the first row's labels.
+ */
+function labelRoom({
+  nodes,
+  links,
+  horizontal,
+  compact,
+  showLabels,
+  width,
+  nodeWidth,
+  nodeGap,
+  locale,
+}: Readonly<{
+  nodes: SankeyNode[];
+  links: SankeyLink[];
+  horizontal: boolean;
+  compact: boolean;
+  showLabels: boolean;
+  width: number;
+  nodeWidth: number;
+  nodeGap: number;
+  locale: string | undefined;
+}>): {
+  margins: { left?: number; right?: number; top?: number };
+  limitFor: (name: string) => number;
+} {
+  const unlimited = { margins: {}, limitFor: () => Number.POSITIVE_INFINITY };
+  if (compact) return unlimited;
+
+  if (!horizontal) {
+    const side = Math.ceil(nodeGap / 2) + 4;
+    const margins = { left: side, right: side, top: 24 };
+    if (width <= 0) return { ...unlimited, margins };
+    const widths = verticalNodeWidths(nodes, links, width - 2 * side, nodeGap);
+    return {
+      margins,
+      limitFor: (name) => (widths.get(name) ?? 0) + nodeGap - 4,
+    };
+  }
+
+  const { inTotal, outTotal } = flowTotals(links);
+  const cap = width > 0 ? width * 0.3 : Number.POSITIVE_INFINITY;
+  const margins = edgeMargins(nodes, inTotal, outTotal, cap, locale);
+  const labelLimit = width > 0 ? cap - 16 : Number.POSITIVE_INFINITY;
+  const columnGap =
+    showLabels && width > 0
+      ? middleColumnGap(links, width - margins.left - margins.right, nodeWidth)
+      : Number.POSITIVE_INFINITY;
+  const isMiddle = (name: string) => inTotal.has(name) && outTotal.has(name);
+  return {
+    margins,
+    limitFor: (name) =>
+      isMiddle(name) ? Math.min(labelLimit, columnGap) : labelLimit,
+  };
 }
 
 export interface SankeyNode {
@@ -218,38 +339,17 @@ function SankeyChart({
     const horizontal = orient === "horizontal";
     const palette = resolveSeriesPalette(colorPalette);
 
-    // The first column's labels sit left of the plot and the last column's
-    // right of it; ECharts clips what leaves the canvas, so the margins are
-    // measured from the labels rather than guessed. A sink is in the last
-    // column (the default alignment pushes them there).
-    const inTotal = new Map<string, number>();
-    const outTotal = new Map<string, number>();
-    for (const l of data.links) {
-      outTotal.set(l.source, (outTotal.get(l.source) ?? 0) + l.value);
-      inTotal.set(l.target, (inTotal.get(l.target) ?? 0) + l.value);
-    }
-    const cap = width > 0 ? width * 0.3 : Number.POSITIVE_INFINITY;
-    // Past the cap a label is cut to it, so a long edge name cannot leave the
-    // canvas or squeeze the plot.
-    const labelLimit =
-      horizontal && !compact && width > 0 ? cap - 16 : Number.POSITIVE_INFINITY;
-    const margins: { left?: number; right?: number } =
-      horizontal && !compact
-        ? edgeMargins(nodes, inTotal, outTotal, cap, locale)
-        : {};
-
-    // A middle label sits on the flows to its right: cut it to the gap between
-    // columns, or drop it when not even one character fits (#2708). Columns are
-    // the longest path from a source, as ECharts lays them out.
-    const columnGap =
-      horizontal && !compact && showLabels && width > 0
-        ? middleColumnGap(
-            data.links,
-            width - (margins.left ?? 0) - (margins.right ?? 0),
-            nodeWidth,
-          )
-        : Number.POSITIVE_INFINITY;
-    const isMiddle = (name: string) => inTotal.has(name) && outTotal.has(name);
+    const { margins, limitFor } = labelRoom({
+      nodes,
+      links: data.links,
+      horizontal,
+      compact,
+      showLabels,
+      width,
+      nodeWidth,
+      nodeGap,
+      locale,
+    });
 
     return {
       tooltip: {
@@ -261,6 +361,9 @@ function SankeyChart({
           type: "sankey",
           orient,
           ...margins,
+          // ECharts drags nodes by default, under a "move" cursor, and a
+          // dropped node stays across the flows (#2786).
+          draggable: false,
           // A per-node colour: the series-level palette never reaches a sankey
           // node that has one, so the palette is applied here.
           data: nodes.map((n, i) => ({
@@ -279,11 +382,7 @@ function SankeyChart({
             textBorderColor: SURFACE_COLOR[theme],
             textBorderWidth: 3,
             formatter: (p: { name: string; value?: unknown }) =>
-              nodeLabel(
-                p,
-                locale,
-                isMiddle(p.name) ? Math.min(labelLimit, columnGap) : labelLimit,
-              ),
+              nodeLabel(p, locale, limitFor(p.name)),
             rich: { v: { color: INK[theme].ink3, fontSize: 12 } },
           },
           // The first column reads to the left of its nodes, the rest to
