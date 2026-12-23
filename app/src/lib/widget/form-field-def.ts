@@ -46,6 +46,34 @@ export function formInitialValues(
   return values;
 }
 
+/**
+ * Empties a cascading field whose parent changed between `before` and `after`,
+ * unless the same change gave the child a new value: the pair was written
+ * together (#2779). Grandchildren follow. A reset writes every field at once
+ * and does not come through here.
+ */
+export function clearOrphans(
+  fields: FormFieldDef[],
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Record<string, unknown> {
+  const next = { ...after };
+  const changed = (name: string) =>
+    String(before[name] ?? "") !== String(next[name] ?? "");
+  let cleared = true;
+  while (cleared) {
+    cleared = false;
+    for (const { parameterName: name, parentParameterName: parent } of fields) {
+      if (!parent || next[name] === undefined) continue;
+      if (changed(parent) && !changed(name)) {
+        next[name] = undefined;
+        cleared = true;
+      }
+    }
+  }
+  return next;
+}
+
 /** Build the params object to send to the write-query API. */
 export function buildFormParams(
   fields: FormFieldDef[],

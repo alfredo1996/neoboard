@@ -1327,3 +1327,96 @@ describe("FormWidgetRenderer — after a successful submit (#2779)", () => {
     ).toHaveAttribute("data-parent-label", "Country");
   });
 });
+
+describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () => {
+  const child = (parameterName: string, parentParameterName: string) =>
+    makeField({
+      id: parameterName,
+      parameterName,
+      parameterType: "cascading-select",
+      parentParameterName,
+      seedQuery: "SELECT 1",
+    });
+  const fields = [
+    makeField({
+      id: "country",
+      parameterName: "country",
+      parameterType: "select",
+      staticOptions: "IT,FR",
+    }),
+    child("town", "country"),
+    child("street", "town"),
+  ];
+  const propsOf = (name: string) =>
+    paramSelectorProps.filter((p) => p.parameterName === name).at(-1)!;
+  const shown = () =>
+    ["country", "town", "street"].map((name) => propsOf(name).value);
+  const pick = (name: string, value: string) =>
+    act(() => (propsOf(name).onChange as (v: string) => void)(value));
+  const defaults = {
+    country: "IT",
+    town: "IT-town",
+    street: "IT-street",
+  };
+  const form = () => (
+    <FormWidgetRenderer
+      connectionId="c1"
+      query="CREATE (n)"
+      settings={{ formFields: fields }}
+    />
+  );
+
+  it("keeps the children the dashboard defaults seed on load", () => {
+    externalParams = defaults;
+    render(form());
+
+    expect(shown()).toEqual(["IT", "IT-town", "IT-street"]);
+  });
+
+  it("restores the children's defaults on the reset after a submit", () => {
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+    externalParams = defaults;
+    render(form());
+
+    pick("country", "FR");
+    pick("town", "FR-town");
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(shown()).toEqual(["IT", "IT-town", "IT-street"]);
+  });
+
+  it("clears the children when the user changes the parent", () => {
+    externalParams = defaults;
+    render(form());
+
+    pick("country", "FR");
+
+    expect(shown()).toEqual(["FR", "", ""]);
+  });
+
+  it.each([
+    [
+      "clears",
+      "only the parent",
+      { ...defaults, country: "FR" },
+      ["FR", "", ""],
+    ],
+    [
+      "keeps",
+      "the children with the parent",
+      { country: "FR", town: "FR-town", street: "FR-street" },
+      ["FR", "FR-town", "FR-street"],
+    ],
+  ])(
+    "%s the children when the dashboard changes %s",
+    (_verb, _what, next, expected) => {
+      externalParams = defaults;
+      const { rerender } = render(form());
+
+      externalParams = next;
+      rerender(form());
+
+      expect(shown()).toEqual(expected);
+    },
+  );
+});

@@ -294,4 +294,16 @@ describe("FormWidgetRenderer — text draft inside the debounce window (#1771)",
     expect(screen.getByText(REQUIRED)).toBeInTheDocument();
     expect(mockMutate).toHaveBeenCalledTimes(1);
   });
+
+  it("drops a draft typed while the write was in flight, though the reset changes no value", () => {
+    renderForm([textField("note", false)]);
+    fireEvent.click(submitButton());
+    fireEvent.change(input("note"), { target: { value: "late" } });
+
+    act(() => mockMutate.mock.calls[0][1].onSuccess());
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(input("note")).toHaveValue("");
+    expect(screen.getByText("Form submitted successfully")).toBeInTheDocument();
+  });
 });

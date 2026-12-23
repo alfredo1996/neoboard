@@ -24,6 +24,6 @@ export const formOptions: ChartOptionDef[] = [
     default: true,
     category: "After submit",
     description:
-      "Return all fields to their initial values after a successful submission.",
+      "Return all fields to the dashboard's current values after a successful submission.",
   },
 ];

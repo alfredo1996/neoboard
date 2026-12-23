@@ -37,6 +37,7 @@ import {
 import { isParamUnset } from "@/lib/parameter/is-param-unset";
 import {
   buildFormParams,
+  clearOrphans,
   formInitialValues,
 } from "@/lib/widget/form-field-def";
 import type { FormFieldDef } from "@/lib/widget/form-field-def";
@@ -83,8 +84,6 @@ interface FieldInputProps {
   };
   value: unknown;
   onChange: (name: string, value: unknown) => void;
-  /** Empties a cascading field: the form's own doing, not an edit (#2779). */
-  onCascadeClear: (name: string) => void;
   /** The parent field's label, for a cascading field's hints. */
   parentLabel?: string;
   connectionId: string;
@@ -103,7 +102,6 @@ function FieldInput({
   label,
   value,
   onChange,
-  onCascadeClear,
   parentLabel,
   connectionId,
   database,
@@ -192,22 +190,16 @@ function FieldInput({
   const optionsFetching =
     fetching || (serverFiltered && searchTerm !== debouncedSearch);
 
-  // Clear cascading child when parent changes. Also drop the typed search
-  // term, so it can't keep filtering the option set the new parent loads.
+  // Drop the typed search term when the parent changes, so it can't keep
+  // filtering the option set the new parent loads.
   const prevParentValue = useRef(parentValue);
   useEffect(() => {
-    if (field.parentParameterName && prevParentValue.current !== parentValue) {
+    if (prevParentValue.current !== parentValue) {
       prevParentValue.current = parentValue;
       setSearchTerm("");
       setDebouncedSearch("");
-      onCascadeClear(field.parameterName);
     }
-  }, [
-    field.parentParameterName,
-    parentValue,
-    field.parameterName,
-    onCascadeClear,
-  ]);
+  }, [parentValue]);
 
   // Show inline error when a seed query fails (e.g. bad SQL, connection down)
   if (needsSeed && seedError && !loading) {
@@ -497,7 +489,7 @@ export function FormWidgetRenderer({
   useEffect(() => {
     setLocalValues((prev) => {
       const initial = formInitialValues(fields, allParams);
-      return Object.fromEntries(
+      const next = Object.fromEntries(
         fields.map(({ parameterName: name }) => {
           // A value on screen stays, unless an untouched field has a
           // dashboard parameter to follow.
@@ -507,33 +499,31 @@ export function FormWidgetRenderer({
           return [name, keeps ? prev[name] : initial[name]];
         }),
       );
+      return clearOrphans(fields, prev, next);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldKey, paramSeedKey]);
 
-  const handleFieldChange = useCallback((name: string, value: unknown) => {
-    touchedFields.current.add(name);
-    localValuesRef.current = { ...localValuesRef.current, [name]: value };
-    setLocalValues((prev) => ({ ...prev, [name]: value }));
-    setSuccessMessage(null);
-    setErrorMessage(null);
-    const withoutName = (prev: Record<string, string>) => {
-      if (!prev[name]) return prev;
-      const next = { ...prev };
-      delete next[name];
-      return next;
-    };
-    setFieldErrors(withoutName);
-    setServerFieldErrors(withoutName);
-  }, []);
-
-  const handleCascadeClear = useCallback((name: string) => {
-    localValuesRef.current = {
-      ...localValuesRef.current,
-      [name]: undefined,
-    };
-    setLocalValues((prev) => ({ ...prev, [name]: undefined }));
-  }, []);
+  const handleFieldChange = useCallback(
+    (name: string, value: unknown) => {
+      touchedFields.current.add(name);
+      const change = (values: Record<string, unknown>) =>
+        clearOrphans(fields, values, { ...values, [name]: value });
+      localValuesRef.current = change(localValuesRef.current);
+      setLocalValues(change);
+      setSuccessMessage(null);
+      setErrorMessage(null);
+      const withoutName = (prev: Record<string, string>) => {
+        if (!prev[name]) return prev;
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      };
+      setFieldErrors(withoutName);
+      setServerFieldErrors(withoutName);
+    },
+    [fields],
+  );
 
   // Refs for text inputs — used to flush pending debounce on blur and submit
   const textInputRefs = useRef(new Map<string, DebouncedTextInputHandle>());
@@ -610,6 +600,11 @@ export function FormWidgetRenderer({
           setSuccessMessage(msg || "Form submitted successfully");
           if (chartOptions.resetOnSuccess !== false) {
             touchedFields.current.clear();
+            // A draft typed while the write was in flight would overwrite the
+            // reset, even one that leaves the field's value as it was.
+            for (const handle of textInputRefs.current.values()) {
+              handle.cancel();
+            }
             setLocalValues(formInitialValues(fields, allParamsRef.current));
           }
           // Widget queries are keyed by what they run, never by widget id
@@ -740,7 +735,6 @@ export function FormWidgetRenderer({
                     }}
                     value={localValues[field.parameterName]}
                     onChange={handleFieldChange}
-                    onCascadeClear={handleCascadeClear}
                     parentLabel={
                       fields.find(
                         (f) => f.parameterName === field.parentParameterName,
