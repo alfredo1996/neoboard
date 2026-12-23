@@ -59,6 +59,17 @@ function getEncryptionKey(): string | null {
 // HTTP helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * fetch on a fresh connection each time. The seed runs in execSync, which stops
+ * this process while the app closes the idle connection, so a pooled one can be
+ * dead by its next use: "other side closed" (#2827).
+ */
+function request(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("Connection", "close");
+  return fetch(url, { ...init, headers });
+}
+
 /** Extract set-cookie values from a Response, compatible across Node versions. */
 function extractCookies(res: Response): string {
   // Prefer getSetCookie() (Node 20+) — returns individual cookie strings
@@ -74,21 +85,21 @@ async function fetchJson(
   url: string,
   opts?: RequestInit,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await fetch(url, opts);
+  const res = await request(url, opts);
   const body = (await res.json()) as Record<string, unknown>;
   return { status: res.status, body };
 }
 
 async function login(email: string, password: string): Promise<string | null> {
   // 1. Get CSRF token + cookies
-  const csrfRes = await fetch(`${APP_URL}/api/auth/csrf`);
+  const csrfRes = await request(`${APP_URL}/api/auth/csrf`);
   const csrfBody = (await csrfRes.json()) as { csrfToken: string };
 
   // Forward CSRF cookies — fetch() doesn't persist cookies across requests
   const csrfCookieHeader = extractCookies(csrfRes);
 
   // 2. POST credentials
-  const loginRes = await fetch(`${APP_URL}/api/auth/callback/credentials`, {
+  const loginRes = await request(`${APP_URL}/api/auth/callback/credentials`, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -114,7 +125,7 @@ async function waitForApp(timeoutMs = 60_000): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const res = await fetch(`${APP_URL}/login`, { redirect: "manual" });
+      const res = await request(`${APP_URL}/login`, { redirect: "manual" });
       if (res.status === 200) return;
     } catch {
       // not ready yet
@@ -216,11 +227,13 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
   });
 
   it("login page loads without HTTPS redirect", async () => {
-    const res = await fetch(`${APP_URL}/login`);
+    const res = await request(`${APP_URL}/login`);
     expect(res.status).toBe(200);
     const html = await res.text();
     // Title is in SSR output even when page is client-rendered
     expect(html).toContain("NeoBoard");
+    // On a closed connection, fetch accepts a page that was cut off halfway.
+    expect(html).toContain("</html>");
   });
 
   // -------------------------------------------------------------------
@@ -335,7 +348,7 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
     expect(testRes.status).toBe(200);
 
     // Cleanup
-    await fetch(`${APP_URL}/api/connections/${connId}`, {
+    await request(`${APP_URL}/api/connections/${connId}`, {
       method: "DELETE",
       headers: { Cookie: cookie },
     });
@@ -369,7 +382,7 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
     );
     expect(testRes.status).toBe(200);
 
-    await fetch(`${APP_URL}/api/connections/${connId}`, {
+    await request(`${APP_URL}/api/connections/${connId}`, {
       method: "DELETE",
       headers: { Cookie: cookie },
     });
@@ -412,7 +425,7 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
     expect(status).toBe(200);
     expect(body.data).toBeDefined();
 
-    await fetch(`${APP_URL}/api/connections/${connId}`, {
+    await request(`${APP_URL}/api/connections/${connId}`, {
       method: "DELETE",
       headers: { Cookie: cookie },
     });
@@ -451,7 +464,7 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
     expect(status).toBe(200);
     expect(body.data).toBeDefined();
 
-    await fetch(`${APP_URL}/api/connections/${connId}`, {
+    await request(`${APP_URL}/api/connections/${connId}`, {
       method: "DELETE",
       headers: { Cookie: cookie },
     });
