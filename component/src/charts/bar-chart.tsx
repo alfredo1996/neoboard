@@ -23,6 +23,7 @@ import {
   buildMarkLineFromRefs,
   refAxisExtent,
   axisShare,
+  REF_LABEL_ROW,
   readableLabelColor,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
@@ -150,7 +151,13 @@ function BarChart({
     const refLines = parseReferenceLines(referenceLinesJson);
     // The value axis is X when the chart is horizontal — the markLine has to
     // follow the same swap the axes do below (#1548).
-    const markLine = buildMarkLineFromRefs(refLines, isHorizontal ? "x" : "y");
+    // Vertical: about the plot, the card less its value ticks and title.
+    const valueSide = compact ? 60 : 100;
+    const markLine = buildMarkLineFromRefs(
+      refLines,
+      isHorizontal ? "x" : "y",
+      width && width - (isHorizontal ? 0 : valueSide),
+    );
 
     const categoryLabels = data.map((d) => d.label);
     const axisLabelConfig = buildCategoryAxisLabel(categoryLabels.length, {
@@ -187,7 +194,7 @@ function BarChart({
     };
 
     // A horizontal bar's reference label hangs from its line towards the middle
-    // of the axis, so it takes no room off either end of the plot (#2778).
+    // of the axis, so it stays on the card and takes no width (#2778).
     const rowValues = data.flatMap((d) => {
       const values = seriesKeys.map((key) => Number(d[key]) || 0);
       return isStacked
@@ -213,12 +220,12 @@ function BarChart({
                   share(d.xAxis!) > 0.5
                     ? ("right" as const)
                     : ("left" as const),
-                width: Math.round(width / 3) || 100, // 0 until measured
-                overflow: "truncate" as const,
               },
             })),
           }
         : markLine;
+
+    const extraRows = isHorizontal ? refLines.length - 1 : 0;
 
     // On the card for a grouped bar; inside its own segment for a stacked one,
     // where "outside" is the next segment (#2778).
@@ -273,8 +280,9 @@ function BarChart({
         containLabel: false,
         outerBoundsMode: "same" as const,
         outerBoundsContain: "all" as const,
-        // Room for the reference labels above the plot.
-        ...(markLine ? { top: 20 } : {}),
+        // Room for the reference labels above the plot, a row each when
+        // the lines are upright.
+        ...(markLine ? { top: 20 + extraRows * REF_LABEL_ROW } : {}),
       },
       xAxis: isHorizontal ? valueAxis : categoryAxis,
       yAxis: isHorizontal ? categoryAxis : valueAxis,

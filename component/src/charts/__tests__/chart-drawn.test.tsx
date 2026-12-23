@@ -342,6 +342,83 @@ describe("reference lines, as drawn (#2778)", () => {
   });
 });
 
+describe("several reference labels, as drawn (#2778)", () => {
+  const categories = [
+    { label: "North America", value: 1200 },
+    { label: "Europe", value: 800 },
+    { label: "Asia", value: 300 },
+  ];
+  const points = categories.map((d) => ({ x: d.label, y: d.value }));
+  const charts = {
+    "vertical bar": (refs: string) => (
+      <BarChart data={categories} referenceLines={refs} />
+    ),
+    "horizontal bar": (refs: string) => (
+      <BarChart
+        data={categories}
+        orientation="horizontal"
+        referenceLines={refs}
+      />
+    ),
+    line: (refs: string) => <LineChart data={points} referenceLines={refs} />,
+  };
+  const spreads = {
+    close: [500, 520, 540],
+    "either side of the middle": [300, 900, 600],
+    "far apart": [50, 1150, 600],
+    "near zero": [0, 10, 20],
+    "near the top": [1200, 1190, 1180],
+  };
+  const names = {
+    short: ["Min", "Goal", "Max"],
+    long: [
+      "Minimum accepted by the board",
+      "Target agreed with the board",
+      "Stretch goal for the year 2026",
+    ],
+  };
+  const cases = Object.keys(charts).flatMap((chart) =>
+    Object.keys(spreads).flatMap((spread) =>
+      [1, 2, 3].flatMap((count) =>
+        Object.keys(names).flatMap((length) =>
+          [
+            [320, 220],
+            [600, 300],
+          ].map(
+            ([width, height]) =>
+              [chart, count, spread, length, width, height] as const,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.each(cases)(
+    "%s: %i lines %s, %s labels on %ix%i",
+    (chart, count, spread, length, width, height) => {
+      Object.assign(size, { width, height });
+      const labels = names[length as keyof typeof names].slice(0, count);
+      const refs = labels.map((label, i) => ({
+        value: spreads[spread as keyof typeof spreads][i],
+        label,
+      }));
+      const { texts } = draw(
+        charts[chart as keyof typeof charts](JSON.stringify(refs)),
+      );
+      // A truncated label keeps its first letters.
+      const drawn = texts.filter((t) => /^(Mi|Go|Ma|Ta|St)/.test(t.text));
+      expect(drawn).toHaveLength(count);
+      for (const box of drawn) {
+        expect(inside(box), box.text).toBe(true);
+        expect(
+          texts.filter((t) => t !== box && overlap(t, box)),
+          box.text,
+        ).toEqual([]);
+      }
+    },
+  );
+});
+
 describe("line end labels, as drawn (#2778)", () => {
   const data = ["a", "b", "c"].map((x, i) => ({
     x,
@@ -374,29 +451,88 @@ describe("line end labels, as drawn (#2778)", () => {
   });
 });
 
-describe("line end labels near the bottom, as drawn (#2778)", () => {
+describe("line end labels against the ticks, as drawn (#2778)", () => {
   const days = ["2024-01-01", "2024-01-02", "2024-01-03"];
+  const letters = ["a", "b", "c"];
+  const at = (value: number) => [100, value];
 
-  it.each([
-    ["time axis", days, 2, 600, 300],
-    ["category axis, over the legend", ["a", "b", "c"], 5, 380, 250],
-  ])("cover no tick and no legend entry: %s", (_n, xs, count, w, h) => {
+  // [name, x values, each series' [earlier, last] values, ref line, width,
+  //  height, end names expected]
+  const cases: Array<
+    [string, string[], (number | null)[][], number?, number?, number?, number?]
+  > = [
+    ["falling to zero, time axis", days, [at(0), at(1)]],
+    [
+      "falling to zero over the legend",
+      letters,
+      [at(0), at(1), at(2), at(3), at(4)],
+      undefined,
+      380,
+      250,
+    ],
+    ["far below a target", days, [at(90), at(91), at(92)], 1000],
+    [
+      "far below a target, five series",
+      days,
+      [at(90), at(91), at(92), at(93), at(94)],
+      1000,
+    ],
+    ["near the top", letters, [at(93), at(94), at(95)], undefined, 600, 300, 3],
+    [
+      "near the top on a small card",
+      days,
+      [at(99), at(100)],
+      undefined,
+      320,
+      220,
+      2,
+    ],
+    [
+      "one series ends in a null",
+      letters,
+      [at(93), at(94), [50, null]],
+      undefined,
+      600,
+      300,
+      3,
+    ],
+    [
+      "one series ends in a null on a small card",
+      days,
+      [at(95), [60, null]],
+      undefined,
+      320,
+      220,
+      2,
+    ],
+  ];
+
+  it.each(cases)("%s", (_n, xs, series, target, w = 600, h = 300, shown) => {
     Object.assign(size, { width: w, height: h });
-    // Every series falls from near 100 to near 0.
     const data = xs.map((x, row) => ({
       x,
       ...Object.fromEntries(
-        Array.from({ length: count }, (_, i) => [
+        series.map(([earlier, last], i) => [
           `Series ${i}`,
-          row === xs.length - 1 ? i : 100 - i,
+          row === xs.length - 1 ? last : earlier,
         ]),
       ),
     }));
-    const { texts } = draw(<LineChart data={data} endLabel />);
+    const { texts } = draw(
+      <LineChart
+        data={data}
+        endLabel
+        referenceLines={
+          target ? JSON.stringify([{ value: target }]) : undefined
+        }
+      />,
+    );
     const names = texts.filter((t) => t.text.startsWith("Series"));
-    // Legend entries and end labels share their text; one end name stays.
-    expect(names.length).toBeGreaterThan(count);
+    // The legend prints each name once; the rest are end names.
+    const ends = names.length - series.length;
+    expect(ends).toBeGreaterThanOrEqual(shown ?? 1);
     for (const box of names) {
+      expect(inside(box), box.text).toBe(true);
       expect(
         texts.filter((t) => t !== box && overlap(t, box)),
         box.text,

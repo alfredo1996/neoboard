@@ -20,7 +20,6 @@ import {
   parseReferenceLines,
   buildMarkLineFromRefs,
   refAxisExtent,
-  axisShare,
   measureTextWidth,
   isTimeSeriesData,
   buildCategoryAxisLabel,
@@ -229,7 +228,6 @@ function LineChart({
       hideLegend,
     );
     const refLines = parseReferenceLines(referenceLinesJson);
-    const markLine = buildMarkLineFromRefs(refLines);
     const xValues = data.map((d) => d.x);
     const useTimeAxis = isTimeSeriesData(xValues);
     const rightAxisSet = new Set(rightAxisSeries ?? []);
@@ -255,27 +253,25 @@ function LineChart({
     const rightAxisShown = useDualAxis && !compact;
     const plainRight = compact ? 8 : 16;
     const gridRight = rightAxisShown ? 56 : plainRight + endLabelRoom;
+    // About the plot: the card less its value ticks, titles and right side.
+    const sideRoom = (rightAxisShown ? 56 : 0) + endLabelRoom;
+    const markLine = buildMarkLineFromRefs(
+      refLines,
+      "y",
+      width && width - (compact ? 60 : 100) - sideRoom,
+    );
 
-    // ECharts pushes close names apart inside the canvas, not the plot: names
-    // of lines ending near the bottom would land on the ticks and the legend,
-    // so there the colliding ones drop out instead.
-    const axisOf = (key: string) =>
-      useDualAxis && rightAxisSet.has(key) ? 1 : 0;
-    const lowestEnd = endLabel
-      ? Math.min(
-          ...seriesKeys.map((key) => {
-            const values = seriesKeys
-              .filter((other) => axisOf(other) === axisOf(key))
-              .flatMap((other) => data.map((d) => Number(d[other]) || 0));
-            return axisShare(values)(Number(data.at(-1)?.[key]) || 0);
-          }),
-        )
-      : 0;
-    // 20px a name, over a plot about 60px shorter than the card.
-    const endLabelLayout =
-      lowestEnd * (height - 60) >= seriesKeys.length * 20
+    // ECharts keeps a name it pushes apart on the canvas, not above the plot,
+    // so only a name drawn high enough to stay clear of the ticks and the
+    // legend moves (about 70px below the plot, 14px a name). The rest stay at
+    // their line's end, and any name still colliding drops out.
+    const lowestMovable = height - 70 - seriesKeys.length * 14;
+    const endLabelLayout = (drawn: { labelRect: { y: number } }) => ({
+      ...(drawn.labelRect.y < lowestMovable
         ? { moveOverlap: "shiftY" as const }
-        : { hideOverlap: true };
+        : {}),
+      hideOverlap: true,
+    });
 
     const leftYAxis = {
       type: "value" as const,
