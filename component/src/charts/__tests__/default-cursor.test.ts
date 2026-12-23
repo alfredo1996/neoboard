@@ -30,7 +30,7 @@ echarts.registerMap("sq", {
 type Handler = (e: unknown) => void;
 
 /** A stand-in chart that records what the helper hooks onto. */
-function fakeChart(attach = defaultCursorUnlessClickable) {
+function fakeChart() {
   const zrHandlers: Handler[] = [];
   const chartHandlers: Handler[] = [];
   const setCursorStyle = vi.fn();
@@ -43,7 +43,7 @@ function fakeChart(attach = defaultCursorUnlessClickable) {
       setCursorStyle,
     }),
   };
-  attach(chart);
+  defaultCursorUnlessClickable(chart);
   return {
     setCursorStyle,
     chartMove: (p: unknown) => chartHandlers.forEach((h) => h(p)),
@@ -142,21 +142,64 @@ describe("defaultCursorUnlessClickable (#2406)", () => {
 });
 
 describe("defaultCursorOverEmptyRegion (#2783)", () => {
-  const region = (data: object) => ({ seriesType: "map", data });
+  const square = (name: string, x: number) => ({
+    type: "Feature",
+    properties: { name },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [x, 0],
+          [x, 10],
+          [x + 10, 10],
+          [x + 10, 0],
+          [x, 0],
+        ],
+      ],
+    },
+  });
 
-  it.each([
-    ["a country with no data", region({ name: "Kenya" }), 1],
-    ["a country with a row", region({ name: "France", value: 2 }), 0],
-    ["a row without a number", region({ name: "Spain", value: "-" }), 0],
-    ["another chart's mark", { seriesType: "bar" }, 0],
-  ])("over %s", (_name, hovered, calls) => {
-    const { setCursorStyle, chartMove, zrMove } = fakeChart(
-      defaultCursorOverEmptyRegion,
-    );
-    chartMove(hovered);
-    zrMove({ cursor: "pointer" });
-    // The flag does not outlive the hover.
-    zrMove({ cursor: "pointer" });
-    expect(setCursorStyle).toHaveBeenCalledTimes(calls);
+  // A real chart: the order of zrender's and ECharts' handlers is the point.
+  it("shows the arrow over a country with no data, and the hand over one with a row, from the first move", () => {
+    echarts.registerMap("two", {
+      type: "FeatureCollection",
+      features: [square("France", 0), square("Kenya", 20)],
+    } as never);
+    const c = echarts.init(null as never, undefined, {
+      renderer: "svg",
+      ssr: true,
+      width: 400,
+      height: 300,
+    });
+    c.setOption({
+      animation: false,
+      series: [
+        { type: "map", map: "two", data: [{ name: "France", value: 2 }] },
+      ],
+    });
+    const zr = c.getZr() as unknown as {
+      storage: { getDisplayList(update: boolean): unknown };
+      handler: {
+        proxy: { setCursor(cursor: string): void };
+        dispatch(name: string, e: object): void;
+      };
+    };
+    zr.storage.getDisplayList(true);
+    let cursor = "";
+    zr.handler.proxy.setCursor = (next) => (cursor = next);
+    const moveTo = (lng: number) => {
+      const [zrX, zrY] = c.convertToPixel({ seriesIndex: 0 }, [
+        lng,
+        5,
+      ]) as number[];
+      zr.handler.dispatch("mousemove", { zrX, zrY });
+      return cursor;
+    };
+    defaultCursorOverEmptyRegion(c);
+
+    expect(moveTo(25)).toBe("default");
+    expect(moveTo(5)).toBe("pointer");
+    expect(moveTo(25)).toBe("default");
+    c.dispose();
   });
 });

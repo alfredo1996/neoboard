@@ -1,4 +1,11 @@
-import { test, expect, ALICE, createTestDashboard } from "./fixtures";
+import {
+  test,
+  expect,
+  ALICE,
+  createTestDashboard,
+  putPage,
+  uid,
+} from "./fixtures";
 
 /**
  * #2783: a marker click sent only the marker's own id, label and coordinates,
@@ -10,44 +17,37 @@ test.describe("Map click action (#2783)", () => {
     page,
   }) => {
     await authPage.login(ALICE.email, ALICE.password);
-    const { id } = await createTestDashboard(page.request, "map-click-2783");
+    const { id, cleanup } = await createTestDashboard(
+      page.request,
+      `map-click-${uid()}`,
+    );
     try {
-      const put = await page.request.put(`/api/dashboards/${id}`, {
-        data: {
-          layoutJson: {
-            version: 2,
-            pages: [
-              {
-                id: "p1",
-                title: "Page 1",
-                widgets: [
-                  {
-                    id: "w-map",
-                    chartType: "map",
-                    connectionId: "conn-pg-001",
-                    query:
-                      "SELECT 'Rome' AS name, 'Roma' AS city, 41.9::float8 AS lat, 12.5::float8 AS lng",
-                    settings: {
-                      title: "One city",
-                      // No basemap: the test needs no tile server.
-                      chartOptions: { tileLayer: "none" },
-                      clickAction: {
-                        type: "set-parameter",
-                        parameterMapping: {
-                          parameterName: "picked",
-                          sourceField: "city",
-                        },
-                      },
-                    },
-                  },
-                ],
-                gridLayout: [{ i: "w-map", x: 0, y: 0, w: 8, h: 8 }],
+      await putPage(
+        page.request,
+        id,
+        [
+          {
+            id: "w-map",
+            chartType: "map",
+            connectionId: "conn-pg-001",
+            query:
+              "SELECT 'Rome' AS name, 'Roma' AS city, 41.9::float8 AS lat, 12.5::float8 AS lng",
+            settings: {
+              title: "One city",
+              // No basemap: the test needs no tile server.
+              chartOptions: { tileLayer: "none" },
+              clickAction: {
+                type: "set-parameter",
+                parameterMapping: {
+                  parameterName: "picked",
+                  sourceField: "city",
+                },
               },
-            ],
+            },
           },
-        },
-      });
-      expect(put.ok()).toBeTruthy();
+        ],
+        [{ i: "w-map", x: 0, y: 0, w: 8, h: 8 }],
+      );
 
       await page.goto(`/${id}`);
       const marker = page.locator(".leaflet-overlay-pane path");
@@ -61,7 +61,7 @@ test.describe("Map click action (#2783)", () => {
         page.getByText("Picked: Roma", { exact: true }),
       ).toBeVisible();
     } finally {
-      await page.request.delete(`/api/dashboards/${id}`);
+      await cleanup();
     }
   });
 });

@@ -1022,22 +1022,18 @@ export function defaultCursorUnlessClickable(chart: CursorChart): () => void {
  */
 export function defaultCursorOverEmptyRegion(chart: CursorChart): () => void {
   const zr = chart.getZr();
-  let empty = false;
+  // zrender has set its own cursor by now: ECharts' handlers run last.
   const onChartMove: Handler = (p: {
     seriesType?: string;
     data?: { value?: unknown };
   }) => {
-    empty = p.seriesType === "map" && p.data?.value === undefined;
-  };
-  const onZrMove: Handler = () => {
-    if (empty) zr.setCursorStyle("default");
-    empty = false;
+    if (p.seriesType === "map" && p.data?.value === undefined) {
+      zr.setCursorStyle("default");
+    }
   };
   chart.on("mousemove", onChartMove);
-  zr.on("mousemove", onZrMove);
   return () => {
     chart.off("mousemove", onChartMove);
-    zr.off("mousemove", onZrMove);
   };
 }
 
