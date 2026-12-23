@@ -1259,6 +1259,25 @@ describe("FormWidgetRenderer — after a successful submit (#2779)", () => {
     expect(screen.getByTestId("input-name")).toHaveValue("seeded");
   });
 
+  it("resets to the dashboard parameter as it is when the write finishes", () => {
+    externalParams = { name: "old" };
+    const form = () => (
+      <FormWidgetRenderer
+        connectionId="c1"
+        query="CREATE (n)"
+        settings={{ formFields: [makeField({ parameterName: "name" })] }}
+      />
+    );
+    const { rerender } = render(form());
+
+    submit();
+    externalParams = { name: "new" };
+    rerender(form());
+    act(() => mockMutate.mock.calls[0][1].onSuccess());
+
+    expect(screen.getByTestId("input-name")).toHaveValue("new");
+  });
+
   it("keeps the success message when the reset empties a cascading parent", () => {
     succeed();
     renderForm([

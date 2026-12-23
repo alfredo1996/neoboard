@@ -23,6 +23,7 @@ export const formOptions: ChartOptionDef[] = [
     type: "boolean",
     default: true,
     category: "After submit",
-    description: "Clear all form fields after a successful submission.",
+    description:
+      "Return all fields to their initial values after a successful submission.",
   },
 ];

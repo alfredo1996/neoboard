@@ -478,6 +478,12 @@ export function FormWidgetRenderer({
   // Seed form fields from external parameters (click-actions, selectors, etc.)
   // Fields the user has manually changed are NOT overwritten by external params.
   const allParams = useParameterValues();
+  // As of the latest render: the reset after a submit runs when the write
+  // finishes, and a parameter may have changed by then.
+  const allParamsRef = useRef(allParams);
+  useEffect(() => {
+    allParamsRef.current = allParams;
+  }, [allParams]);
   const touchedFields = useRef(new Set<string>());
 
   // Stable key of external param values for fields in this form. JSON, not a
@@ -604,7 +610,7 @@ export function FormWidgetRenderer({
           setSuccessMessage(msg || "Form submitted successfully");
           if (chartOptions.resetOnSuccess !== false) {
             touchedFields.current.clear();
-            setLocalValues(formInitialValues(fields, allParams));
+            setLocalValues(formInitialValues(fields, allParamsRef.current));
           }
           // Widget queries are keyed by what they run, never by widget id
           // (#1799): resolve each id to its widget and invalidate the prefix
@@ -668,7 +674,6 @@ export function FormWidgetRenderer({
     );
   }, [
     fields,
-    allParams,
     flushTextDrafts,
     connectionId,
     query,
