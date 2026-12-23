@@ -90,7 +90,7 @@ export default async function globalTeardown() {
 
       for (const [name, id] of Object.entries(state)) {
         try {
-          execSync(`docker rm -f ${id}`, { stdio: "pipe" });
+          execSync(`docker rm -fv ${id}`, { stdio: "pipe" });
           console.log(`✅ Removed ${name}: ${id.slice(0, 12)}`);
         } catch {
           // Container may already be gone
