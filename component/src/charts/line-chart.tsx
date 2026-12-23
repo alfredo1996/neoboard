@@ -188,6 +188,22 @@ function refExtentPerAxis(lines: ReferenceLine[], onRight: boolean) {
   return onRight ? [{}, extent] : [extent, {}];
 }
 
+/** What the left and the right value axis share. */
+function valueAxis(
+  name: string | undefined,
+  compact: boolean,
+  splitLines: boolean,
+) {
+  return {
+    type: "value" as const,
+    name: compact ? undefined : name,
+    nameLocation: "middle" as const,
+    nameGap: 50,
+    axisLabel: { show: !compact },
+    splitLine: { show: splitLines },
+  };
+}
+
 /** Room right of the plot: end labels sit past the last point (#2778). */
 function planRightSide(
   endLabels: string[],
@@ -298,22 +314,12 @@ function LineChart({
     });
 
     const leftYAxis = {
-      type: "value" as const,
-      name: compact ? undefined : yAxisLabel,
-      nameLocation: "middle" as const,
-      nameGap: 50,
-      axisLabel: { show: !compact },
-      splitLine: { show: showGridLines },
+      ...valueAxis(yAxisLabel, compact, showGridLines),
       ...leftExtent,
     };
     const rightYAxis = {
-      type: "value" as const,
-      name: compact ? undefined : rightYAxisLabel,
-      nameLocation: "middle" as const,
-      nameGap: 50,
-      axisLabel: { show: !compact },
       // Only the left axis draws grid split lines to avoid visual clutter
-      splitLine: { show: false },
+      ...valueAxis(rightYAxisLabel, compact, false),
       offset: endLabelRoom,
       ...rightExtent,
     };
