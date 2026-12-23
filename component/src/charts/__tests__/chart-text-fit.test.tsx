@@ -65,7 +65,7 @@ interface Drawn {
 }
 
 /** Every text ECharts draws, with its extent at 0.55em a character. */
-function draw(element: React.ReactElement, width: number, height: number) {
+function drawSvg(element: React.ReactElement, width: number, height: number) {
   Object.assign(size, { width, height });
   render(element);
   const option = mockSetOption.mock.calls.at(-1)![0];
@@ -76,7 +76,11 @@ function draw(element: React.ReactElement, width: number, height: number) {
     height,
   });
   chart.setOption({ ...option, animation: false });
-  const svg = chart.renderToSVGString();
+  return chart.renderToSVGString();
+}
+
+function draw(element: React.ReactElement, width: number, height: number) {
+  const svg = drawSvg(element, width, height);
   // Not parsed as XML: the font names in `style` are quoted inside quotes.
   return [...svg.matchAll(/<text ([^]*?)>([^<]*)<\/text>/g)].map(
     ([, attrs, text]): Drawn => {
@@ -156,6 +160,27 @@ describe("gauge value (#2792)", () => {
       expect(texts.map((t) => t.text)).toContain(shown);
     },
   );
+
+  // ECharts paints in document order: a path after the figure lies over it,
+  // and on a flat card the arc ate its digits.
+  it("paints the value over the arc and the threshold ticks", () => {
+    const svg = drawSvg(
+      <Gauge
+        data={[{ value: 48250 }]}
+        max={50000}
+        prefix="$"
+        thresholdZones={JSON.stringify([
+          { value: 25000, color: "#112233" },
+          { value: 50000, color: "#445566" },
+        ])}
+      />,
+      150,
+      50,
+    );
+    const figure = svg.indexOf(">$48,250</text>");
+    expect(figure).toBeGreaterThan(-1);
+    expect(svg.lastIndexOf("<path")).toBeLessThan(figure);
+  });
 
   it("keeps the full size for a short value", () => {
     const texts = draw(<Gauge data={[{ value: 42 }]} />, 390, 300);

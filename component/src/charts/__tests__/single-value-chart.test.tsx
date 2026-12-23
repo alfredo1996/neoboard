@@ -296,10 +296,8 @@ describe("SingleValueChart", () => {
     const rules = [
       { id: "r1", operator: "<" as const, value: 50, color: "red" },
     ];
-    const { container } = render(
-      <SingleValueChart value="N/A" stylingRules={rules} />,
-    );
-    expect(container.querySelector("[style]")).not.toBeInTheDocument();
+    render(<SingleValueChart value="N/A" stylingRules={rules} />);
+    expect(screen.getByTitle("N/A").style.color).toBe("");
   });
 
   // --- decimalPlaces ---
@@ -366,8 +364,8 @@ describe("SingleValueChart in a narrow card", () => {
     [40, 205, "14px"],
   ])("in %ipx a %ipx figure is set at '%s'", (box, text, fontSize) => {
     layout(box, text);
-    render(<SingleValueChart value="1234567,89" prefix="$" />);
-    const figure = screen.getByTitle("$1234567,89");
+    render(<SingleValueChart value={1234567} prefix="$" />);
+    const figure = screen.getByTitle("$1234567");
     expect(figure.style.fontSize).toBe(fontSize);
     // Whatever still does not fit ends in an ellipsis, never a cut digit.
     expect(figure).toHaveClass(
@@ -412,25 +410,108 @@ describe("SingleValueChart in a narrow card", () => {
     expect(figure.style.fontSize).toBe("");
   });
 
-  // These scripts break between characters, with no space to break at.
+  // Which strings may wrap is not guessed from their script or letters: the
+  // size is what keeps one on a line, when one line is all the card holds.
   it.each([
     "配送が北部地域で遅れているため対応が必要です",
-    "北部地区的配送延迟需要处理",
-    "การจัดส่งในภาคเหนือล่าช้า",
+    "12億3456万7890円",
+    "1 234 567 890 USD",
+    "23 December 2026",
+    "1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144",
   ])("lets '%s' wrap", (text) => {
-    layout(300, 300);
     render(<SingleValueChart value={text} />);
     expect(screen.getByTitle(text)).not.toHaveClass("whitespace-nowrap");
   });
 
-  // Wrapped, its last digits would be hidden and it would read as another number.
-  it.each(["1 234 567 890", "2026-12-23 14:05"])(
-    "keeps '%s', which has no words, on one line",
-    (text) => {
-      render(<SingleValueChart value={text} />);
-      expect(screen.getByTitle(text)).toHaveClass("whitespace-nowrap");
-    },
-  );
+  // A card `height` px high: a line is 1.2 times the font, `textAt34` px of
+  // text wraps at the box, and `below` px of other lines follow the figure.
+  function card(
+    box: number,
+    textAt34: number,
+    height: number,
+    below = 0,
+    filled = height,
+  ) {
+    layout(box, textAt34);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(box);
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (el) =>
+        ({
+          fontSize: "34px",
+          overflowY: (el as HTMLElement).dataset.card ? "hidden" : "visible",
+        }) as CSSStyleDeclaration,
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const el = this as HTMLElement;
+        if (el.dataset.card) return { bottom: height } as DOMRect;
+        if (el.dataset.filled) return { bottom: filled } as DOMRect;
+        const figure = el.title ? el : (el.firstElementChild as HTMLElement);
+        const px = Number.parseFloat(figure.style.fontSize) || 34;
+        const lines = Math.ceil((textAt34 * px) / 34 / box);
+        const bottom = lines * px * 1.2 + (el.title ? 0 : below);
+        return { bottom } as DOMRect;
+      },
+    );
+  }
+
+  const inCard = (element: React.ReactElement) =>
+    render(<div data-card="true">{element}</div>);
+
+  it.each([
+    ["a roomy card keeps the full size", 200, "", 0],
+    ["a one-row card takes the first size that fits", 49, "20px", 0],
+    ["the lines below share the height", 80, "25px", 20],
+    // Nothing the figure does makes room for them.
+    ["lines that never fit leave the figure its own room", 80, "33px", 200],
+    ["a card that fits no size stops at the floor", 10, "14px", 0],
+  ])("%s", (_, height, fontSize, below) => {
+    card(177, 300, height, below);
+    inCard(<SingleValueChart value="23 December 2026" />);
+    const figure = screen.getByTitle("23 December 2026");
+    expect(figure.style.fontSize).toBe(fontSize);
+  });
+
+  it("keeps the figure on its coloured fill", () => {
+    card(177, 150, 100, 0, 30);
+    inCard(
+      <SingleValueChart
+        value={42}
+        stylingRules={[
+          {
+            id: "1",
+            operator: ">",
+            value: 0,
+            color: "#000000",
+            target: "backgroundColor",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByTitle("42").style.fontSize).toBe("25px");
+  });
+
+  // scrollWidth is whole pixels: a word 0.4px too wide reads as fitting, and
+  // the browser still ends it in an ellipsis.
+  it("shrinks a figure that is a fraction of a pixel too wide", () => {
+    layout(177, 177);
+    const room = (el: HTMLElement) => (el.style.marginRight ? 176 : 177);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return room(this);
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        const px = Number.parseFloat(this.style.fontSize) || 34;
+        return Math.max(room(this), Math.round((177.4 * px) / 34));
+      },
+    );
+    render(<SingleValueChart value="1234567890.12" />);
+    const figure = screen.getByTitle("1234567890.12");
+    expect(figure.style.fontSize).toBe("33px");
+    expect(figure.style.marginRight).toBe("");
+  });
 
   // A web font that arrives late is wider than the fallback it replaces.
   it("refits once the fonts are ready", async () => {
@@ -473,6 +554,7 @@ describe("SingleValueChart in a narrow card", () => {
   // Resizing the observed element inside its own observer callback raises
   // "ResizeObserver loop completed with undelivered notifications".
   it("refits a frame after a resize, not inside the observer callback", () => {
+    const observed: Element[] = [];
     let notify = () => {};
     let frame = () => {};
     vi.stubGlobal(
@@ -481,7 +563,9 @@ describe("SingleValueChart in a narrow card", () => {
         constructor(callback: () => void) {
           notify = callback;
         }
-        observe() {}
+        observe(el: Element) {
+          observed.push(el);
+        }
         disconnect() {}
       },
     );
@@ -490,8 +574,21 @@ describe("SingleValueChart in a narrow card", () => {
       return 1;
     });
     layout(300, 205);
-    render(<SingleValueChart value="1234567" />);
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (el) =>
+        ({
+          fontSize: "34px",
+          overflowY: (el as HTMLElement).dataset.card ? "hidden" : "visible",
+        }) as CSSStyleDeclaration,
+    );
+    const { container } = render(
+      <div data-card="true">
+        <SingleValueChart value="1234567" />
+      </div>,
+    );
     const figure = screen.getByTitle("1234567");
+    // The card too: its height can change while the figure's box does not.
+    expect(observed).toEqual([figure, container.firstElementChild]);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(177);
     notify();
     expect(figure.style.fontSize).toBe("");

@@ -234,12 +234,16 @@ function GaugeChart({
         show: showProgress,
         width: arcWidth,
         roundCap: true,
+        // With `pointer.showAbove` off too, the arc is painted under the
+        // figure, which lies over it on a flat card (#2792).
+        overlap: false,
         itemStyle: {
           color: progressColor,
         },
       },
       pointer: {
         show: false,
+        showAbove: false,
       },
       axisLine: {
         roundCap: true,
@@ -309,7 +313,6 @@ function GaugeChart({
       radius,
       center,
       silent: true,
-      z: 3,
       progress: { show: false },
       pointer: { show: false },
       anchor: { show: false },

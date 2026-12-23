@@ -62,3 +62,63 @@ test("a long figure stays inside its card (#2792)", async ({
     await cleanup();
   }
 });
+
+// A list with no letters was held on one line and cut, with room for three.
+test("a list wraps and stays whole in a two-row card (#2792)", async ({
+  page,
+  authPage,
+}) => {
+  const list = "1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144";
+  await authPage.login(ALICE.email, ALICE.password);
+  const { id, cleanup } = await createTestDashboard(
+    page.request,
+    `Text fit ${uid()}`,
+  );
+  try {
+    const saved = await page.request.put(`/api/dashboards/${id}`, {
+      data: {
+        layoutJson: {
+          version: 2,
+          pages: [
+            {
+              id: "p1",
+              title: "One",
+              widgets: [
+                {
+                  ...widget,
+                  query: `RETURN '${list}' AS v`,
+                  settings: {},
+                },
+              ],
+              gridLayout: [{ i: widget.id, x: 0, y: 0, w: 2, h: 2 }],
+            },
+          ],
+        },
+      },
+    });
+    expect(saved.ok()).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/${id}`);
+    const figure = page.getByTitle(list, { exact: true });
+    await expect(figure).toBeVisible({ timeout: 20_000 });
+    // How far the text reaches past the card that clips it, down or right.
+    await expect
+      .poll(() =>
+        figure.evaluate((el) => {
+          let card = el.parentElement!;
+          while (getComputedStyle(card).overflowY === "visible") {
+            card = card.parentElement!;
+          }
+          return Math.max(
+            el.getBoundingClientRect().bottom -
+              card.getBoundingClientRect().bottom,
+            el.scrollWidth - el.clientWidth,
+          );
+        }),
+      )
+      .toBeLessThanOrEqual(0.5);
+  } finally {
+    await cleanup();
+  }
+});

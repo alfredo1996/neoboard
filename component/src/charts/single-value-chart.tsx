@@ -51,44 +51,75 @@ export interface SingleValueChartProps {
   error?: Error | null;
 }
 
-// Below this the figure stops shrinking and ends in an ellipsis instead.
+// Below this the figure stops shrinking, and what does not fit is cut.
 const MIN_FIGURE_PX = 14;
 
-// Where a line may break: at a space, or between the characters of a script
-// that is written without them.
-const BREAK =
-  /[ \t\n]|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** The card around the chart: the first ancestor that clips or scrolls. */
+function clippingAncestor(element: Element) {
+  for (let el = element.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY && overflowY !== "visible") return el;
+  }
+  return null;
+}
 
 /**
- * A sentence wraps. A number, a word with nowhere to break, and a string with
- * no letters (wrapped, "1 234 567" loses digits unmarked) stay on one line.
+ * The largest size, from the class's down to the floor, at which the figure is
+ * no wider than its box and ends above the bottom of the card and of its fill.
  */
-const wraps = (value: string | number | null) =>
-  typeof value === "string" && /\p{L}/u.test(value) && BREAK.test(value.trim());
+function fitFigure(figure: HTMLElement, boxes: Element[]) {
+  const lines = figure.parentElement!;
+  const inside = (element: Element) =>
+    boxes.every(
+      (box) =>
+        element.getBoundingClientRect().bottom <=
+        box.getBoundingClientRect().bottom + 0.5,
+    );
+  const fits = (bottom: Element) =>
+    figure.scrollWidth <= figure.clientWidth && inside(bottom);
+  const setSize = (px: number) => {
+    figure.style.fontSize = `${px}px`;
+  };
+
+  figure.style.fontSize = "";
+  if (fits(lines)) return;
+  let high = Math.floor(Number.parseFloat(getComputedStyle(figure).fontSize));
+  setSize(MIN_FIGURE_PX);
+  // Lines that do not fit even now cannot be helped by a smaller figure.
+  const bottom = inside(lines) ? lines : figure;
+  // Searched, not scaled: wrapped text does not shrink in proportion.
+  let low = MIN_FIGURE_PX;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    setSize(mid);
+    if (fits(bottom)) low = mid;
+    else high = mid - 1;
+  }
+  setSize(low);
+}
 
 /**
- * Shrinks a figure until it fits its box (#2792). Measured on the element, so
- * it holds for every size class, font and card width. Text that wraps is only
- * wider than its box when a single word is, such as the number in "1234567 USD".
+ * Shrinks a figure until it fits (#2792). Measured on the element, so it holds
+ * for wrapped text, every size class and every font; a one-row card ends up
+ * with one line when that is the first size that fits.
  */
-function useFitFigure(refitOn: string) {
+function useFitFigure() {
   const ref = useRef<HTMLDivElement>(null);
+  // After every render: the lines under the figure change its room too.
   useLayoutEffect(() => {
     const figure = ref.current;
     if (!figure) return;
+    const card = clippingAncestor(figure);
+    // A coloured fill ends above the card, and the text must stay on it.
+    const boxes = [card, figure.closest("[data-filled]")].filter(
+      (box) => box !== null,
+    );
+    // Measured a pixel narrow: scrollWidth is whole pixels, and text a fraction
+    // of one too wide gets an ellipsis it does not report.
     const fit = () => {
-      figure.style.fontSize = "";
-      const { clientWidth, scrollWidth } = figure;
-      if (scrollWidth <= clientWidth) return;
-      const base = Number.parseFloat(getComputedStyle(figure).fontSize);
-      let size = Math.floor((base * clientWidth) / scrollWidth);
-      // Text does not narrow exactly with its size (Linux rounds each glyph),
-      // so step down until it really fits.
-      do {
-        size = Math.max(MIN_FIGURE_PX, size);
-        figure.style.fontSize = `${size}px`;
-        size -= 1;
-      } while (size >= MIN_FIGURE_PX && figure.scrollWidth > clientWidth);
+      figure.style.marginRight = "1px";
+      fitFigure(figure, boxes);
+      figure.style.marginRight = "";
     };
     fit();
     // A frame later: resizing the observed element inside the callback raises
@@ -99,13 +130,15 @@ function useFitFigure(refitOn: string) {
       frame = requestAnimationFrame(fit);
     });
     observer.observe(figure);
+    // The card's height can change while the figure's box does not.
+    if (card) observer.observe(card);
     // A web font that arrives late is wider than the fallback it replaces.
     void document.fonts?.ready.then(fit);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [refitOn]);
+  });
   return ref;
 }
 
@@ -148,10 +181,7 @@ function SingleValueChart({
 
   const figureText =
     value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
-  // `error` is in the key: the figure it replaces mounts anew when it clears.
-  const figureRef = useFitFigure(
-    `${!!error}:${loading}:${fontSize}:${figureText}`,
-  );
+  const figureRef = useFitFigure();
 
   if (error) {
     return (
@@ -222,6 +252,7 @@ function SingleValueChart({
         className,
       )}
       data-testid="single-value-chart"
+      data-filled={bgColor ? true : undefined}
       style={
         bgColor ? { backgroundColor: bgColor, color: autoContrast } : undefined
       }
@@ -239,7 +270,8 @@ function SingleValueChart({
                 // The padding keeps descenders inside the clipped box; the
                 // margin takes it back out of the layout.
                 "overflow-hidden text-ellipsis py-[0.15em] -my-[0.15em]",
-                !wraps(value) && "whitespace-nowrap",
+                // A number is one word; text wraps, and the size keeps it in the card.
+                typeof value === "number" && "whitespace-nowrap",
                 "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
