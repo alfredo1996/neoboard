@@ -48,9 +48,8 @@ export function formInitialValues(
 
 // An object (a date range) compares by its contents; 1 and "1" still match.
 function comparable(value: unknown): string {
-  return typeof value === "object" && value !== null
-    ? JSON.stringify(value)
-    : String(value ?? "");
+  if (typeof value === "object" && value !== null) return JSON.stringify(value);
+  return String((value ?? "") as string | number | boolean);
 }
 
 const sameValue = (a: unknown, b: unknown) => comparable(a) === comparable(b);
