@@ -854,7 +854,7 @@ async function openNodeContextMenu(
 async function expandTheOnlyNode(page: import("@playwright/test").Page) {
   const exploration = page.getByTestId("graph-exploration");
   const nodeCount = exploration.getByTestId("graph-node-count");
-  await expect(nodeCount).toHaveText("1 nodes", { timeout: 15_000 });
+  await expect(nodeCount).toHaveText("1 node", { timeout: 15_000 });
 
   const expand = await openNodeContextMenu(page, "Expand");
   await expand.click();
@@ -1069,8 +1069,43 @@ test.describe("Graph chart exploration", () => {
     expect(overlaps).toBe(false);
 
     await page.getByTestId("graph-reset-button").click();
-    await expect(page.getByTestId("graph-node-count")).toHaveText("1 nodes");
+    await expect(page.getByTestId("graph-node-count")).toHaveText("1 node");
     await expect(page.getByTestId("graph-reset-button")).toHaveCount(0);
+  });
+
+  // #2788: a node returned in a list is drawn, and full screen opens on the
+  // graph the tile shows (expanded, circular), with its own Reset.
+  test("graph chart — full screen shows the expanded graph and the chosen layout (#2788)", async ({
+    page,
+  }) => {
+    await addGraphWidget(
+      page,
+      "MATCH (p:Person {name: 'Cameron Crowe'}) RETURN collect(p) AS people",
+    );
+    await saveDashboard(page);
+    await dashboardCrumb(page).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/edit"), {
+      timeout: 10_000,
+    });
+    await expandTheOnlyNode(page);
+    const count = page.getByTestId("graph-node-count");
+    const expanded = await count.first().innerText();
+    await page
+      .getByRole("combobox", { name: "Graph layout", exact: true })
+      .selectOption("circular");
+
+    await page.getByRole("button", { name: "Fullscreen", exact: true }).click();
+    const full = page.getByRole("dialog");
+    await expect(full.getByTestId("graph-node-count")).toHaveText(expanded);
+    await expect(
+      full.getByRole("combobox", { name: "Graph layout", exact: true }),
+    ).toHaveValue("circular");
+
+    await full.getByTestId("graph-reset-button").click();
+    await expect(full.getByTestId("graph-node-count")).toHaveText("1 node");
+    await page.keyboard.press("Escape");
+    await expect(full).toBeHidden();
+    await expect(count).toHaveText(expanded);
   });
 
   test("graph chart — reset clears all expansions", async ({ page }) => {
@@ -1423,7 +1458,7 @@ test.describe("Graph inspector values (#2349)", () => {
       await page.goto(`/${dashboardId}`);
       const exploration = page.getByTestId("graph-exploration");
       await expect(exploration.getByTestId("graph-node-count")).toHaveText(
-        "1 nodes",
+        "1 node",
         { timeout: 15_000 },
       );
       await (await openNodeContextMenu(page, "Properties")).click();
@@ -2283,7 +2318,7 @@ test.describe("Graph Collapse (#2522)", () => {
       const canvas = exploration.locator("canvas").first();
       const nodeCount = exploration.getByTestId("graph-node-count");
       const menu = page.getByTestId("graph-context-menu");
-      await expect(nodeCount).toHaveText("1 nodes", {
+      await expect(nodeCount).toHaveText("1 node", {
         timeout: 15_000,
       });
 
@@ -2299,7 +2334,7 @@ test.describe("Graph Collapse (#2522)", () => {
       // The layout has moved the hub: find it again by its caption.
       await rightClickNodeByCaption(page, canvas, hub);
       await menu.getByRole("button", { name: "Collapse", exact: true }).click();
-      await expect(nodeCount).toHaveText("1 nodes", {
+      await expect(nodeCount).toHaveText("1 node", {
         timeout: 15_000,
       });
       await expect(legendCount).toHaveText("1");

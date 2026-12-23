@@ -18,7 +18,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { GraphChart } from "../graph-chart";
+import { GraphChart, type GraphLayout } from "../graph-chart";
+import { describeGraphNode } from "../graph-labels";
 import { HASTINGS_LIGHT, HASTINGS_DARK } from "../theme";
 import type {
   Node as NvlNode,
@@ -2001,6 +2002,130 @@ describe("GraphChart look (#2229)", () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Zoom in" }),
+    );
+  });
+});
+
+describe("GraphChart — colours, layout setting and relationship names (#2788)", () => {
+  afterEach(cleanup);
+
+  const movie = { id: "m", labels: ["Movie"] };
+  const person = { id: "p", labels: ["Person"] };
+  const city = { id: "c", labels: ["City"] };
+  const nvlColors = () =>
+    Object.fromEntries(
+      (capturedProps.nodes as NvlNode[]).map((n) => [n.id, n.color]),
+    );
+
+  it("keeps the colours already drawn when a label that sorts first arrives", () => {
+    const { rerender } = render(
+      <GraphChart nodes={[movie, person]} edges={[]} />,
+    );
+    const before = nvlColors();
+    rerender(
+      <GraphChart
+        nodes={[movie, person, city]}
+        edges={[]}
+        labelOrder={["Movie", "Person"]}
+      />,
+    );
+    expect(nvlColors()).toMatchObject(before);
+    expect(Object.values(before)).not.toContain(nvlColors().c);
+    const swatch = screen.getByTestId("graph-legend-swatch-Movie");
+    expect(swatch).toHaveStyle({ backgroundColor: before.m });
+    expect(
+      describeGraphNode(movie, [city, movie, person], {}, false, [
+        "Movie",
+        "Person",
+      ]).color,
+    ).toBe(before.m);
+  });
+
+  it("applies a changed layout setting without a remount, and keeps a toolbar choice until then", () => {
+    const chart = (layout: GraphLayout, nodes = [movie]) => (
+      <GraphChart nodes={nodes} edges={[]} layout={layout} />
+    );
+    const { rerender } = render(chart("force"));
+    rerender(chart("circular"));
+    expect(capturedProps.layout).toBe("circular");
+    fireEvent.change(screen.getByLabelText("Graph layout"), {
+      target: { value: "hierarchical" },
+    });
+    rerender(chart("circular", [movie, person]));
+    expect(capturedProps.layout).toBe("hierarchical");
+    rerender(chart("force"));
+    expect(capturedProps.layout).toBe("d3Force");
+  });
+
+  const parallel = ["a", "b", "c", "d", "e"].map((id) => ({
+    id,
+    source: "p",
+    target: "m",
+    label: `REL_${id}`,
+  }));
+
+  it("a click on each relationship's name follows that relationship, and NVL never sees it", () => {
+    const followed = vi.fn();
+    render(
+      <GraphChart
+        nodes={[person, movie]}
+        edges={parallel}
+        fixedPositions
+        showRelationshipLabels
+        onRelationshipClick={followed}
+      />,
+    );
+    // NVL's click handler listens in the capture phase on an ancestor of the
+    // name, and counts a neighbouring line within 10 units as a hit.
+    const nvl = screen.getByTestId("nvl-wrapper");
+    const nvlClick = vi.fn();
+    nvl.addEventListener("click", nvlClick, true);
+    for (const [i, rel] of (
+      capturedProps.rels as { captionHtml: HTMLElement }[]
+    ).entries()) {
+      nvl.appendChild(rel.captionHtml);
+      const name = rel.captionHtml.firstElementChild as HTMLElement;
+      expect(name.textContent).toBe(parallel[i].label);
+      fireEvent.click(name);
+      expect(followed.mock.lastCall?.[0].edge).toBe(parallel[i]);
+    }
+    expect(followed).toHaveBeenCalledTimes(5);
+    expect(nvlClick).not.toHaveBeenCalled();
+  });
+
+  it("does not follow a name the pointer was dragged over, and lays none where NVL lays the graph out", () => {
+    const followed = vi.fn();
+    const chart = (fixed: boolean) => (
+      <GraphChart
+        nodes={[person, movie]}
+        edges={parallel}
+        fixedPositions={fixed}
+        showRelationshipLabels
+        onRelationshipClick={followed}
+      />
+    );
+    const { rerender } = render(chart(true));
+    const html = (capturedProps.rels as { captionHtml: HTMLElement }[])[0]
+      .captionHtml;
+    screen.getByTestId("nvl-wrapper").appendChild(html);
+    const name = html.firstElementChild as HTMLElement;
+    fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
+    fireEvent.click(name, { clientX: 40, clientY: 0 });
+    expect(followed).not.toHaveBeenCalled();
+    // A pan that comes back to where it started is still a pan.
+    fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 40, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 0, clientY: 0 });
+    fireEvent.click(name, { clientX: 0, clientY: 0 });
+    expect(followed).not.toHaveBeenCalled();
+    // The next press is a click again, jitter included.
+    fireEvent.pointerDown(name, { clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(name, { clientX: 3, clientY: 0 });
+    fireEvent.click(name, { clientX: 3, clientY: 0 });
+    expect(followed).toHaveBeenCalledTimes(1);
+    rerender(chart(false));
+    expect((capturedProps.rels as object[])[0]).not.toHaveProperty(
+      "captionHtml",
     );
   });
 });

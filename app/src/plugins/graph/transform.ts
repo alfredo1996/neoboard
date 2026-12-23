@@ -7,6 +7,7 @@ import {
   isGraphPath,
   isGraphRelationship,
   type GraphNodeValue,
+  type GraphPathValue,
   type GraphRelationshipValue,
 } from "@neoboard/components/row-shapes";
 import { toRecords, normalizeValue } from "../transforms/shared-utils";
@@ -36,6 +37,32 @@ import { randomId } from "@/lib/random-id";
 const SYNTHETIC_ID_PATTERN = /^-[1-9]\d*$/;
 
 /**
+ * The graph values of every cell, in document order, lists walked to any depth
+ * (`collect()`, `nodes(p)`). An explicit stack, not recursion: a deeply nested
+ * result must not overflow the call stack (#2788).
+ */
+function* graphValues(
+  records: Record<string, unknown>[],
+): Generator<GraphNodeValue | GraphRelationshipValue | GraphPathValue> {
+  for (const record of records) {
+    const stack = Object.values(record).reverse();
+    while (stack.length) {
+      const value = stack.pop();
+      if (Array.isArray(value)) {
+        // One by one: spreading a long list into push() overflows too.
+        for (let i = value.length - 1; i >= 0; i--) stack.push(value[i]);
+      } else if (
+        isGraphNode(value) ||
+        isGraphRelationship(value) ||
+        isGraphPath(value)
+      ) {
+        yield value;
+      }
+    }
+  }
+}
+
+/**
  * Transform to graph format: `{ nodes, edges }`.
  *
  * Reads the SDK's `$type` tag and nothing else (#1925). A cell that merely
@@ -47,7 +74,9 @@ export function transformToGraphData(data: unknown): unknown {
   const nodesMap = new Map<string, Record<string, unknown>>();
   const edgesMap = new Map<string, Record<string, unknown>>();
 
-  function addNode(v: GraphNodeValue) {
+  // Both take anything: a path's tag says nothing about its parts.
+  function addNode(v: unknown) {
+    if (!isGraphNode(v)) return;
     const id = String(v.elementId ?? v.identity ?? randomId());
     if (!nodesMap.has(id)) {
       const labels = v.labels ?? [];
@@ -67,7 +96,8 @@ export function transformToGraphData(data: unknown): unknown {
     }
   }
 
-  function addEdge(v: GraphRelationshipValue) {
+  function addEdge(v: unknown) {
+    if (!isGraphRelationship(v)) return;
     // An unbound relationship carries none of the four endpoint keys (#1904).
     // There is nothing to draw it between, so it is skipped rather than
     // pointed at a node called "undefined".
@@ -89,26 +119,20 @@ export function transformToGraphData(data: unknown): unknown {
     }
   }
 
-  function extractGraphValue(value: unknown) {
-    if (isGraphNode(value)) {
-      addNode(value);
-    } else if (isGraphRelationship(value)) {
-      addEdge(value);
-    } else if (isGraphPath(value)) {
-      for (const seg of value.segments ?? []) {
-        extractGraphValue(seg.start);
-        extractGraphValue(seg.relationship);
-        extractGraphValue(seg.end);
-      }
-      extractGraphValue(value.start);
-      extractGraphValue(value.end);
+  function addPath(value: GraphPathValue) {
+    for (const seg of value.segments ?? []) {
+      addNode(seg.start);
+      addEdge(seg.relationship);
+      addNode(seg.end);
     }
+    addNode(value.start);
+    addNode(value.end);
   }
 
-  for (const record of records) {
-    for (const value of Object.values(record)) {
-      extractGraphValue(value);
-    }
+  for (const value of graphValues(records)) {
+    if (isGraphNode(value)) addNode(value);
+    else if (isGraphRelationship(value)) addEdge(value);
+    else addPath(value);
   }
 
   return {
@@ -124,16 +148,6 @@ export function transformToGraphData(data: unknown): unknown {
 export function validateGraphData(data: unknown): string | null {
   const records = toRecords(data);
   if (!records.length) return null;
-  for (const record of records) {
-    for (const value of Object.values(record)) {
-      if (
-        isGraphNode(value) ||
-        isGraphRelationship(value) ||
-        isGraphPath(value)
-      ) {
-        return null;
-      }
-    }
-  }
+  if (!graphValues(records).next().done) return null;
   return "Graph chart requires graph data. Your query returned rows, but none of their values is a node, a relationship or a path.";
 }

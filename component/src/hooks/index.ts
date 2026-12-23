@@ -7,5 +7,6 @@ export type {
   UseGraphExplorationOptions,
   UseGraphExplorationReturn,
   FetchNeighborsResult,
+  ExplorationSnapshot,
 } from "./useGraphExploration";
 export * from "./useHoverNone";

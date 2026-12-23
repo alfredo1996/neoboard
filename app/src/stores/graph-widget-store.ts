@@ -1,11 +1,13 @@
 import { create } from "zustand";
-import type { GraphNode, GraphEdge } from "@neoboard/components";
-import type { GraphLayout } from "@neoboard/components";
+import type { ExplorationSnapshot, GraphLayout } from "@neoboard/components";
 
 interface GraphWidgetState {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
+  /** What the graph holds, so another copy of it opens the same (#2788). */
+  exploration?: ExplorationSnapshot;
+  /** The layout picked in the graph's own toolbar. */
   layout?: GraphLayout;
+  /** The widget's saved layout at the time of that pick: a newer setting wins. */
+  layoutSetting?: GraphLayout;
   /** Where NVL last settled each node, so an expanded copy opens from it (#1509). */
   positions?: Record<string, { x: number; y: number }>;
   captionMap?: Record<string, string>;
