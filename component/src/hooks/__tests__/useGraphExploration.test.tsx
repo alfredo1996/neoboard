@@ -556,3 +556,59 @@ describe("useGraphExploration — synthetic nodes", () => {
     expect(ids(result.current.nodes)).toEqual(["-289", "a", "c"]);
   });
 });
+
+describe("useGraphExploration — label order and restore (#2788)", () => {
+  const movie = { id: "m", labels: ["Movie"] };
+  const person = { id: "p", labels: ["Person"] };
+  const city = { id: "c", labels: ["City"] };
+  const award = { id: "w", labels: ["Award"] };
+  const neighbours: Record<string, GraphNode[]> = { m: [city], p: [award] };
+  const options = () =>
+    makeOptions({
+      initialNodes: [person, movie],
+      initialEdges: [],
+      resultId: "r1",
+      fetchNeighbors: async (n) => ({ nodes: neighbours[n.id], edges: [] }),
+    });
+
+  it("sorts the query's labels, appends what arrives later and frees no slot", async () => {
+    const { result, rerender } = renderHook((o) => useGraphExploration(o), {
+      initialProps: options(),
+    });
+    expect(result.current.labelOrder).toEqual(["Movie", "Person"]);
+    await act(() => result.current.onExpandRequest(movie));
+    await act(() => result.current.onExpandRequest(person));
+    act(() => result.current.collapse("m"));
+    act(() => result.current.reset());
+    expect(result.current.labelOrder).toEqual([
+      "Movie",
+      "Person",
+      "City",
+      "Award",
+    ]);
+    // A new query result starts over, as a fresh load would colour it.
+    rerender({ ...options(), initialNodes: [city], resultId: "r2" });
+    expect(result.current.labelOrder).toEqual(["City"]);
+  });
+
+  it("restores another copy's expansions, with Reset back to the query's result", async () => {
+    const first = renderHook(() => useGraphExploration(options()));
+    await act(() => first.result.current.onExpandRequest(movie));
+    const copy = renderHook(() =>
+      useGraphExploration({
+        ...options(),
+        restore: first.result.current.snapshot,
+      }),
+    );
+    expect(ids(copy.result.current.nodes)).toEqual(["c", "m", "p"]);
+    expect(copy.result.current.expandedNodeIds).toEqual(["m"]);
+    expect(copy.result.current.canExpand("m")).toBe(false);
+    expect(copy.result.current.labelOrder).toEqual(
+      first.result.current.labelOrder,
+    );
+    act(() => copy.result.current.reset());
+    expect(ids(copy.result.current.nodes)).toEqual(["m", "p"]);
+    // What the copy does is its own.
+    expect(first.result.current.expandedNodeIds).toEqual(["m"]);
+  });
+});

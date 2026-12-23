@@ -22,27 +22,39 @@ export function colorLabel(node: GraphNode): string | undefined {
 const NODE_FALLBACK = "\0no-label"; // never a real label
 
 /**
+ * `order` with the labels of `nodes` it does not have yet appended, sorted; the
+ * same array when there are none. A label's place is its palette slot, so one
+ * that arrives later never moves the others (#2788).
+ */
+export function extendLabelOrder(
+  order: readonly string[],
+  nodes: GraphNode[],
+): readonly string[] {
+  const known = new Set(order);
+  const added = new Set(
+    nodes.flatMap((n) => n.labels ?? []).filter((l) => !known.has(l)),
+  );
+  if (!added.size) return order;
+  return [...order, ...Array.from(added).sort((a, b) => a.localeCompare(b))];
+}
+
+/**
  * Builds a map of node label → palette color.
- * Labels are sorted so the same set of labels always yields the same colors.
+ * Labels are sorted so the same set of labels always yields the same colors;
+ * those in `order` keep the slot they have there.
  */
 export function buildLabelColorMap(
   nodes: GraphNode[],
   dark: boolean,
+  order: readonly string[] = [],
 ): Map<string, string> {
   const palette = dark ? LABEL_COLOR_PALETTE_DARK : LABEL_COLOR_PALETTE_LIGHT;
-  const labels = new Set<string>();
-  for (const node of nodes) {
-    if (node.labels) {
-      for (const lbl of node.labels) labels.add(lbl);
-    }
-  }
-  const sorted = Array.from(labels).sort((a, b) => a.localeCompare(b));
   // A node with no rule, colour or label would get NVL's own yellow: the
   // theme's neutral grey rides in the map, which every caller already has.
   const map = new Map<string, string>([
     [NODE_FALLBACK, FLOW_COLOR[dark ? "dark" : "light"]],
   ]);
-  sorted.forEach((lbl, i) => {
+  extendLabelOrder(order, nodes).forEach((lbl, i) => {
     // NVL only renders hex; the citrine palette is authored in hsl() (#1157).
     map.set(lbl, toNvlColor(palette[i % palette.length]));
   });
@@ -126,10 +138,11 @@ export function describeGraphNode(
   allNodes: GraphNode[],
   captionMap: Record<string, string>,
   dark: boolean,
+  labelOrder?: readonly string[],
 ): { caption: string; color: string | undefined } {
   return {
     caption: resolveCaption(node, captionMap),
-    color: nodeColor(node, buildLabelColorMap(allNodes, dark)),
+    color: nodeColor(node, buildLabelColorMap(allNodes, dark, labelOrder)),
   };
 }
 

@@ -7,6 +7,7 @@ import {
   isGraphPath,
   isGraphRelationship,
   type GraphNodeValue,
+  type GraphPathValue,
   type GraphRelationshipValue,
 } from "@neoboard/components/row-shapes";
 import { toRecords, normalizeValue } from "../transforms/shared-utils";
@@ -34,6 +35,32 @@ import { randomId } from "@/lib/random-id";
  * as `"0"` anyway, and the virtual counter starts at -1.
  */
 const SYNTHETIC_ID_PATTERN = /^-[1-9]\d*$/;
+
+/**
+ * The graph values of every cell, in document order, lists walked to any depth
+ * (`collect()`, `nodes(p)`). An explicit stack, not recursion: a deeply nested
+ * result must not overflow the call stack (#2788).
+ */
+function* graphValues(
+  records: Record<string, unknown>[],
+): Generator<GraphNodeValue | GraphRelationshipValue | GraphPathValue> {
+  for (const record of records) {
+    const stack = Object.values(record).reverse();
+    while (stack.length) {
+      const value = stack.pop();
+      if (Array.isArray(value)) {
+        // One by one: spreading a long list into push() overflows too.
+        for (let i = value.length - 1; i >= 0; i--) stack.push(value[i]);
+      } else if (
+        isGraphNode(value) ||
+        isGraphRelationship(value) ||
+        isGraphPath(value)
+      ) {
+        yield value;
+      }
+    }
+  }
+}
 
 /**
  * Transform to graph format: `{ nodes, edges }`.
@@ -89,26 +116,20 @@ export function transformToGraphData(data: unknown): unknown {
     }
   }
 
-  function extractGraphValue(value: unknown) {
-    if (isGraphNode(value)) {
-      addNode(value);
-    } else if (isGraphRelationship(value)) {
-      addEdge(value);
-    } else if (isGraphPath(value)) {
-      for (const seg of value.segments ?? []) {
-        extractGraphValue(seg.start);
-        extractGraphValue(seg.relationship);
-        extractGraphValue(seg.end);
-      }
-      extractGraphValue(value.start);
-      extractGraphValue(value.end);
+  function addPath(value: GraphPathValue) {
+    for (const seg of value.segments ?? []) {
+      addNode(seg.start as GraphNodeValue);
+      addEdge(seg.relationship as GraphRelationshipValue);
+      addNode(seg.end as GraphNodeValue);
     }
+    addNode(value.start as GraphNodeValue);
+    addNode(value.end as GraphNodeValue);
   }
 
-  for (const record of records) {
-    for (const value of Object.values(record)) {
-      extractGraphValue(value);
-    }
+  for (const value of graphValues(records)) {
+    if (isGraphNode(value)) addNode(value);
+    else if (isGraphRelationship(value)) addEdge(value);
+    else addPath(value);
   }
 
   return {
@@ -124,16 +145,6 @@ export function transformToGraphData(data: unknown): unknown {
 export function validateGraphData(data: unknown): string | null {
   const records = toRecords(data);
   if (!records.length) return null;
-  for (const record of records) {
-    for (const value of Object.values(record)) {
-      if (
-        isGraphNode(value) ||
-        isGraphRelationship(value) ||
-        isGraphPath(value)
-      ) {
-        return null;
-      }
-    }
-  }
+  if (!graphValues(records).next().done) return null;
   return "Graph chart requires graph data. Your query returned rows, but none of their values is a node, a relationship or a path.";
 }

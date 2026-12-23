@@ -788,7 +788,7 @@ describe("GraphExplorationWrapper — expanded copy seeds from the tile (#1509)"
   function renderCopy(resultId: string) {
     useGraphWidgetStore.setState({
       states: {
-        w1: { nodes: graphNodes, edges: [], resultId: "r1", positions: tile },
+        w1: { resultId: "r1", positions: tile },
       },
     });
     render(
@@ -830,5 +830,111 @@ describe("GraphExplorationWrapper — expanded copy seeds from the tile (#1509)"
       useGraphWidgetStore.getState().states["w1--fullscreen"]?.positions,
     ).toEqual({ A: { x: 9, y: 9 } });
     expect(useGraphWidgetStore.getState().states.w1?.positions).toEqual(tile);
+  });
+});
+
+describe("GraphExplorationWrapper — full screen shows the graph on the tile (#2788)", () => {
+  const snapshot = {
+    nodes: graphNodes,
+    edges: [],
+    expansions: new Map(),
+    labelOrder: ["Person"],
+  };
+  const tile = {
+    resultId: "r1",
+    exploration: snapshot,
+    layout: "circular" as const,
+    layoutSetting: "force" as const,
+    captionMap: { Person: "name" },
+    positions: { A: { x: 1, y: 2 } },
+  };
+
+  const copy = (settings: Record<string, unknown> = {}, resultId = "r1") => (
+    <GraphExplorationWrapper
+      widgetId="w1--fullscreen"
+      nodes={graphNodes}
+      edges={[]}
+      connectionId="c1"
+      connectorType={connectorType}
+      settings={settings}
+      resultId={resultId}
+    />
+  );
+  const restored = () => (explorationOptions as { restore?: unknown }).restore;
+
+  beforeEach(() => {
+    useGraphWidgetStore.setState({
+      states: {
+        w1: tile,
+        // What an earlier full screen left behind: never shown again.
+        "w1--fullscreen": {
+          resultId: "r1",
+          layout: "hierarchical",
+          layoutSetting: "force",
+          captionMap: { Person: "age" },
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    useGraphWidgetStore.setState({ states: {} });
+  });
+
+  it("opens from the tile's expansions, layout and captions, not an earlier copy's", () => {
+    render(copy());
+    expect(restored()).toBe(snapshot);
+    expect(chartProps.initialLayout).toBe("circular");
+    expect(chartProps.initialCaptionMap).toEqual({ Person: "name" });
+    expect(chartProps.initialPositions).toEqual({ A: { x: 1, y: 2 } });
+    expect(
+      useGraphWidgetStore.getState().states["w1--fullscreen"],
+    ).toMatchObject({ layout: "circular", captionMap: { Person: "name" } });
+  });
+
+  it("opens from the query's result after the query changed", () => {
+    render(copy({}, "r2"));
+    expect(restored()).toBeUndefined();
+    expect(chartProps.initialLayout).toBeUndefined();
+    expect(chartProps.initialCaptionMap).toBeUndefined();
+  });
+
+  it("does not put a toolbar choice over a layout saved since", () => {
+    render(copy({ layout: "hierarchical" }));
+    expect(chartProps.initialLayout).toBeUndefined();
+  });
+
+  it("forgets the toolbar choice when the setting changes under it", () => {
+    const { rerender } = render(copy());
+    act(() =>
+      (chartProps.onLayoutChange as (l: string) => void)("hierarchical"),
+    );
+    const stored = () =>
+      useGraphWidgetStore.getState().states["w1--fullscreen"]?.layout;
+    expect(stored()).toBe("hierarchical");
+    rerender(copy({ layout: "circular" }));
+    expect(stored()).toBeUndefined();
+  });
+});
+
+describe("GraphExplorationWrapper — counts (#2788)", () => {
+  it.each([
+    [1, "1 node", "1 edge"],
+    [2, "2 nodes", "2 edges"],
+  ])("counts %i", (n, nodes, edges) => {
+    explorationStub.nodes = graphNodes.slice(0, n);
+    explorationStub.edges = Array.from({ length: n }, () => ({
+      source: "A",
+      target: "B",
+    }));
+    renderWrapper();
+    expect(screen.getByTestId("graph-node-count")).toHaveTextContent(
+      new RegExp(`^${nodes}$`),
+    );
+    expect(screen.getByTestId("graph-edge-count")).toHaveTextContent(
+      new RegExp(`^${edges}$`),
+    );
+    cleanup();
   });
 });

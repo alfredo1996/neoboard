@@ -1,7 +1,14 @@
 "use client";
 
 import { limitedFetch } from "@/lib/query/limited-fetch";
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+} from "react";
 import { unwrapFullResponse } from "@/lib/api/api-client";
 import {
   useGraphExploration,
@@ -17,6 +24,7 @@ import {
 } from "@neoboard/components/charts/graph-labels";
 import { GraphChart } from "@/components/lazy-graph-chart";
 import type {
+  GraphLayout,
   GraphNode,
   GraphEdge,
   GraphNodeEvent,
@@ -165,6 +173,10 @@ function toItems(props: Record<string, unknown> | undefined): PropertyItem[] {
   }));
 }
 
+function count(n: number, one: string): string {
+  return `${n} ${n === 1 ? one : `${one}s`}`;
+}
+
 /** An edge's id: its own, else the id the chart gives it by position. */
 function edgeKey(edge: GraphEdge, index: number): string {
   return edge.id ?? relationshipId(edge, index);
@@ -189,9 +201,16 @@ function buildNodeInspector(
   edges: GraphEdge[],
   captionMap: Record<string, string>,
   dark: boolean,
+  labelOrder: readonly string[],
   nameOf: NameOf,
 ): InspectorModel {
-  const { caption, color } = describeGraphNode(node, nodes, captionMap, dark);
+  const { caption, color } = describeGraphNode(
+    node,
+    nodes,
+    captionMap,
+    dark,
+    labelOrder,
+  );
   const connections = edges.flatMap((e, i): InspectorConnection[] => {
     const outgoing = e.source === node.id;
     if (!outgoing && e.target !== node.id) return [];
@@ -289,6 +308,7 @@ function buildInspector(
   edges: GraphEdge[],
   captionMap: Record<string, string>,
   dark: boolean,
+  labelOrder: readonly string[],
 ): InspectorModel | null {
   const nameOf: NameOf = (id) => {
     const n = nodes.find((x) => x.id === id);
@@ -298,7 +318,15 @@ function buildInspector(
     return buildRelationshipInspector(inspected.key, edges, nameOf);
   const node = nodes.find((n) => n.id === inspected.id);
   return node
-    ? buildNodeInspector(node, nodes, edges, captionMap, dark, nameOf)
+    ? buildNodeInspector(
+        node,
+        nodes,
+        edges,
+        captionMap,
+        dark,
+        labelOrder,
+        nameOf,
+      )
     : null;
 }
 
@@ -331,18 +359,34 @@ export function GraphExplorationWrapper({
   // The expanded copy is `<id>--fullscreen`; its tile is `<id>` (#1509).
   const tileId = widgetId.split("--")[0];
   const tile = useGraphWidgetStore((s) => s.states[tileId]);
+  const layoutSetting = (settings.layout as GraphLayout | undefined) ?? "force";
 
-  // If the stored state was built from a different query (different resultId),
-  // discard it so the graph resets to the new data instead of showing stale
-  // exploration state. When resultId is undefined (e.g. preview mode without
-  // a full query run), always use the incoming data.
-  const storedIsValid =
-    stored != null && resultId != null && stored.resultId === resultId;
-
-  // Where the same query's graph already settled: the copy's own, else the tile's.
-  const seedPositions = [stored, tile].find(
-    (st) => st?.resultId === resultId && resultId != null && st.positions,
-  )?.positions;
+  // What the graph opens from, read once: the tile's state, for a remounted
+  // tile and for its expanded copy alike, so full screen shows the graph you
+  // were looking at (#2788). What an earlier copy left behind is never read.
+  // State from a different query (another resultId) is discarded, and without a
+  // resultId (preview) the incoming data is always used.
+  const [seed] = useState(() =>
+    resultId != null && tile?.resultId === resultId ? tile : undefined,
+  );
+  // A copy starts its own record from that, over the earlier copy's. A layout
+  // effect: it has to land before the chart reports its captions.
+  useLayoutEffect(() => {
+    if (widgetId === tileId) return;
+    storeSetState(widgetId, {
+      resultId,
+      layout: seed?.layout,
+      layoutSetting: seed?.layoutSetting,
+      captionMap: seed?.captionMap,
+      positions: seed?.positions,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A toolbar choice made under another saved layout is over.
+  useEffect(() => {
+    if (stored?.layout && stored.layoutSetting !== layoutSetting)
+      storeSetState(widgetId, { layout: undefined });
+  }, [stored, layoutSetting, widgetId, storeSetState]);
 
   // How to expand a node is the connector's to say, in its own query language
   // (#2061). The connector is the one the query result names, so whoever could
@@ -393,8 +437,9 @@ export function GraphExplorationWrapper({
   );
 
   const exploration = useGraphExploration({
-    initialNodes: storedIsValid ? stored.nodes : initialNodes,
-    initialEdges: storedIsValid ? stored.edges : initialEdges,
+    initialNodes,
+    initialEdges,
+    restore: seed?.exploration,
     fetchNeighbors,
     maxDepth: 3,
     resultId,
@@ -404,12 +449,11 @@ export function GraphExplorationWrapper({
   // recording the current resultId so we can detect stale state next render.
   useEffect(() => {
     storeSetState(widgetId, {
-      nodes: exploration.nodes,
-      edges: exploration.edges,
+      exploration: exploration.snapshot,
       resultId,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exploration.nodes, exploration.edges]);
+  }, [exploration.snapshot]);
 
   const handleNodeRightClick = useCallback((e: GraphNodeEvent) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -506,9 +550,9 @@ export function GraphExplorationWrapper({
 
   const handleLayoutChange = useCallback(
     (layout: "force" | "circular" | "hierarchical") => {
-      storeSetState(widgetId, { layout });
+      storeSetState(widgetId, { layout, layoutSetting });
     },
-    [storeSetState, widgetId],
+    [storeSetState, widgetId, layoutSetting],
   );
 
   const handlePositionsChange = useCallback(
@@ -562,9 +606,17 @@ export function GraphExplorationWrapper({
             exploration.edges,
             captionMap ?? {},
             dark,
+            exploration.labelOrder,
           )
         : null,
-    [inspectedElement, exploration.nodes, exploration.edges, captionMap, dark],
+    [
+      inspectedElement,
+      exploration.nodes,
+      exploration.edges,
+      exploration.labelOrder,
+      captionMap,
+      dark,
+    ],
   );
   const inspectorWidth = graphInspectorWidth(graphWidth);
 
@@ -589,11 +641,14 @@ export function GraphExplorationWrapper({
         onNodeSelect={handleNodeSelect}
         onNodeRightClick={handleNodeRightClick}
         onRelationshipClick={handleRelationshipClick}
-        layout={settings.layout as "force" | "circular" | undefined}
-        initialLayout={storedIsValid ? stored.layout : undefined}
-        initialPositions={seedPositions}
+        layout={layoutSetting}
+        initialLayout={
+          seed?.layoutSetting === layoutSetting ? seed.layout : undefined
+        }
+        labelOrder={exploration.labelOrder}
+        initialPositions={seed?.positions}
         onPositionsChange={handlePositionsChange}
-        initialCaptionMap={storedIsValid ? stored.captionMap : undefined}
+        initialCaptionMap={seed?.captionMap}
         showLabels={settings.showLabels as boolean | undefined}
         showRelationshipLabels={
           settings.showRelationshipLabels as boolean | undefined
@@ -614,10 +669,10 @@ export function GraphExplorationWrapper({
             data-testid="graph-status-bar"
           >
             <span data-testid="graph-node-count">
-              {exploration.nodes.length} nodes
+              {count(exploration.nodes.length, "node")}
             </span>
             <span data-testid="graph-edge-count">
-              {exploration.edges.length} edges
+              {count(exploration.edges.length, "edge")}
             </span>
             {exploration.expandingNodeId && (
               <span className="text-primary animate-pulse">Loading…</span>

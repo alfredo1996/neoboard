@@ -1,5 +1,6 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import type { GraphNode, GraphEdge } from "@/charts/types";
+import { extendLabelOrder } from "@/charts/graph-labels";
 
 export interface FetchNeighborsResult {
   nodes: GraphNode[];
@@ -24,9 +25,28 @@ export interface UseGraphExplorationOptions {
    * check uses.
    */
   resultId?: string;
+  /**
+   * Where another copy of the same result stands (its `snapshot`): this one
+   * opens there, expansions and all, and Reset still returns to the query's
+   * result. Read once, at mount (#2788).
+   */
+  restore?: ExplorationSnapshot;
+}
+
+/** What it takes to open the same graph elsewhere. */
+export interface ExplorationSnapshot {
+  /** The query's own result, which Reset returns to. */
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  expansions: ReadonlyMap<string, ExpansionEntry>;
+  labelOrder: readonly string[];
 }
 
 export interface UseGraphExplorationReturn {
+  snapshot: ExplorationSnapshot;
+  /** The labels in the order they first appeared: hand it to GraphChart so a
+   *  label keeps its colour as the graph grows. */
+  labelOrder: readonly string[];
   /** Current visible nodes (initial + all expansions) */
   nodes: GraphNode[];
   /** Current visible edges (initial + all expansions) */
@@ -52,7 +72,7 @@ export interface UseGraphExplorationReturn {
   canCollapse: (nodeId: string) => boolean;
 }
 
-interface ExpansionEntry {
+export interface ExpansionEntry {
   result: FetchNeighborsResult;
   sourceDepth: number;
 }
@@ -160,6 +180,10 @@ interface GraphState {
   nodes: GraphNode[];
   edges: GraphEdge[];
   expandedNodeIds: string[];
+  labelOrder: readonly string[];
+  /** What `snapshot` needs beside the order, copied out of the refs on each
+   *  change: a later change here must not reach a graph opened from it. */
+  source: Omit<ExplorationSnapshot, "labelOrder">;
 }
 
 export function useGraphExploration({
@@ -168,20 +192,42 @@ export function useGraphExploration({
   fetchNeighbors,
   maxDepth,
   resultId,
+  restore,
 }: UseGraphExplorationOptions): UseGraphExplorationReturn {
-  const [graphState, setGraphState] = useState<GraphState>(() => ({
-    nodes: initialNodes,
-    edges: initialEdges,
-    expandedNodeIds: [],
-  }));
+  const [mounted] = useState(() => {
+    const nodes = restore?.nodes ?? initialNodes;
+    const edges = restore?.edges ?? initialEdges;
+    const expansions = new Map(restore?.expansions);
+    // With nothing expanded the query's arrays are shown as they are.
+    const merged = expansions.size
+      ? recomputeGraph(nodes, edges, expansions)
+      : undefined;
+    return {
+      base: { nodes, edges },
+      expansions,
+      depthMap:
+        merged?.depthMap ?? new Map(nodes.map((n) => [n.id, 0] as const)),
+      state: {
+        source: { nodes, edges, expansions: new Map(expansions) },
+        nodes: merged?.nodes ?? nodes,
+        edges: merged?.edges ?? edges,
+        expandedNodeIds: Array.from(expansions.keys()),
+        labelOrder: extendLabelOrder(
+          restore?.labelOrder ?? [],
+          merged?.nodes ?? nodes,
+        ),
+      },
+    };
+  });
+  const [graphState, setGraphState] = useState<GraphState>(mounted.state);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [expandingNodeId, setExpandingNodeId] = useState<string | null>(null);
 
-  const expansionsRef = useRef(new Map<string, ExpansionEntry>());
-  const depthMapRef = useRef(new Map<string, number>());
+  const expansionsRef = useRef(mounted.expansions);
+  const depthMapRef = useRef(mounted.depthMap);
   const expandingRef = useRef(false);
-  const initialNodesRef = useRef(initialNodes);
-  const initialEdgesRef = useRef(initialEdges);
+  const initialNodesRef = useRef(mounted.base.nodes);
+  const initialEdgesRef = useRef(mounted.base.edges);
   const fetchNeighborsRef = useRef(fetchNeighbors);
   fetchNeighborsRef.current = fetchNeighbors;
 
@@ -190,13 +236,6 @@ export function useGraphExploration({
   // graphState as a dependency and changing identity on every render.
   const nodesRef = useRef(graphState.nodes);
   nodesRef.current = graphState.nodes;
-
-  // Initialize depth map for initial nodes (runs once synchronously)
-  if (depthMapRef.current.size === 0) {
-    for (const n of initialNodes) {
-      depthMapRef.current.set(n.id, 0);
-    }
-  }
 
   /** Recompute visible graph from current expansions and update all state */
   const applyRecompute = useCallback(() => {
@@ -207,6 +246,10 @@ export function useGraphExploration({
     );
 
     depthMapRef.current = result.depthMap;
+    const source = {
+      nodes: initialNodesRef.current,
+      edges: initialEdgesRef.current,
+    };
 
     // Clean up orphaned expansions (source node no longer visible)
     for (const nodeId of expansionsRef.current.keys()) {
@@ -219,11 +262,13 @@ export function useGraphExploration({
     // render cycles compared to separate setNodes/setEdges/setExpandedNodeIds
     // calls (React batches updates but bundling them is clearer and removes
     // any chance of a split render under legacy batching modes).
-    setGraphState({
+    setGraphState((prev) => ({
       nodes: result.nodes,
       edges: result.edges,
       expandedNodeIds: Array.from(result.activeExpansionIds),
-    });
+      labelOrder: extendLabelOrder(prev.labelOrder, result.nodes),
+      source: { ...source, expansions: new Map(expansionsRef.current) },
+    }));
 
     // Prune selection to surviving nodes
     const surviving = new Set(result.nodes.map((n) => n.id));
@@ -278,11 +323,19 @@ export function useGraphExploration({
     for (const n of initialNodesRef.current) {
       depthMapRef.current.set(n.id, 0);
     }
-    setGraphState({
+    // The label order stays: what Reset leaves on screen keeps its colours.
+    const source = {
       nodes: initialNodesRef.current,
       edges: initialEdgesRef.current,
+      expansions: new Map<string, ExpansionEntry>(),
+    };
+    setGraphState((prev) => ({
+      nodes: source.nodes,
+      edges: source.edges,
       expandedNodeIds: [],
-    });
+      labelOrder: prev.labelOrder,
+      source,
+    }));
     setSelectedNodeIds([]);
     setExpandingNodeId(null);
   }, []);
@@ -301,6 +354,11 @@ export function useGraphExploration({
     initialNodesRef.current = initialNodes;
     initialEdgesRef.current = initialEdges;
     reset();
+    // A new result is coloured as a fresh load of it would be.
+    setGraphState((prev) => ({
+      ...prev,
+      labelOrder: extendLabelOrder([], initialNodes),
+    }));
   }, [resultId, initialNodes, initialEdges, reset]);
 
   const canExpand = useCallback(
@@ -321,7 +379,17 @@ export function useGraphExploration({
     return expansionsRef.current.has(nodeId);
   }, []);
 
+  const snapshot = useMemo(
+    (): ExplorationSnapshot => ({
+      ...graphState.source,
+      labelOrder: graphState.labelOrder,
+    }),
+    [graphState.source, graphState.labelOrder],
+  );
+
   return {
+    snapshot,
+    labelOrder: graphState.labelOrder,
     nodes: graphState.nodes,
     edges: graphState.edges,
     selectedNodeIds,
