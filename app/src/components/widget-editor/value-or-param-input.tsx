@@ -6,6 +6,10 @@ interface ValueOrParamInputProps {
   parameterRef: string | undefined;
   onParamRefChange: (ref: string | undefined) => void;
   value: string | number;
+  /**
+   * A literal was typed: the caller stores it and drops the parameter ref in
+   * one update. Two updates would each start from the same stale rule (#2794).
+   */
   onValueChange: (v: string | number) => void;
   parameterSuggestions: string[];
   inputType?: "text" | "number";
@@ -44,9 +48,11 @@ export function ValueOrParamInput({
             // User selected a known parameter
             onParamRefChange(v);
           } else {
-            // User typed a literal value
-            onParamRefChange(undefined);
-            onValueChange(inputType === "number" && v !== "" ? Number(v) : v);
+            // User typed a literal value. Only a number that reads back as
+            // typed becomes one: half a number or half a parameter name stays
+            // text, which numeric rules ignore (#2794).
+            const n = Number(v);
+            onValueChange(inputType === "number" && String(n) === v ? n : v);
           }
         }}
         placeholder={placeholder}
@@ -61,7 +67,6 @@ export function ValueOrParamInput({
       type={inputType}
       value={parameterRef !== undefined ? parameterRef : value}
       onChange={(e) => {
-        onParamRefChange(undefined);
         onValueChange(
           inputType === "number" ? Number(e.target.value) : e.target.value,
         );
