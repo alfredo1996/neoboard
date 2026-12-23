@@ -38,7 +38,7 @@ export function useCardParams(): Record<string, string> {
 const PLACEHOLDER = /\$(param_\w+)/g;
 
 /** A line the card draws as a heading, a quote, a list or a rule. */
-const BLOCK_LINE = /^(?:(?:#{1,6}|[-*+]|\d+\.)\s|> |(?:-{3,}|\*{3,}|_{3,})$)/;
+const BLOCK_LINE = /^(?:(?:#{1,6}|[-*+]|\d+\.)\s|> |([-*_])\1{2,}$)/;
 
 /** Parentheses would end a link's address, and a "!" that meets a "[" would start an image. */
 const encodeMarks = (s: string) =>
