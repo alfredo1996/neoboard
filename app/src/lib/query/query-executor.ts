@@ -284,9 +284,9 @@ function queryDeadlineMs(
 
 /**
  * Fails the work with a TIMEOUT once `ms` pass. Not transient, unlike a
- * connector's own timeout: the client retries transient errors, and every
- * retry of a connector that never answers pins a slot for the whole deadline
- * again (#1678).
+ * connector's own timeout, so the backstop answers 500 rather than 504
+ * QUERY_TIMEOUT. Neither is retried: every retry of a connector that never
+ * answers pins a slot for the whole deadline again (#1678, #2781).
  */
 function armDeadline(ms: number, fail: (error: ConnectorError) => void) {
   return setTimeout(

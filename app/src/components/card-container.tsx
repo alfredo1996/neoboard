@@ -215,10 +215,6 @@ function ConnectorUnavailable({
   );
 }
 
-/**
- * ponytail: one global threshold (#2446); a per-connection value only if
- * customers ask. The owner chose an automatic Stop over a per-widget setting.
- */
 /** A failure that is not the query's fault: the message and a Retry. */
 function RetryNotice({
   title,
@@ -265,6 +261,10 @@ function backpressureCopy(error: QueueFullError | ClientQueueTimeoutError) {
       };
 }
 
+/**
+ * ponytail: one global threshold (#2446); a per-connection value only if
+ * customers ask. The owner chose an automatic Stop over a per-widget setting.
+ */
 const STOP_AFTER_MS = 5000;
 
 /** The loading card; past STOP_AFTER_MS it offers Stop beside the loading text. */

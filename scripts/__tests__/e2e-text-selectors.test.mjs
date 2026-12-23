@@ -48,6 +48,8 @@ const ALLOWED = {
   "parameters.spec.ts: /^\\d+ options? loaded — see preview$/":
     "The option count depends on the seeded data and pluralises.",
   "query-safety.spec.ts: /query.*failed/i": NEGATIVE,
+  "query-safety.spec.ts: /^The query timed out after \\d+ s\\.$/":
+    "The seconds are the measured run, so a slow runner reads one more.",
   'query-safety.spec.ts: /syntax error at or near "create"/':
     "PostgreSQL's own error text, quoted from the driver.",
   "showcase.walkthrough.ts: /Waiting for |to see this\\.|No data|Incompatible data format|No connection configured|No query configured|Unknown chart type/":

@@ -175,10 +175,9 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
     const db = new Client({
       connectionString: `postgresql://neoboard:neoboard@localhost:${TEST_PG_PORT}/movies`,
     });
-    await db.connect();
     const runs = new Set<string>();
     let sampling = true;
-    const sampler = (async () => {
+    const sample = async () => {
       while (sampling) {
         const { rows } = await db.query<{ run: string }>(
           "SELECT pid || ' ' || query_start::text AS run FROM pg_stat_activity " +
@@ -188,7 +187,9 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
         for (const row of rows) runs.add(row.run);
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-    })();
+    };
+    // Resolves to the sampling error, if any: it never rejects over the test's.
+    let sampler: Promise<unknown> | undefined;
 
     let requests = 0;
     page.on("request", (r) => {
@@ -196,6 +197,8 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
     });
     let dashboard: { cleanup: () => Promise<void> } | undefined;
     try {
+      await db.connect();
+      sampler = sample().catch((error: unknown) => error);
       const created = await createSingleTableDashboard(
         page.request,
         `Timeout once ${uid()}`,
@@ -205,20 +208,23 @@ test.describe("Query safety nets — timeout + row cap + error UX", () => {
       dashboard = created;
       await page.goto(`/${created.id}`);
 
+      // N is the measured run, overhead included, so a slow runner reads 3 s.
       await expect(
-        page.getByText("The query timed out after 2 s.", { exact: true }),
+        page.getByText(/^The query timed out after \d+ s\.$/),
       ).toBeVisible({ timeout: 20_000 });
       await expect(
         page.getByRole("button", { name: "Retry", exact: true }),
       ).toBeVisible();
+      sampling = false;
+      expect(await sampler).toBeUndefined();
       expect(requests).toBe(1);
       expect(runs.size).toBe(1);
     } finally {
       sampling = false;
-      await sampler;
-      await db.end();
       await dashboard?.cleanup();
       await page.request.delete(`/api/connections/${connectionId}`);
+      await sampler;
+      await db.end();
     }
   });
 
