@@ -507,7 +507,10 @@ export function FormWidgetRenderer({
 
   const handleFieldChange = useCallback(
     (name: string, value: unknown) => {
-      touchedFields.current.add(name);
+      // An emptied field holds nothing of the user's: it follows its dashboard
+      // parameter again.
+      if (isParamUnset(value)) touchedFields.current.delete(name);
+      else touchedFields.current.add(name);
       const change = (values: Record<string, unknown>) =>
         cascade(
           fields,

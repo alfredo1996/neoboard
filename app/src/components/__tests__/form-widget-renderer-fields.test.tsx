@@ -1553,12 +1553,12 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
       move(next);
   it.each<[string, Step[], string[]]>([
     [
-      "a street under a town the user emptied",
+      "the dashboard's new town and street after the user emptied the town",
       [
         picks("town", ""),
         moves({ country: "IT", town: "IT-2", street: "IT-2s" }),
       ],
-      ["IT", "", ""],
+      ["IT", "IT-2", "IT-2s"],
     ],
     [
       "the whole new set after the user emptied street and town",
@@ -1678,6 +1678,21 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
       expect(submitted()).toMatchObject({ param_town: null });
     },
   );
+
+  it("a field the user emptied follows its own dashboard parameter again", () => {
+    externalParams = { town: "a" };
+    const { rerender } = render(form([fields[1]]));
+    const set = (town: string) => {
+      externalParams = { town };
+      rerender(form([fields[1]]));
+      return propsOf("town").value;
+    };
+
+    pick("town", "");
+    expect([set("b"), set("c")]).toEqual(["b", "c"]);
+    pick("town", "mine");
+    expect(set("d")).toBe("mine");
+  });
 
   // The editor keeps the parent's name when a field stops being cascading.
   it("a slider with a leftover parent name keeps its range when that parent changes", () => {
