@@ -43,6 +43,7 @@ export function PageTabs({
   const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionsRef = useRef<HTMLButtonElement>(null);
 
   // The page Delete page was asked on (#2055), and the menu button focus goes
   // back to. Kept after the dialog closes so its fade-out still names the
@@ -86,8 +87,11 @@ export function PageTabs({
   }
 
   function handleRenameKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "Enter" && e.key !== "Escape") return;
     if (e.key === "Enter") commitRename();
-    if (e.key === "Escape") setRenamingIndex(null);
+    else setRenamingIndex(null);
+    // The key took the field away: focus goes back to the button it replaced.
+    setTimeout(() => optionsRef.current?.focus(), 0);
   }
 
   const canDrag = editable && !!onReorder;
@@ -196,6 +200,7 @@ export function PageTabs({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
+                    ref={optionsRef}
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 shrink-0"

@@ -223,6 +223,20 @@ describe("PageTabs — the tablist holds only the tabs (#2107)", () => {
     holdsOnlyTabs();
   });
 
+  it.each(["Escape", "Enter"])(
+    "gives focus back to Page options when %s ends a rename (#2793)",
+    async (key) => {
+      renderTabs([page("p1", "Overview", 1), page("p2", "Sales", 3)]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+      fireEvent.keyDown(screen.getByRole("textbox"), { key });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: /^Page options for / }),
+        ),
+      );
+    },
+  );
+
   it("renders an empty layout in edit mode with Add page and no options menu", () => {
     // The import route accepts a layout with no pages.
     render(<PageTabs pages={[]} activeIndex={0} editable onSelect={vi.fn()} />);

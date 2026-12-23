@@ -147,10 +147,12 @@ export function ImportDialog({
   open,
   onOpenChange,
   connections,
+  onCloseAutoFocus,
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   connections: readonly ImportConnection[];
+  onCloseAutoFocus?: () => void;
 }>) {
   const { toast } = useToast();
   const run = useImportOntology();
@@ -251,7 +253,10 @@ export function ImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>Import model</DialogTitle>
           <DialogDescription>
@@ -260,13 +265,15 @@ export function ImportDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-4 py-4">
-          {preview ? (
-            <Summary result={preview.result} />
-          ) : (
+          {preview && <Summary result={preview.result} />}
+          {/* Hidden, not unmounted: a new file field reads "No file chosen". */}
+          <div hidden={!!preview}>
+            <Field label="Model file (.json)" id="ontology-file">
+              <Input type="file" accept=".json" onChange={pick} />
+            </Field>
+          </div>
+          {!preview && (
             <>
-              <Field label="Model file (.json)" id="ontology-file">
-                <Input type="file" accept=".json" onChange={pick} />
-              </Field>
               {file && (
                 <div className="space-y-3">
                   <p className="text-sm text-muted-foreground">

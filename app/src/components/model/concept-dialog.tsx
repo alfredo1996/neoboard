@@ -182,6 +182,7 @@ function SideRow({ side, n, connections, onChange, onRemove }: SideRowProps) {
 export interface ConceptDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onCloseAutoFocus?: () => void;
   /** The concept to edit; none for a new one. */
   readonly concept?: Concept;
   readonly connections: readonly ConceptConnection[];
@@ -409,10 +410,14 @@ export function ConceptDialog({
   onOpenChange,
   concept,
   connections,
+  onCloseAutoFocus,
 }: ConceptDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent
+        className="sm:max-w-2xl"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {open && (
           <ConceptForm
             concept={concept}
