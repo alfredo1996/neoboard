@@ -175,6 +175,41 @@ describe("useClickAction — renderHook", () => {
     expect([entry.value, entry.label]).toEqual(["id90", "Name 90"]);
   });
 
+  it("two rules on one parameter: the last one's value never carries the first one's label (#2780)", () => {
+    const rule = (id: string, valueColumn: string) => ({
+      id,
+      type: "set-parameter" as const,
+      triggerColumn: "name",
+      valueColumn,
+      parameterMapping: { parameterName: "pick", sourceField: "name" },
+    });
+    const widget = {
+      id: "w1",
+      chartType: "table",
+      connectionId: "c1",
+      query: "",
+      settings: {
+        chartOptions: { hiddenColumns: ["id"] },
+        clickAction: {
+          type: "set-parameter",
+          rules: [rule("r1", "id"), rule("r2", "year")],
+        },
+      },
+    } as unknown as DashboardWidget;
+    const { result } = renderHook(() => useClickAction(widget));
+
+    act(() => {
+      result.current.handleChartClick({
+        _clickedColumn: "name",
+        _clickedValue: "Alice",
+        _clickedRow: { id: 7, name: "Alice", year: 2026 },
+      });
+    });
+
+    const entry = useParameterStore.getState().parameters.pick;
+    expect([entry.value, entry.label]).toEqual([2026, undefined]);
+  });
+
   it("returns handleChartClick, hasClickAction, and clickableColumns", () => {
     const widget = {
       id: "w1",
