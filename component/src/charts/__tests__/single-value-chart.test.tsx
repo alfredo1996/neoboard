@@ -156,6 +156,18 @@ describe("SingleValueChart", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No data");
   });
 
+  it("does not format the value while it shows an error (#2792)", () => {
+    const format = (v: number) => new Date(v).toISOString();
+    render(
+      <SingleValueChart
+        value={Number.NaN}
+        format={format}
+        error={new Error("No data")}
+      />,
+    );
+    expect(screen.getByText("No data")).toBeInTheDocument();
+  });
+
   it("error state is the shared card with no icon (#2704)", () => {
     render(<SingleValueChart value={0} error={new Error("boom")} />);
     expect(screen.getByRole("alert").querySelector("svg")).toBeNull();

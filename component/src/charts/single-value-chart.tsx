@@ -119,7 +119,8 @@ function SingleValueChart({
   const locale = useFormatLocale();
 
   let displayValue: string | number | null;
-  if (typeof value === "number") {
+  // A failed query's value is not shown, and `format` may throw on it.
+  if (typeof value === "number" && !error) {
     if (format) {
       displayValue = format(value);
     } else {

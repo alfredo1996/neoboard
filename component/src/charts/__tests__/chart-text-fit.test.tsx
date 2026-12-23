@@ -123,6 +123,16 @@ describe("gauge value (#2792)", () => {
     expect(figure.right - figure.left).toBeLessThanOrEqual(2 * inner);
   });
 
+  // So flat that the arc holds no text: the figure is drawn over it.
+  it.each([
+    [150, 60],
+    [150, 50],
+    [150, 40],
+  ])("shows a short value in a %ix%i card", (width, height) => {
+    const texts = draw(<Gauge data={[{ value: 42 }]} />, width, height);
+    expect(texts.map((t) => t.text)).toContain("42");
+  });
+
   it("keeps the full size for a short value", () => {
     const texts = draw(<Gauge data={[{ value: 42 }]} />, 390, 300);
     expect(texts.find((t) => t.text === "42")!.size).toBe(32);
