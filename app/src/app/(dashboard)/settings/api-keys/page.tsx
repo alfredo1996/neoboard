@@ -148,6 +148,11 @@ function CreateKeyDialog({
             <Field label="Expires at" id="key-expires" optional>
               <Input
                 type="datetime-local"
+                // Local time, as the field reads it: "sv" writes ISO order.
+                min={new Date()
+                  .toLocaleString("sv")
+                  .slice(0, 16)
+                  .replace(" ", "T")}
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
               />

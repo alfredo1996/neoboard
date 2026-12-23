@@ -101,7 +101,11 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Title
     ref={ref}
-    className={cn("text-base font-semibold leading-snug", className)}
+    // A name with no spaces breaks mid-word rather than widen the dialog (#2795).
+    className={cn(
+      "min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]",
+      className,
+    )}
     {...props}
   />
 ));

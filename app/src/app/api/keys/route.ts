@@ -13,9 +13,20 @@ import {
 import { apiSuccess } from "@/lib/api/api-response";
 import { auditRequest } from "@/lib/audit/audit";
 
+// How far back an expiry may lie: the clock that picked it may differ from
+// ours. Sign-in refuses the key from its expiry on, whatever this allows.
+const CLOCK_SKEW_MS = 60_000;
+
 const createKeySchema = z.object({
   name: z.string().min(1, "Name is required"),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z
+    .string()
+    .datetime()
+    .refine(
+      (at) => Date.parse(at) > Date.now() - CLOCK_SKEW_MS,
+      "Expiry date must be in the future",
+    )
+    .optional(),
 });
 
 export async function GET() {

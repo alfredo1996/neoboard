@@ -312,6 +312,52 @@ test.describe("Connections", () => {
     }
   });
 
+  test("a long unbroken name wraps inside the delete confirmation (#2795)", async ({
+    page,
+  }) => {
+    const name = `${"n".repeat(80)}${uid().slice(-8)}`;
+    const res = await page.request.post("/api/connections", {
+      data: {
+        name,
+        type: "postgresql",
+        config: {
+          uri: `postgresql://localhost:${TEST_PG_PORT}`,
+          username: "neoboard",
+          password: "neoboard",
+          database: "movies",
+        },
+      },
+    });
+    expect(res.ok()).toBe(true);
+    const { id } = (await res.json()).data;
+    try {
+      await page.reload();
+      await page
+        .getByRole("button", {
+          name: `Connection actions for ${name}`,
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Delete…", exact: true })
+        .click();
+      const dialog = page.getByRole("alertdialog");
+      const confirm = dialog.getByRole("button", {
+        name: "Delete connection",
+        exact: true,
+      });
+      await expect(confirm).toBeEnabled();
+
+      // Layout sizes, not boxes on screen: the dialog is still scaling in.
+      const overflow = await dialog.evaluate(
+        (el) => el.scrollWidth - el.clientWidth,
+      );
+      expect(overflow).toBe(0);
+    } finally {
+      await page.request.delete(`/api/connections/${id}?force=true`);
+    }
+  });
+
   test("should create a PostgreSQL connection", async ({ page }) => {
     const name = `Test PG ${uid()}`;
     await page.getByRole("button", { name: "New connection" }).click();

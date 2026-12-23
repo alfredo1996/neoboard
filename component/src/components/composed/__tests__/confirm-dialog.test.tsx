@@ -390,3 +390,23 @@ describe("focusedMenuTrigger", () => {
     expect(focusedMenuTrigger()).toBeNull();
   });
 });
+
+// #2795: jsdom cannot lay text out, so the box is measured in the E2E
+// (connections.spec.ts); this pins the two classes it depends on.
+it("lets a long unbroken name in the title wrap (#2795)", () => {
+  const name = "a".repeat(80);
+  render(
+    <ConfirmDialog
+      open
+      onOpenChange={vi.fn()}
+      action="Delete"
+      name={name}
+      onConfirm={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole("heading", { name: `Delete ${name}?` })).toHaveClass(
+    "min-w-0",
+    "[overflow-wrap:anywhere]",
+  );
+});
