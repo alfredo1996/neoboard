@@ -512,6 +512,17 @@ describe("POST /api/query/write", () => {
         FAILED,
       ],
       [
+        "neo4j, a write the role may not run",
+        () =>
+          from(
+            "neo4j",
+            "Create node is not allowed for user 'reader'",
+            "Neo.ClientError.Security.Forbidden",
+          ),
+        422,
+        FAILED,
+      ],
+      [
         "postgresql, a rejected statement",
         () => from("postgresql", "syntax error", "42601"),
         422,

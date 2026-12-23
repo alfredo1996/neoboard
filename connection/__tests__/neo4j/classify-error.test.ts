@@ -99,6 +99,12 @@ describe("classifyNeo4jError", () => {
         "Neo.ClientError.Statement.ParameterMissing",
         "Expected parameter(s): param_x",
       ],
+      // As PostgreSQL's 42501: refused, so nothing ran (#2803).
+      [
+        "a denied write",
+        "Neo.ClientError.Security.Forbidden",
+        "Create node with labels 'Order' is not allowed for user 'reader'",
+      ],
     ])("%s carries the flag", (_label, code, message) => {
       expect(classifyNeo4jError(neo4jError(message, code)).statementFault).toBe(
         true,
