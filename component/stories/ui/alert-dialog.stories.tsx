@@ -186,5 +186,7 @@ export const LongNameStaysOnScreen: Story = {
     // Overflow that is only clipped would hide the buttons for good.
     box.scrollTop = box.scrollHeight;
     await expect(box.scrollTop).toBeGreaterThan(0);
+    // Script can scroll a hidden overflow, a wheel or a finger cannot.
+    await expect(getComputedStyle(box).overflowY).toBe("auto");
   },
 };
