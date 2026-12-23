@@ -75,7 +75,7 @@ const NOT_CODE = new RegExp(
 const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
 
 /** A namespaced call, `apoc.cypher.run(`: only such a call runs a string. */
-const NAMESPACED_CALL = /\.\w+\s*\(/;
+const NAMESPACED_CALL = /\.\s*\w+\s*\(/;
 
 /**
  * Rename map keys with their parameters (#2750): `apoc.cypher.run` and

@@ -2134,6 +2134,11 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
       'CALL apoc.cypher.run("RETURN $param_a AS neodash_a", {param_a: $param_a}) YIELD value RETURN value.neodash_a AS a',
     ],
     [
+      "the call is split over lines",
+      "CALL apoc.cypher.\n  run('RETURN $neodash_a', {neodash_a: 1})",
+      "CALL apoc.cypher.\n  run('RETURN $param_a', {param_a: 1})",
+    ],
+    [
       "a comment reads it as a property",
       "CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: 1}) // see m.neodash_a",
       "CALL apoc.cypher.run('RETURN $param_a', {param_a: 1}) // see m.neodash_a",
@@ -2238,6 +2243,18 @@ describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
   it.each([
     ["a date", date(), "date", "2025-05-30"],
     ["a local datetime", date(10), "date", "2025-05-30"],
+    [
+      "a datetime with an offset",
+      { ...date(10), timeZoneOffsetSeconds: int(7200) },
+      "date",
+      "2025-05-30",
+    ],
+    [
+      "a datetime with a time zone",
+      { ...date(10), timeZoneId: "Europe/Rome" },
+      "date",
+      "2025-05-30",
+    ],
     [
       "a date of plain numbers",
       { year: 2025, month: 5, day: 30 },
