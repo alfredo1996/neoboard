@@ -63,9 +63,16 @@ function comparable(value: unknown): string {
 
 const sameValue = (a: unknown, b: unknown) => comparable(a) === comparable(b);
 
+// The fields that load options, the ones a named parent makes cascading. The
+// editor leaves the parent's name behind when a field takes another type.
+const CASCADES = new Set(["cascading-select", "select", "multi-select"]);
+const parentOf = (field: FormFieldDef) =>
+  CASCADES.has(field.parameterType) ? field.parentParameterName : undefined;
+
 /**
  * The one cascade rule, applied to each field after its parent (#2779):
- * - a cascading field under an empty parent holds nothing;
+ * - a cascading field under an empty parent holds nothing; a parent that is not
+ *   a field of the form is the dashboard's, and never empties it;
  * - a child whose parent changed from `before` to `after`, or that was
  *   `repointed` to another parent, takes the value `given` with that change,
  *   else nothing.
@@ -83,13 +90,15 @@ export function cascade(
   const byName = new Map(fields.map((f) => [f.parameterName, f]));
   const settled = new Set<string>();
   const settle = (field: FormFieldDef) => {
-    const { parameterName: name, parentParameterName: parent } = field;
+    const { parameterName: name } = field;
+    const parent = parentOf(field);
     // Marked before the parent is visited, so a loop of parents ends.
     if (!parent || settled.has(name)) return;
     settled.add(name);
     const above = byName.get(parent);
     if (above) settle(above);
     const orphan =
+      above !== undefined &&
       field.parameterType === "cascading-select" &&
       comparable(next[parent]) === "";
     const kept =

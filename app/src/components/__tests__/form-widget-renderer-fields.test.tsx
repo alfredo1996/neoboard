@@ -1528,6 +1528,8 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
     ],
   ])("empties a child that %s in the editor", (_what, edited) => {
     const { rerender } = render(form([...fields, region]));
+    // A filled new parent: only the re-pointing itself can empty the child.
+    pick("region", "north");
     pick("country", "IT");
     pick("town", "IT-town");
     pick("street", "IT-street");
@@ -1612,6 +1614,52 @@ describe("FormWidgetRenderer — a cascading field and its parent (#2779)", () =
     render(form());
 
     expect(submitted()).toMatchObject({ param_town: null });
+  });
+
+  it("holds no child under an unset parent after the reset either", () => {
+    mockMutate.mockImplementation((_input, callbacks) => callbacks.onSuccess());
+    externalParams = { town: "IT-town" };
+    render(form());
+
+    pick("country", "FR");
+    pick("town", "FR-town");
+    submitted();
+
+    expect(shown()).toEqual(["", "", ""]);
+  });
+
+  it("keeps a child whose parent is a dashboard parameter, not a field of the form", () => {
+    externalParams = defaults;
+    render(form([fields[1]]));
+
+    expect(submitted()).toMatchObject({ param_town: "IT-town" });
+  });
+
+  // The editor keeps the parent's name when a field stops being cascading.
+  it("a slider with a leftover parent name keeps its range when that parent changes", () => {
+    const rating = makeField({
+      id: "rating",
+      parameterName: "rating",
+      parameterType: "number-range",
+      parentParameterName: "country",
+      rangeMin: 1,
+      rangeMax: 5,
+    });
+    render(form([fields[0], rating]));
+
+    pick("country", "FR");
+
+    expect(submitted()).toMatchObject({
+      param_rating_min: 1,
+      param_rating_max: 5,
+    });
+  });
+
+  it("a select with fixed options and a leftover parent name keeps its default", () => {
+    externalParams = { region: "north" };
+    render(form([fields[0], { ...region, parentParameterName: "country" }]));
+
+    expect(submitted()).toMatchObject({ param_region: "north" });
   });
 
   // The reset writes the dashboard's values at once, not as a change of parent.

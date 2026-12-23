@@ -338,7 +338,11 @@ describe("formInitialValues (#2779)", () => {
 
 describe("cascade", () => {
   const field = (parameterName: string, parentParameterName?: string) =>
-    ({ parameterName, parentParameterName }) as FormFieldDef;
+    ({
+      parameterName,
+      parentParameterName,
+      parameterType: "cascading-select",
+    }) as FormFieldDef;
   const fields = [
     field("street", "town"),
     field("town", "country"),
