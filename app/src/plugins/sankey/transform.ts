@@ -76,8 +76,11 @@ export function transformToSankeyData(data: unknown): unknown {
   if (!records.length) return { nodes: [], links: [] };
   if (Object.keys(records[0]).length < 2) return { nodes: [], links: [] };
 
-  const { links } = buildLinks(records);
-  return { nodes: nodeNames(links).map((name) => ({ name })), links };
+  const { sourceKey, targetKey, links } = buildLinks(records);
+  // The column names ride along for a node click (#2783).
+  const nodes = nodeNames(links).map((name) => ({ name }));
+  if (!links.length) return { nodes, links };
+  return { nodes, links, sourceKey, targetKey };
 }
 
 /**

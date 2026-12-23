@@ -93,6 +93,27 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /**
+ * A sankey node's datum is only its name, while the editor offers the query's
+ * source and target columns: both take the node's name (#2783). A link's datum
+ * has its own `source`, so it is left alone.
+ */
+function sankeyNodeColumns(
+  e: EChartsClickEvent,
+  datum: Record<string, unknown>,
+  data: unknown,
+): Record<string, unknown> {
+  if (e.seriesType !== "sankey" || "source" in datum) return {};
+  const { sourceKey, targetKey } = data as {
+    sourceKey?: string;
+    targetKey?: string;
+  };
+  if (!sourceKey || !targetKey) return {};
+  return rawColumnsOf({
+    properties: { [sourceKey]: e.name, [targetKey]: e.name },
+  });
+}
+
+/**
  * Build the payload a click action resolves against, or null when the click
  * should fire nothing.
  *
@@ -123,7 +144,20 @@ export function buildClickPayload(
     // `children` would drag the whole subtree into a payload of scalars;
     // `properties` is the passthrough container, spread below as columns.
     const { children: _children, properties: _container, ...datum } = e.data;
-    return { ...datum, ...eventFields, ...rawColumnsOf(e.data) };
+    return {
+      ...datum,
+      ...eventFields,
+      ...rawColumnsOf(e.data),
+      ...sankeyNodeColumns(e, e.data, data),
+    };
+  }
+
+  // A map draws only the rows that matched a region, so `dataIndex` is not a
+  // position in `data`: the datum ECharts hands back is the row. It appends a
+  // bare { name } for every other region, which is not a data mark (#2783).
+  if (e.seriesType === "map") {
+    if (!isPlainObject(e.data) || !("value" in e.data)) return null;
+    return { ...eventFields, ...rawColumnsOf(e.data) };
   }
 
   const row = Array.isArray(data)

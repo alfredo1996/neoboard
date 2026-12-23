@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import * as echarts from "echarts";
-import { defaultCursorUnlessClickable } from "../chart-utils";
+import {
+  defaultCursorOverEmptyRegion,
+  defaultCursorUnlessClickable,
+} from "../chart-utils";
 
 echarts.registerMap("sq", {
   type: "FeatureCollection",
@@ -135,5 +138,68 @@ describe("defaultCursorUnlessClickable (#2406)", () => {
     zrMove({ cursor: "pointer" });
     zrMove({ cursor: "pointer" });
     expect(setCursorStyle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("defaultCursorOverEmptyRegion (#2783)", () => {
+  const square = (name: string, x: number) => ({
+    type: "Feature",
+    properties: { name },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [x, 0],
+          [x, 10],
+          [x + 10, 10],
+          [x + 10, 0],
+          [x, 0],
+        ],
+      ],
+    },
+  });
+
+  // A real chart: the order of zrender's and ECharts' handlers is the point.
+  it("shows the arrow over a country with no data, and the hand over one with a row, from the first move", () => {
+    echarts.registerMap("two", {
+      type: "FeatureCollection",
+      features: [square("France", 0), square("Kenya", 20)],
+    } as never);
+    const c = echarts.init(null as never, undefined, {
+      renderer: "svg",
+      ssr: true,
+      width: 400,
+      height: 300,
+    });
+    c.setOption({
+      animation: false,
+      series: [
+        { type: "map", map: "two", data: [{ name: "France", value: 2 }] },
+      ],
+    });
+    const zr = c.getZr() as unknown as {
+      storage: { getDisplayList(update: boolean): unknown };
+      handler: {
+        proxy: { setCursor(cursor: string): void };
+        dispatch(name: string, e: object): void;
+      };
+    };
+    zr.storage.getDisplayList(true);
+    let cursor = "";
+    zr.handler.proxy.setCursor = (next) => (cursor = next);
+    const moveTo = (lng: number) => {
+      const [zrX, zrY] = c.convertToPixel({ seriesIndex: 0 }, [
+        lng,
+        5,
+      ]) as number[];
+      zr.handler.dispatch("mousemove", { zrX, zrY });
+      return cursor;
+    };
+    defaultCursorOverEmptyRegion(c);
+
+    expect(moveTo(25)).toBe("default");
+    expect(moveTo(5)).toBe("pointer");
+    expect(moveTo(25)).toBe("default");
+    c.dispose();
   });
 });

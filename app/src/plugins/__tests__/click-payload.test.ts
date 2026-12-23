@@ -7,6 +7,7 @@ import { transformToLineData } from "../line/transform";
 import { transformToPieData } from "../pie/transform";
 import { transformToSankeyData } from "../sankey/transform";
 import { transformToGanttData } from "../gantt/transform";
+import { transformToChoroplethData } from "../choropleth/transform";
 import { resolveClickActions } from "@/lib/widget/resolve-click-action";
 import type { DashboardWidget } from "@/lib/db/schema";
 
@@ -456,7 +457,7 @@ describe("buildClickPayload — every offered raw column resolves (#1598)", () =
     expect(resolvedValue(payload, "status")).toBeUndefined();
   });
 
-  it("sankey: a node click carries the node name only — a node spans many rows", () => {
+  it("sankey: a node click resolves both the source and the target column (#2783)", () => {
     const payload = buildClickPayload(
       ev({
         seriesType: "sankey",
@@ -467,6 +468,48 @@ describe("buildClickPayload — every offered raw column resolves (#1598)", () =
       sankeyData,
     );
     expect(payload!.name).toBe("A");
-    expect(resolvedValue(payload, "dst")).toBeUndefined();
+    expect(resolvedValue(payload, "src")).toBe("A");
+    expect(resolvedValue(payload, "dst")).toBe("A");
+    // A node spans many rows, so no other column is its own.
+    expect(resolvedValue(payload, "note")).toBeUndefined();
+  });
+});
+
+/** #2783 — ECharts appends a bare { name } for each country without a row. */
+describe("buildClickPayload — choropleth (#2783)", () => {
+  const rows = transformToChoroplethData([
+    { country: "Atlantis", total: 1, code: "AT" },
+    { country: "FRA", total: 2, code: "FR" },
+  ]) as { name: string; value: number; properties: unknown }[];
+
+  it("sends nothing for a region with no data", () => {
+    const click = ev({
+      seriesType: "map",
+      name: "Kenya",
+      dataIndex: 1,
+      data: { name: "Kenya" },
+    });
+    expect(buildClickPayload(click, rows)).toBeNull();
+  });
+
+  it("takes the row of the clicked region, not the one at its index", () => {
+    // The chart draws matched rows only, renamed to the region: France is
+    // index 0 there and index 1 in the query result.
+    const click = ev({
+      seriesType: "map",
+      name: "France",
+      dataIndex: 0,
+      value: 2,
+      data: { ...rows[1], name: "France", label: { show: false } },
+    });
+    expect(buildClickPayload(click, rows)).toEqual({
+      name: "France",
+      value: 2,
+      seriesName: undefined,
+      dataIndex: 0,
+      country: "FRA",
+      total: 2,
+      code: "FR",
+    });
   });
 });
