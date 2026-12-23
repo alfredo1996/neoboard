@@ -11,7 +11,22 @@ import {
   type ControlSize,
 } from "./control-sizes";
 
-const Select = SelectPrimitive.Root;
+// Inside a <form> Radix mirrors the value into a hidden native <select>, and a
+// value with no item yet reads back as "", reported as a change. No item can
+// hold "", so it is never a pick (#2779).
+function Select({
+  onValueChange,
+  ...props
+}: Readonly<React.ComponentProps<typeof SelectPrimitive.Root>>) {
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={(value) => {
+        if (value) onValueChange?.(value);
+      }}
+    />
+  );
+}
 
 const SelectGroup = SelectPrimitive.Group;
 
