@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { cleanup, render } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { BarChart } from "../bar-chart";
 import { LineChart } from "../line-chart";
 import { registerNeoboardThemes } from "../theme";
@@ -61,6 +61,12 @@ interface Box {
   height: number;
 }
 
+// ECharts keeps every instance until it is disposed.
+const drawnCharts: { dispose(): void }[] = [];
+afterEach(() => {
+  for (const chart of drawnCharts.splice(0)) chart.dispose();
+});
+
 /** Render the element, then draw its option for real. */
 function draw(element: ReactElement, theme = "neoboard-light") {
   cleanup();
@@ -71,6 +77,7 @@ function draw(element: ReactElement, theme = "neoboard-light") {
     ssr: true,
     ...size,
   });
+  drawnCharts.push(chart);
   chart.setOption({ ...setOption.mock.calls.at(-1)![0], animation: false });
   chart.renderToSVGString();
   const shown = chart
