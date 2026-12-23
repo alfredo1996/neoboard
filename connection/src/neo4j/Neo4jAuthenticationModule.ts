@@ -84,13 +84,14 @@ export class Neo4jAuthenticationModule extends AuthenticationModule {
       connectionAcquisitionTimeout:
         optionalNumber(this._config.connectionAcquisitionTimeout) ??
         connectionTimeout + 5000,
-      // Queries run through executeRead/executeWrite, which retry
-      // ServiceUnavailable for the driver's 30 s default. Against a dead host
-      // the connect failure is instant and all 30 s is backoff: a widget sat
-      // on its skeleton for 30 s where the connection test, a plain
-      // session.run, failed in 100 ms (#1888). The cost is that a transient
-      // cluster error surfaces instead of being retried here; the widget
-      // recovers on its next refresh.
+      // Reads run through executeRead, which retries ServiceUnavailable for
+      // the driver's 30 s default. Against a dead host the connect failure is
+      // instant and all 30 s is backoff: a widget sat on its skeleton for 30 s
+      // where the connection test, a plain session.run, failed in 100 ms
+      // (#1888). 0 does not mean "no retry": the driver checks
+      // `elapsed > max`, so a retryable failure is still run once more, about
+      // a second later. Harmless for a read; writes use an explicit
+      // transaction for that reason (#2803).
       maxTransactionRetryTime: 0,
     });
   }
