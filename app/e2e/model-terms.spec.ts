@@ -215,6 +215,8 @@ test.describe.serial("Model page terms (#2415)", () => {
     authPage,
     page,
   }) => {
+    // Short enough that the page has room to bring the section to the top.
+    await page.setViewportSize({ width: 1280, height: 600 });
     await authPage.login(CAROL.email, CAROL.password);
     await page.goto("/connections");
     await page
@@ -232,5 +234,9 @@ test.describe.serial("Model page terms (#2415)", () => {
         exact: true,
       }),
     ).toBeVisible({ timeout: 30_000 });
+    // Its heading is brought to the top once the list has loaded (#2793).
+    await expect
+      .poll(async () => (await section(page, graphName).boundingBox())?.y)
+      .toBeLessThan(150);
   });
 });

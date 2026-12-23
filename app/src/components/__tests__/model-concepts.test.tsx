@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   cleanup,
@@ -11,6 +11,7 @@ import {
 import type { Concept } from "@/hooks/use-concepts";
 import type { OntologyTerm } from "@/lib/ontology/merge";
 import { ConceptsSection } from "../model/concepts-section";
+import { returnFocus } from "@/lib/return-focus";
 
 const mockSave = vi.fn();
 const mockDelete = vi.fn();
@@ -65,8 +66,13 @@ function Host({
   search,
 }: Readonly<{ canEdit: boolean; search: string }>) {
   const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <>
+      <h1 ref={heading} tabIndex={-1}>
+        Model
+      </h1>
       {canEdit && (
         <button type="button" onClick={() => setOpen(true)}>
           New concept
@@ -78,6 +84,8 @@ function Host({
         search={search}
         newOpen={open}
         onNewClose={() => setOpen(false)}
+        onOpener={setOpener}
+        onCloseAutoFocus={() => returnFocus(opener, heading.current)}
       />
     </>
   );
@@ -88,6 +96,24 @@ function show(canEdit = true, search = "") {
 }
 
 describe("ConceptsSection", () => {
+  // jsdom has no layout: what lets a long schema.table name wrap is the class.
+  it("lets a long entity or key name wrap before the Edit button (#2793)", () => {
+    mockConcepts = { data: [CUSTOMER] };
+    show();
+    for (const name of ["customers", "customer_id"]) {
+      expect(screen.getByText(name).className).toContain("break-all");
+    }
+  });
+
+  it("gives focus back to the row's Edit button when the dialog closes (#2793)", async () => {
+    mockConcepts = { data: [CUSTOMER] };
+    show();
+    const edit = screen.getByRole("button", { name: "Edit Customer" });
+    fireEvent.click(edit);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(edit));
+  });
+
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();

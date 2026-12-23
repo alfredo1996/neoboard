@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   Button,
@@ -12,6 +12,7 @@ import {
 import { PageHeader } from "@neoboard/components/kit";
 import { useConnections } from "@/hooks/use-connections";
 import { canManageConnections } from "@/lib/auth/can-write";
+import { returnFocus } from "@/lib/return-focus";
 import { ConceptsSection } from "@/components/model/concepts-section";
 import { ImportDialog } from "@/components/model/import-dialog";
 import { downloadModel } from "@/lib/ontology/download-model";
@@ -41,6 +42,10 @@ export default function ModelPage() {
   }, []);
   const [newOpen, setNewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // What opened a dialog: none has a Trigger (#2146).
+  const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusOpener = () => returnFocus(returnFocusTo, headingRef.current);
   const { toast } = useToast();
   const exportModel = () =>
     downloadModel().catch(() =>
@@ -68,6 +73,8 @@ export default function ModelPage() {
           search={deferredSearch}
           newOpen={newOpen}
           onNewClose={() => setNewOpen(false)}
+          onOpener={setReturnFocusTo}
+          onCloseAutoFocus={focusOpener}
         />
         {connections.map((c) => (
           <ConnectionTerms
@@ -88,6 +95,7 @@ export default function ModelPage() {
     <div className="flex min-h-full flex-col">
       <PageHeader
         title="Model"
+        titleRef={headingRef}
         meta="What each connection holds, in words people use"
         actions={
           <>
@@ -102,12 +110,25 @@ export default function ModelPage() {
               Export
             </Button>
             {canEdit && (
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Button
+                variant="secondary"
+                onClick={(e) => {
+                  setReturnFocusTo(e.currentTarget);
+                  setImportOpen(true);
+                }}
+              >
                 Import
               </Button>
             )}
             {canEdit && !!connections?.length && (
-              <Button onClick={() => setNewOpen(true)}>New concept</Button>
+              <Button
+                onClick={(e) => {
+                  setReturnFocusTo(e.currentTarget);
+                  setNewOpen(true);
+                }}
+              >
+                New concept
+              </Button>
             )}
           </>
         }
@@ -118,6 +139,7 @@ export default function ModelPage() {
           open={importOpen}
           onOpenChange={setImportOpen}
           connections={connections ?? []}
+          onCloseAutoFocus={focusOpener}
         />
       )}
     </div>

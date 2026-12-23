@@ -17,6 +17,9 @@ export interface ConceptsSectionProps {
   /** Open the New concept dialog; the page header holds its button. */
   readonly newOpen: boolean;
   readonly onNewClose: () => void;
+  /** A row's Edit button opened the dialog: where focus goes back to. */
+  readonly onOpener?: (opener: HTMLElement) => void;
+  readonly onCloseAutoFocus?: () => void;
 }
 
 /** A search matches a concept's name, parameter, description or any side. */
@@ -52,7 +55,7 @@ function ConceptRow({
   names: Map<string, string>;
   order: Map<string, number>;
   canEdit: boolean;
-  onEdit: () => void;
+  onEdit: (opener: HTMLElement) => void;
 }>) {
   return (
     <div className="grid items-start gap-4 border-t border-rule py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_auto]">
@@ -91,11 +94,11 @@ function ConceptRow({
                   key={`${s.entityKey}|${s.keyPropertyKey}`}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <code>{s.entityKey}</code>
+                  <code className="min-w-0 break-all">{s.entityKey}</code>
                   <span className="text-muted-foreground">·</span>
-                  <code>{s.keyPropertyKey}</code>
+                  <code className="min-w-0 break-all">{s.keyPropertyKey}</code>
                   {s.missing && (
-                    <Tag className="rounded-full border-warning bg-warning/10 text-warning">
+                    <Tag className="min-w-0 break-all rounded-full border-warning bg-warning/10 text-warning">
                       {s.missing === "entity"
                         ? `${s.entityKey} is no longer in the database`
                         : `${s.keyPropertyKey} is no longer on ${s.entityKey}`}
@@ -118,7 +121,7 @@ function ConceptRow({
             size="sm"
             variant="secondary"
             aria-label={`Edit ${concept.name}`}
-            onClick={onEdit}
+            onClick={(e) => onEdit(e.currentTarget)}
           >
             Edit
           </Button>
@@ -139,6 +142,8 @@ export function ConceptsSection({
   search,
   newOpen,
   onNewClose,
+  onOpener,
+  onCloseAutoFocus,
 }: ConceptsSectionProps) {
   const { data, isLoading, isError } = useConcepts();
   const [editing, setEditing] = useState<Concept | null>(null);
@@ -180,7 +185,10 @@ export function ConceptsSection({
         names={names}
         order={order}
         canEdit={canEdit}
-        onEdit={() => setEditing(c)}
+        onEdit={(opener) => {
+          onOpener?.(opener);
+          setEditing(c);
+        }}
       />
     ));
   }
@@ -209,6 +217,7 @@ export function ConceptsSection({
         }}
         concept={editing ?? undefined}
         connections={connections}
+        onCloseAutoFocus={onCloseAutoFocus}
       />
     </section>
   );
