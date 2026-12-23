@@ -358,7 +358,11 @@ describe("SingleValueChart in a narrow card", () => {
     const figure = screen.getByTitle("$1234567,89");
     expect(figure.style.fontSize).toBe(fontSize);
     // Whatever still does not fit ends in an ellipsis, never a cut digit.
-    expect(figure).toHaveClass("truncate");
+    expect(figure).toHaveClass(
+      "overflow-hidden",
+      "text-ellipsis",
+      "whitespace-nowrap",
+    );
   });
 
   it("leaves room for descenders in the clipped figure", () => {
@@ -379,14 +383,30 @@ describe("SingleValueChart in a narrow card", () => {
   });
 
   it("lets a text value wrap at its own size", () => {
-    layout(177, 600);
+    // Wrapped text is as wide as its box, not as its one-line length.
+    layout(177, 177);
     const text = "Delivery delayed in the northern region";
-    const { rerender } = render(<SingleValueChart value="1234567" />);
-    rerender(<SingleValueChart value={text} />);
+    render(<SingleValueChart value={text} />);
     const figure = screen.getByTitle(text);
-    expect(figure).not.toHaveClass("truncate");
+    expect(figure).not.toHaveClass("whitespace-nowrap");
     expect(figure.style.fontSize).toBe("");
   });
+
+  // A number the query formatted itself: it may wrap before its unit, but the
+  // digits are one word, so a box narrower than them cut the number short.
+  it.each([
+    ["1234567890.12 USD", 177, "24px"],
+    ["1234567890.12 USD", 40, "14px"],
+  ])(
+    "never cuts the number in '%s' at %ipx without a mark",
+    (text, box, px) => {
+      layout(box, 244);
+      render(<SingleValueChart value={text} />);
+      const figure = screen.getByTitle(text);
+      expect(figure.style.fontSize).toBe(px);
+      expect(figure).toHaveClass("overflow-hidden", "text-ellipsis");
+    },
+  );
 
   // Resizing the observed element inside its own observer callback raises
   // "ResizeObserver loop completed with undelivered notifications".

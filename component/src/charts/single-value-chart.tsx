@@ -55,18 +55,17 @@ export interface SingleValueChartProps {
 const MIN_FIGURE_PX = 14;
 
 /**
- * Shrinks a one-line figure until it fits its box (#2792). Measured on the
- * element, so it holds for every size class, font and card width. Text that
- * can wrap (`oneLine` false) keeps its size.
+ * Shrinks a figure until it fits its box (#2792). Measured on the element, so
+ * it holds for every size class, font and card width. Text that wraps is only
+ * wider than its box when a single word is, such as the number in "1234567 USD".
  */
-function useFitFigure(oneLine: boolean, refitOn: string) {
+function useFitFigure(refitOn: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const figure = ref.current;
     if (!figure) return;
     const fit = () => {
       figure.style.fontSize = "";
-      if (!oneLine) return;
       const { clientWidth, scrollWidth } = figure;
       if (scrollWidth <= clientWidth) return;
       const base = Number.parseFloat(getComputedStyle(figure).fontSize);
@@ -88,7 +87,7 @@ function useFitFigure(oneLine: boolean, refitOn: string) {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [oneLine, refitOn]);
+  }, [refitOn]);
   return ref;
 }
 
@@ -134,7 +133,6 @@ function SingleValueChart({
   const oneLine = typeof value !== "string" || !/[ \t\n]/.test(value.trim());
   // `error` is in the key: the figure it replaces mounts anew when it clears.
   const figureRef = useFitFigure(
-    oneLine,
     `${!!error}:${loading}:${fontSize}:${figureText}`,
   );
 
@@ -223,7 +221,8 @@ function SingleValueChart({
                 valueSizeClass,
                 // The padding keeps descenders inside the clipped box; the
                 // margin takes it back out of the layout.
-                oneLine && "truncate py-[0.15em] -my-[0.15em]",
+                "overflow-hidden text-ellipsis py-[0.15em] -my-[0.15em]",
+                oneLine && "whitespace-nowrap",
                 "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
