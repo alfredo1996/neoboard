@@ -54,6 +54,18 @@ export interface SingleValueChartProps {
 // Below this the figure stops shrinking and ends in an ellipsis instead.
 const MIN_FIGURE_PX = 14;
 
+// Where a line may break: at a space, or between the characters of a script
+// that is written without them.
+const BREAK =
+  /[ \t\n]|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+
+/**
+ * A sentence wraps. A number, a word with nowhere to break, and a string with
+ * no letters (wrapped, "1 234 567" loses digits unmarked) stay on one line.
+ */
+const wraps = (value: string | number | null) =>
+  typeof value === "string" && /\p{L}/u.test(value) && BREAK.test(value.trim());
+
 /**
  * Shrinks a figure until it fits its box (#2792). Measured on the element, so
  * it holds for every size class, font and card width. Text that wraps is only
@@ -136,8 +148,6 @@ function SingleValueChart({
 
   const figureText =
     value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
-  // A number, or a word with nowhere to break, is one line; a sentence wraps.
-  const oneLine = typeof value !== "string" || !/[ \t\n]/.test(value.trim());
   // `error` is in the key: the figure it replaces mounts anew when it clears.
   const figureRef = useFitFigure(
     `${!!error}:${loading}:${fontSize}:${figureText}`,
@@ -229,7 +239,7 @@ function SingleValueChart({
                 // The padding keeps descenders inside the clipped box; the
                 // margin takes it back out of the layout.
                 "overflow-hidden text-ellipsis py-[0.15em] -my-[0.15em]",
-                oneLine && "whitespace-nowrap",
+                !wraps(value) && "whitespace-nowrap",
                 "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}

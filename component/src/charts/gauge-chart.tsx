@@ -114,9 +114,10 @@ function gaugeGeometry(
 
 /**
  * The figure's size and room. It sits 22% of the radius above the centre, so
- * its room is the arc's inner chord there; below the floor it is cut with an
- * ellipsis (the tooltip has it in full). A flat card's arc has no room inside:
- * there the figure takes the radius and is drawn over the arc.
+ * its room is the arc's inner chord there, at the size it is drawn; below the
+ * floor it is cut with an ellipsis (the tooltip has it in full). A flat card's
+ * arc has no room inside: there the figure takes the card's width and is drawn
+ * over the arc.
  */
 function fitDetail(
   text: string,
@@ -127,12 +128,15 @@ function fitDetail(
   max: number,
 ) {
   const r = typeof radius === "number" ? radius : Math.min(width, height) / 2;
-  const rise = 0.22 * r + max / 2;
-  const chord = 2 * Math.sqrt(Math.max(0, (r - arcWidth) ** 2 - rise ** 2));
-  const room = Math.floor(Math.max(chord - 8, r));
+  const inner = (size: number) =>
+    2 *
+      Math.sqrt(Math.max(0, (r - arcWidth) ** 2 - (0.22 * r + size / 2) ** 2)) -
+    8;
+  const fontSize = fitFontSize(text, Math.max(inner(max), r), max, 12);
+  const room = inner(fontSize);
   return {
-    fontSize: fitFontSize(text, room, max, 12),
-    width: room,
+    fontSize,
+    width: Math.floor(room < r ? width : room),
     overflow: "truncate" as const,
     ellipsis: "…",
   };

@@ -133,6 +133,30 @@ describe("gauge value (#2792)", () => {
     expect(texts.map((t) => t.text)).toContain("42");
   });
 
+  // A one-row card draws the figure over the arc, a short one has room inside
+  // it at a smaller size: neither is a reason to cut it.
+  it.each([
+    [150, 50, 87, "", "%", "87%"],
+    [238, 50, 100, "", "%", "100%"],
+    [460, 50, 1250, "", "", "1,250"],
+    [266, 86, 1234.5, "$", "", "$1,234.5"],
+  ])(
+    "draws the value whole in a %ix%i card",
+    (width, height, v, prefix, suffix, shown) => {
+      const texts = draw(
+        <Gauge
+          data={[{ value: v }]}
+          max={2000}
+          prefix={prefix}
+          suffix={suffix}
+        />,
+        width,
+        height,
+      );
+      expect(texts.map((t) => t.text)).toContain(shown);
+    },
+  );
+
   it("keeps the full size for a short value", () => {
     const texts = draw(<Gauge data={[{ value: 42 }]} />, 390, 300);
     expect(texts.find((t) => t.text === "42")!.size).toBe(32);

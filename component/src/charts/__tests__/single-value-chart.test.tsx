@@ -412,6 +412,48 @@ describe("SingleValueChart in a narrow card", () => {
     expect(figure.style.fontSize).toBe("");
   });
 
+  // These scripts break between characters, with no space to break at.
+  it.each([
+    "配送が北部地域で遅れているため対応が必要です",
+    "北部地区的配送延迟需要处理",
+    "การจัดส่งในภาคเหนือล่าช้า",
+  ])("lets '%s' wrap", (text) => {
+    layout(300, 300);
+    render(<SingleValueChart value={text} />);
+    expect(screen.getByTitle(text)).not.toHaveClass("whitespace-nowrap");
+  });
+
+  // Wrapped, its last digits would be hidden and it would read as another number.
+  it.each(["1 234 567 890", "2026-12-23 14:05"])(
+    "keeps '%s', which has no words, on one line",
+    (text) => {
+      render(<SingleValueChart value={text} />);
+      expect(screen.getByTitle(text)).toHaveClass("whitespace-nowrap");
+    },
+  );
+
+  // A web font that arrives late is wider than the fallback it replaces.
+  it("refits once the fonts are ready", async () => {
+    const ready = Promise.resolve();
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready },
+    });
+    try {
+      layout(300, 205);
+      render(<SingleValueChart value="1234567" />);
+      const figure = screen.getByTitle("1234567");
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+        177,
+      );
+      expect(figure.style.fontSize).toBe("");
+      await ready;
+      expect(figure.style.fontSize).toBe("29px");
+    } finally {
+      Reflect.deleteProperty(document, "fonts");
+    }
+  });
+
   // A number the query formatted itself: it may wrap before its unit, but the
   // digits are one word, so a box narrower than them cut the number short.
   it.each([
