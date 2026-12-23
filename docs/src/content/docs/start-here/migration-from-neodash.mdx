@@ -37,7 +37,7 @@ If NeoDash is no longer running, you may already have the JSON saved locally or 
 ## Step 2: Import into NeoBoard
 
 1. Log into NeoBoard
-2. On the dashboard list page, click **Import Dashboard**
+2. On the dashboard list page, click **Import**
 3. Select your NeoDash JSON file
 4. NeoBoard auto-detects the format and shows a **"NeoDash format"** badge
 5. Preview shows the dashboard name and widget count
@@ -150,9 +150,9 @@ On a chart, both convert to the same NeoBoard structure:
 }
 ```
 
-`navigate`-type actions also convert to NeoBoard's `navigate-to-page` action.
+A rule that sets the page (`"customization": "set page"`, its `value` written `"<number>/<name>"`) becomes a `navigate-to-page` action on the matching imported page: the only page with that name, or else the one with that number and name. A rule that matches no page is dropped. So is a `navigate` action in the object form, whose page id cannot be mapped. The **Import notes** name both.
 
-On a table, a `navigate` action that names a `field` becomes a `navigate-to-page` rule on that column, beside the parameter rules. Its page id is carried over as it is, so check that it matches a page of the imported dashboard.
+On a table, a `set page` rule that names a `field` becomes a `navigate-to-page` rule on that column, beside the parameter rules.
 
 ### Table actions
 
@@ -214,7 +214,8 @@ Everything the importer sets aside is listed in the **Import notes** after the i
 - A row-checkbox rule (NeoDash condition `rowCheck`) is dropped and named in the Import notes: a NeoBoard table has no row checkboxes.
 - On a table, a rule with no `field` (NeoDash: every column) is imported only when no other rule names a column, and then only the first; the rest are dropped and named in the Import notes, because a NeoBoard table rule needs a column.
 - A chart imports only its first rule; the others are named in the Import notes.
-- A rule NeoBoard cannot convert, such as one that sets the page, is named in the Import notes.
+- A `set page` rule whose page is not in the file, and a `navigate` action in the object form, are dropped and named in the Import notes.
+- Any other rule NeoBoard cannot convert is named there too.
 
 ### Queries that referenced NeoDash-only built-ins
 

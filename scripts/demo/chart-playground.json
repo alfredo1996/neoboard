@@ -163,7 +163,10 @@
                 "orientation": "vertical",
                 "showValues": true,
                 "showLegend": false,
-                "colorPalette": "hastings",
+                "colorPalette": "hastings"
+              },
+              "stylingConfig": {
+                "enabled": true,
                 "rules": [
                   {
                     "id": "cat-rule-hi",

@@ -307,6 +307,34 @@ describe("docs accuracy guards (#1316)", () => {
     expect(bad).toEqual([]);
   });
 
+  it("installs packages before it builds the CLI (#2785)", () => {
+    // A fresh clone has no tsc until `npm ci`, so `cli:build` exits 127.
+    const blocks = DOCS.flatMap(({ path, text }) =>
+      [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+        .filter(([, code]) => code.includes("npm run cli:build"))
+        .map(([, code]) => ({
+          path,
+          before: code.split("npm run cli:build")[0],
+        })),
+    );
+    expect(blocks.length).toBeGreaterThan(0);
+
+    expect(
+      blocks
+        .filter(({ before }) => !/^npm (ci|install)\b/m.test(before))
+        .map(({ path }) => path),
+    ).toEqual([]);
+  });
+
+  it("drags by the grip and resizes by the corner, never by an edge (#2785)", () => {
+    // dashboard-grid.tsx: `handle: ".drag-handle"`, `handles: ["se"]`.
+    expect(
+      DOCS.filter(({ text }) =>
+        /dragging widget edges|\*\*Drag\*\* widgets to/i.test(text),
+      ).map(({ path }) => path),
+    ).toEqual([]);
+  });
+
   it("has no broken internal links", () => {
     // Starlight slug: path under the content root, minus extension, with
     // index collapsing to its directory. Trailing slash is optional in links.
