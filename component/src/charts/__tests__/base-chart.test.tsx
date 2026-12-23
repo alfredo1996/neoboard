@@ -330,7 +330,7 @@ describe("BaseChart", () => {
       legend: {},
       xAxis: { type: "category" as const },
       yAxis: { type: "value" as const },
-      series: [{ type: "bar" as const, data: values }],
+      series: [{ type: "bar" as const, name: "bravo", data: values }],
       ...extra,
     });
     // What ECharts reports after the viewer zoomed, hid a series and panned.
@@ -371,6 +371,33 @@ describe("BaseChart", () => {
         { type: "inside", xAxisIndex: 0, start: 20, end: 60 },
       ]);
       expect(applied.legend.selected).toEqual({ alpha: false });
+    });
+
+    // A legend click isolates one entry. If it leaves the rows, carrying the
+    // choice over would hide everything.
+    it.each([
+      [
+        "series",
+        (names: string[]) =>
+          names.map((name) => ({ type: "bar" as const, name })),
+      ],
+      [
+        "pie slices",
+        (names: string[]) => [
+          {
+            type: "pie" as const,
+            name: "Share",
+            data: names.map((name) => ({ name, value: 1 })),
+          },
+        ],
+      ],
+    ])("forgets a legend choice that would hide all %s", (_, series) => {
+      const [applied] = update(
+        { legend: {}, series: series(["alpha", "bravo"]) },
+        { legend: {}, series: series(["alpha"]) },
+        false,
+      );
+      expect(applied.legend).toEqual({});
     });
 
     it("keeps a map series' centre and zoom over changed values", () => {

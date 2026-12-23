@@ -416,12 +416,14 @@ test.describe("Auto-refresh leaves the viewer's view alone (#2777)", () => {
 
       const untouched = await settled();
       // Zoom in over the plot, then click the first legend entry, bottom left:
-      // that isolates alpha.
+      // that isolates alpha. Each gesture must change the picture by itself.
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, -300);
+      const zoomed = await settled();
+      expect(zoomed.equals(untouched)).toBe(false);
       await page.mouse.click(box.x + 25, box.y + box.height - 12);
       const viewed = await settled();
-      expect(viewed.equals(untouched)).toBe(false);
+      expect(viewed.equals(zoomed)).toBe(false);
 
       await twoRefreshes();
       expect((await settled()).equals(viewed)).toBe(true);

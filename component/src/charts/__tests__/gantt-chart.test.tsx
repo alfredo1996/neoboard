@@ -22,6 +22,7 @@ vi.mock("echarts/core", () => {
   const use = vi.fn();
   const init = vi.fn(() => ({
     setOption: mockSetOption,
+    getOption: () => ({}),
     resize: vi.fn(),
     dispose: vi.fn(),
     on: vi.fn(),
@@ -121,6 +122,21 @@ describe("GanttChart", () => {
     render(<GanttChart data={sampleData} showTodayLine={false} />);
     const optionsCall = mockSetOption.mock.calls[0][0];
     expect(optionsCall.series[0].markLine).toBeUndefined();
+  });
+
+  // The today line must not move at every refresh, or the option never counts
+  // as equal and the open tooltip is dropped (#2777).
+  it("merges equal rows a few seconds later", () => {
+    vi.useFakeTimers({ now: new Date("2026-01-15T10:20:00Z") });
+    try {
+      const { rerender } = render(<GanttChart data={sampleData} />);
+      vi.advanceTimersByTime(5000);
+      rerender(<GanttChart data={[...sampleData]} />);
+      expect(mockSetOption.mock.calls.length).toBeGreaterThan(1);
+      expect(mockSetOption.mock.calls.at(-1)![1]).toEqual({ notMerge: false });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("includes dataZoom for scrolling", () => {

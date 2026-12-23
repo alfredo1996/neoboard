@@ -33,6 +33,15 @@ function frame(option: Part) {
   };
 }
 
+/** The names a legend toggles: a pie's and a radar's entries are data items. */
+const legendNames = (option: Part) =>
+  list(option.series)
+    .flatMap((s) =>
+      s.type === "pie" || s.type === "radar" ? list(s.data) : [s],
+    )
+    .map((part) => part.name)
+    .filter((name) => typeof name === "string");
+
 const axisOf = (zoom: Part) => ("yAxisIndex" in zoom ? "y" : "x");
 
 /** `next` with the view of `current` (the instance's getOption()) put into it. */
@@ -58,8 +67,13 @@ export function keepView(previous: Part, next: Part, current: Part): Part {
     });
   }
 
-  const selected = list(current.legend)[0]?.selected;
-  if (next.legend && selected) {
+  // A choice that would hide every entry of the new rows is forgotten.
+  const selected = list(current.legend)[0]?.selected as Part | undefined;
+  if (
+    next.legend &&
+    selected &&
+    legendNames(next).some((name) => selected[name] !== false)
+  ) {
     kept.legend = { ...(next.legend as Part), selected };
   }
 
