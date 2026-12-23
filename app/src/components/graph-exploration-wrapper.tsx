@@ -369,10 +369,10 @@ export function GraphExplorationWrapper({
   const [seed] = useState(() =>
     resultId != null && tile?.resultId === resultId ? tile : undefined,
   );
-  // A copy starts its own record from that, over the earlier copy's. A layout
+  // Tile and copy alike start their own record from that, over what an earlier
+  // mount left: an old result's layout must not pass for this one's. A layout
   // effect: it has to land before the chart reports its captions.
   useLayoutEffect(() => {
-    if (widgetId === tileId) return;
     storeSetState(widgetId, {
       resultId,
       layout: seed?.layout,

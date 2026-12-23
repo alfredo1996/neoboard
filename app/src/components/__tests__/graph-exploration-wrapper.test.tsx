@@ -900,6 +900,30 @@ describe("GraphExplorationWrapper — full screen shows the graph on the tile (#
     expect(chartProps.initialCaptionMap).toBeUndefined();
   });
 
+  // A parameter change remounts the tile on a new result, which draws the
+  // saved layout: the old toolbar choice must not pass for the new result's.
+  it("drops the tile's old layout when its query changes", () => {
+    const wrapper = (widgetId: string, resultId: string) => (
+      <GraphExplorationWrapper
+        key={`${widgetId}-${resultId}`}
+        widgetId={widgetId}
+        nodes={graphNodes}
+        edges={[]}
+        connectionId="c1"
+        connectorType={connectorType}
+        settings={{}}
+        resultId={resultId}
+      />
+    );
+    const { rerender } = render(wrapper("w1", "r1"));
+    expect(chartProps.initialLayout).toBe("circular");
+    rerender(wrapper("w1", "r2"));
+    rerender(wrapper("w1--fullscreen", "r2"));
+    expect(chartProps.initialLayout).toBeUndefined();
+    expect(chartProps.initialCaptionMap).toBeUndefined();
+    expect(chartProps.initialPositions).toBeUndefined();
+  });
+
   it("does not put a toolbar choice over a layout saved since", () => {
     render(copy({ layout: "hierarchical" }));
     expect(chartProps.initialLayout).toBeUndefined();

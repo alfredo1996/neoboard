@@ -540,6 +540,16 @@ describe("graph values inside lists (#2788)", () => {
     expect(validateGraphData(data)).not.toBeNull();
   });
 
+  // The path guard reads the tag alone, so its parts can be anything.
+  it("skips the missing or untagged parts of a path", () => {
+    const data = [
+      { p: { $type: "path", segments: [] } },
+      { p: { $type: "path", segments: [{}], start: { labels: ["x"] } } },
+      { p: { $type: "path", segments: [{ start: node(1) }], end: node(2) } },
+    ];
+    expect(ids(data)).toEqual([["n1", "n2"], []]);
+  });
+
   it("walks a very deep and a very long list without overflowing", () => {
     let deep: unknown = node(1);
     for (let i = 0; i < 100_000; i++) deep = [deep];

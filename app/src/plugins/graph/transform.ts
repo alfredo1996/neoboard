@@ -74,7 +74,9 @@ export function transformToGraphData(data: unknown): unknown {
   const nodesMap = new Map<string, Record<string, unknown>>();
   const edgesMap = new Map<string, Record<string, unknown>>();
 
-  function addNode(v: GraphNodeValue) {
+  // Both take anything: a path's tag says nothing about its parts.
+  function addNode(v: unknown) {
+    if (!isGraphNode(v)) return;
     const id = String(v.elementId ?? v.identity ?? randomId());
     if (!nodesMap.has(id)) {
       const labels = v.labels ?? [];
@@ -94,7 +96,8 @@ export function transformToGraphData(data: unknown): unknown {
     }
   }
 
-  function addEdge(v: GraphRelationshipValue) {
+  function addEdge(v: unknown) {
+    if (!isGraphRelationship(v)) return;
     // An unbound relationship carries none of the four endpoint keys (#1904).
     // There is nothing to draw it between, so it is skipped rather than
     // pointed at a node called "undefined".
@@ -118,12 +121,12 @@ export function transformToGraphData(data: unknown): unknown {
 
   function addPath(value: GraphPathValue) {
     for (const seg of value.segments ?? []) {
-      addNode(seg.start as GraphNodeValue);
-      addEdge(seg.relationship as GraphRelationshipValue);
-      addNode(seg.end as GraphNodeValue);
+      addNode(seg.start);
+      addEdge(seg.relationship);
+      addNode(seg.end);
     }
-    addNode(value.start as GraphNodeValue);
-    addNode(value.end as GraphNodeValue);
+    addNode(value.start);
+    addNode(value.end);
   }
 
   for (const value of graphValues(records)) {
