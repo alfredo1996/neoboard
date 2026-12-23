@@ -5,7 +5,7 @@ import { GaugeChart as EGaugeChart } from "echarts/charts";
 import { TitleComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption, GaugeSeriesOption } from "echarts";
-import { BaseChart, useDarkMode } from "./base-chart";
+import { BaseChart, useDarkMode, resolveSeriesPalette } from "./base-chart";
 import type { BaseChartProps } from "./types";
 import { useContainerSize } from "@/hooks/useContainerSize";
 import {
@@ -16,14 +16,9 @@ import {
   resolveItemColor,
   parseGaugeThresholdZones,
 } from "./chart-utils";
-import {
-  CHART_FONT_FAMILY,
-  HASTINGS_LIGHT,
-  HASTINGS_DARK,
-  TODAY_LINE_COLOR,
-  TRACK_COLOR,
-} from "./theme";
+import { CHART_FONT_FAMILY, TODAY_LINE_COLOR, TRACK_COLOR } from "./theme";
 import type { StylingRule } from "./styling-rule";
+import { fitFontSize } from "./fit-text";
 
 // Room each side of the arc for an end label such as "1,000,000", in px.
 const LABEL_ROOM = 50;
@@ -98,13 +93,6 @@ export interface GaugeChartProps extends Omit<BaseChartProps, "options"> {
 }
 
 /**
- * Gauge chart for displaying a single value on a dial.
- * Accepts `data` as `[{ value, name }]`.
- *
- * Adapts to container size:
- * - Below 200px: hides label detail for a compact view.
- */
-/**
  * Where the arc sits. "100%" is half the shorter side; the end labels sit
  * LABEL_ROOM outside the arc, so on a squarer card the arc shrinks until they
  * fit. The half circle sits low in the card; a sweep past 180 degrees reaches
@@ -124,6 +112,43 @@ function gaugeGeometry(
   };
 }
 
+/**
+ * The figure's size and room. It sits 22% of the radius above the centre, so
+ * its room is the arc's inner chord there, at the size it is drawn; below the
+ * floor it is cut with an ellipsis (the tooltip has it in full). A flat card's
+ * arc has no room inside: there the figure takes the card's width and is drawn
+ * over the arc.
+ */
+function fitDetail(
+  text: string,
+  width: number,
+  height: number,
+  radius: string | number,
+  arcWidth: number,
+  max: number,
+) {
+  const r = typeof radius === "number" ? radius : Math.min(width, height) / 2;
+  const inner = (size: number) =>
+    2 *
+      Math.sqrt(Math.max(0, (r - arcWidth) ** 2 - (0.22 * r + size / 2) ** 2)) -
+    8;
+  const fontSize = fitFontSize(text, Math.max(inner(max), r), max, 12);
+  const room = inner(fontSize);
+  return {
+    fontSize,
+    width: Math.floor(room < r ? width : room),
+    overflow: "truncate" as const,
+    ellipsis: "…",
+  };
+}
+
+/**
+ * Gauge chart for displaying a single value on a dial.
+ * Accepts `data` as `[{ value, name }]`.
+ *
+ * Adapts to container size:
+ * - Below 200px: hides label detail for a compact view.
+ */
 function GaugeChart({
   data,
   min = 0,
@@ -139,6 +164,7 @@ function GaugeChart({
   stylingRules,
   paramValues,
   ariaDescription,
+  colorPalette,
   ...rest
 }: GaugeChartProps) {
   const { width, height, containerRef } = useContainerSize();
@@ -190,11 +216,9 @@ function GaugeChart({
       hasCustomZones && normalizedValue !== undefined
         ? thresholdZones.find(([stop]) => normalizedValue <= stop)?.[1]
         : undefined;
-    // Default to the Hastings citrine (#2226), not the stock ECharts blue.
+    // Else the chosen palette's first colour; the default is citrine (#2226).
     const progressColor =
-      resolvedColor ??
-      thresholdColor ??
-      (dark ? HASTINGS_DARK[0] : HASTINGS_LIGHT[0]);
+      resolvedColor ?? thresholdColor ?? resolveSeriesPalette(colorPalette)[0];
 
     const mode = dark ? "dark" : "light";
     const trackColor = [[1, TRACK_COLOR[mode]]] as never;
@@ -210,12 +234,16 @@ function GaugeChart({
         show: showProgress,
         width: arcWidth,
         roundCap: true,
+        // With `pointer.showAbove` off too, the arc is painted under the
+        // figure, which lies over it on a flat card (#2792).
+        overlap: false,
         itemStyle: {
           color: progressColor,
         },
       },
       pointer: {
         show: false,
+        showAbove: false,
       },
       axisLine: {
         roundCap: true,
@@ -246,7 +274,14 @@ function GaugeChart({
       detail: {
         show: showDetail,
         valueAnimation: true,
-        fontSize: compact ? 18 : 32,
+        ...fitDetail(
+          faceText(point.value, decimalPlaces, prefix, suffix, locale),
+          width,
+          height,
+          radius,
+          arcWidth,
+          compact ? 18 : 32,
+        ),
         fontWeight: 600,
         fontFamily: CHART_FONT_FAMILY,
         formatter: (v: number) =>
@@ -278,7 +313,6 @@ function GaugeChart({
       radius,
       center,
       silent: true,
-      z: 3,
       progress: { show: false },
       pointer: { show: false },
       anchor: { show: false },
@@ -323,12 +357,14 @@ function GaugeChart({
     locale,
     paramValues,
     dark,
+    colorPalette,
   ]);
 
   return (
     <div ref={containerRef} className="h-full w-full">
       <BaseChart
         options={options}
+        colorPalette={colorPalette}
         ariaDescription={
           ariaDescription ??
           `Gauge showing ${faceText(data[0]?.value ?? 0, decimalPlaces, prefix, suffix, locale)} of ${min} to ${max}`

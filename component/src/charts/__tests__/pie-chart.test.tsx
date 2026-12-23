@@ -169,12 +169,13 @@ describe("PieChart", () => {
   ])(
     "with labels on, $n slices: legend shown is $shown, and the centre follows (#2227)",
     ({ n, shown }) => {
+      Object.assign(measured, { width: 400, height: 400 });
       render(<PieChart data={slices(n)} donut showLegend />);
       const opt = mockSetOption.mock.calls[0][0];
       expect(opt.series[0].labelLayout).toEqual({ hideOverlap: true });
       expect(opt.legend !== undefined).toBe(shown);
       expect(opt.series[0].center[1]).toBe(shown ? "45%" : "50%");
-      expect(opt.graphic[0].top).toBe(shown ? "42%" : "middle");
+      expect(opt.graphic[0].y).toBe(shown ? 180 : 200);
     },
   );
 

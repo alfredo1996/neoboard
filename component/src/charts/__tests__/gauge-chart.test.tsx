@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GaugeChart } from "../gauge-chart";
 import { CHART_FONT_FAMILY, TODAY_LINE_COLOR, TRACK_COLOR } from "../theme";
+import { getPaletteColors } from "../palettes";
 
 // echarts/charts, echarts/components, echarts/renderers are mocked globally
 // in vitest.setup.ts. Only echarts/core is mocked here to capture setOption.
@@ -358,5 +359,30 @@ describe("GaugeChart", () => {
     expect(series.detail.show).toBe(true);
     expect(series.detail.fontSize).toBe(18);
     expect(series.title.show).toBe(false);
+  });
+});
+
+describe("GaugeChart palette (#2792)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(mockSize, { width: 400, height: 300 });
+  });
+  const arc = () =>
+    mockSetOption.mock.calls.at(-1)![0].series[0].progress.itemStyle.color;
+
+  it("colours the arc from the chosen palette", () => {
+    render(<GaugeChart data={sampleData} colorPalette="warm" />);
+    expect(arc()).toBe(getPaletteColors("warm")![0]);
+  });
+
+  it("lets a rule's colour win over the palette", () => {
+    render(
+      <GaugeChart
+        data={sampleData}
+        colorPalette="warm"
+        stylingRules={[{ id: "r", operator: ">", value: 10, color: "#123456" }]}
+      />,
+    );
+    expect(arc()).toBe("#123456");
   });
 });

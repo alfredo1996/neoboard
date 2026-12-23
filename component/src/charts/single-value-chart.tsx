@@ -1,3 +1,4 @@
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useFormatLocale } from "../lib/format-locale";
 import { ChartErrorCard } from "./chart-error-card";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,128 @@ export interface SingleValueChartProps {
   error?: Error | null;
 }
 
+// Below this the figure stops shrinking, and what does not fit is cut.
+const MIN_FIGURE_PX = 14;
+
+/** The card around the chart: the first ancestor that clips or scrolls. */
+function clippingAncestor(element: Element) {
+  for (let el = element.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY && overflowY !== "visible") return el;
+  }
+  return null;
+}
+
+/**
+ * The largest size, from the class's down to the floor, at which the figure is
+ * no wider than its box and ends above the bottom of the card and of its fill.
+ */
+function fitFigure(figure: HTMLElement, boxes: Element[]) {
+  const lines = figure.parentElement!;
+  const inside = (element: Element) => {
+    // The figure's bottom padding holds descenders in its clip, and no text.
+    const spare =
+      element === figure
+        ? Number.parseFloat(getComputedStyle(figure).paddingBottom) || 0
+        : 0;
+    const bottom = element.getBoundingClientRect().bottom - spare;
+    return boxes.every(
+      (box) => bottom <= box.getBoundingClientRect().bottom + 0.5,
+    );
+  };
+  const fits = (bottom: Element) =>
+    figure.scrollWidth <= figure.clientWidth && inside(bottom);
+  figure.style.fontSize = "";
+  figure.style.lineHeight = "";
+  figure.style.whiteSpace = "";
+  if (fits(lines)) return;
+  // Some size classes fix the line height, so a shrunk figure's line scales
+  // with the font: at 1.1, or the class's own where that is tighter.
+  const type = getComputedStyle(figure);
+  const size = Number.parseFloat(type.fontSize);
+  const leading = Math.min(
+    1.1,
+    Number.parseFloat(type.lineHeight) / size || 1.1,
+  );
+  const setSize = (px: number) => {
+    figure.style.fontSize = `${px}px`;
+    figure.style.lineHeight = `${leading}`;
+  };
+  let high = Math.floor(size);
+  setSize(MIN_FIGURE_PX);
+  // Lines that do not fit even now cannot be helped by a smaller figure.
+  const bottom = inside(lines) ? lines : figure;
+  // Searched, not scaled: wrapped text does not shrink in proportion.
+  let low = MIN_FIGURE_PX;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    setSize(mid);
+    if (fits(bottom)) low = mid;
+    else high = mid - 1;
+  }
+  setSize(low);
+  // A number's unit must not wrap out of sight: on one line it ends in an
+  // ellipsis instead. A text value has no child element, and wraps.
+  if (figure.firstElementChild && !fits(bottom)) {
+    figure.style.whiteSpace = "nowrap";
+  }
+}
+
+function refit(figure: HTMLElement) {
+  // A coloured fill ends above the card, and the text must stay on it.
+  const boxes = [
+    clippingAncestor(figure),
+    figure.closest("[data-filled]"),
+  ].filter((box) => box !== null);
+  // Measured a pixel narrow: scrollWidth is whole pixels, and text a fraction
+  // of one too wide gets an ellipsis it does not report.
+  figure.style.marginRight = "1px";
+  fitFigure(figure, boxes);
+  figure.style.marginRight = "";
+}
+
+/**
+ * Shrinks a figure until it fits (#2792). Measured on the element, so it holds
+ * for wrapped text, every size class and every font; a one-row card ends up
+ * with one line when that is the first size that fits. Returns the figure's ref.
+ */
+function useFitFigure() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  // Once per figure element: a resize, or the card shown again.
+  const attach = useCallback((figure: HTMLDivElement | null) => {
+    if (!figure) return;
+    ref.current = figure;
+    // A frame later: resizing the observed element inside the callback raises
+    // "ResizeObserver loop completed with undelivered notifications".
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => refit(figure));
+    });
+    observer.observe(figure);
+    // The card's height can change while the figure's box does not.
+    const card = clippingAncestor(figure);
+    if (card) observer.observe(card);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      ref.current = null;
+    };
+  }, []);
+  // After every render: the lines under the figure change its room too.
+  useLayoutEffect(() => {
+    const figure = ref.current;
+    if (!figure) return;
+    refit(figure);
+    // A web font that arrives late is wider than the fallback it replaces. Read
+    // after the fit, whose layout is what starts a font's load.
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => refit(figure));
+    }
+  });
+  return attach;
+}
+
 /**
  * Single-value display for KPIs and summary metrics.
  * Pure HTML/CSS -- does not use ECharts.
@@ -70,16 +193,10 @@ function SingleValueChart({
   error = null,
 }: SingleValueChartProps) {
   const locale = useFormatLocale();
-  if (error) {
-    return (
-      <ChartErrorCard className={cn("min-h-[120px]", className)}>
-        {error.message}
-      </ChartErrorCard>
-    );
-  }
 
   let displayValue: string | number | null;
-  if (typeof value === "number") {
+  // A failed query's value is not shown, and `format` may throw on it.
+  if (typeof value === "number" && !error) {
     if (format) {
       displayValue = format(value);
     } else {
@@ -91,6 +208,39 @@ function SingleValueChart({
     }
   } else {
     displayValue = value;
+  }
+
+  const figureText =
+    value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
+  // A number is one word, with whatever is attached to it without a space; the
+  // rest of the prefix and suffix, and a text value, wrap at their spaces.
+  let figureParts: React.ReactNode = figureText;
+  if (typeof value === "number") {
+    const head = prefix ?? "";
+    const tail = suffix ?? "";
+    const from = head.lastIndexOf(" ") + 1;
+    const space = tail.indexOf(" ");
+    const to = space < 0 ? tail.length : space;
+    figureParts = (
+      <>
+        {head.slice(0, from)}
+        <span className="whitespace-nowrap">
+          {head.slice(from)}
+          {displayValue}
+          {tail.slice(0, to)}
+        </span>
+        {tail.slice(to)}
+      </>
+    );
+  }
+  const figureRef = useFitFigure();
+
+  if (error) {
+    return (
+      <ChartErrorCard className={cn("min-h-[120px]", className)}>
+        {error.message}
+      </ChartErrorCard>
+    );
   }
 
   // A compact figure ("$3.3M") prints its full value underneath (#2228).
@@ -154,6 +304,7 @@ function SingleValueChart({
         className,
       )}
       data-testid="single-value-chart"
+      data-filled={bgColor ? true : undefined}
       style={
         bgColor ? { backgroundColor: bgColor, color: autoContrast } : undefined
       }
@@ -164,8 +315,13 @@ function SingleValueChart({
         ) : (
           <>
             <div
+              ref={figureRef}
+              title={figureText || undefined}
               className={cn(
                 valueSizeClass,
+                // The padding keeps descenders inside the clipped box; the
+                // margin takes it back out of the layout.
+                "overflow-hidden text-ellipsis py-[0.15em] -my-[0.15em]",
                 "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
@@ -178,29 +334,25 @@ function SingleValueChart({
                   <span className="sr-only">No value</span>
                 </>
               ) : (
-                <>
-                  {prefix}
-                  {displayValue}
-                  {suffix}
-                </>
+                figureParts
               )}
             </div>
-            {fullValue &&
-              fullValue !== `${prefix ?? ""}${displayValue}${suffix ?? ""}` && (
-                <div
-                  className={cn(
-                    "mt-1 text-xs tabular-nums",
-                    !fullLineColor && "text-muted-foreground",
-                  )}
-                  style={
-                    fullLineColor
-                      ? { color: fullLineColor, opacity: 0.7 }
-                      : undefined
-                  }
-                >
-                  {fullValue}
-                </div>
-              )}
+            {fullValue && fullValue !== figureText && (
+              <div
+                title={fullValue}
+                className={cn(
+                  "mt-1 truncate text-xs tabular-nums",
+                  !fullLineColor && "text-muted-foreground",
+                )}
+                style={
+                  fullLineColor
+                    ? { color: fullLineColor, opacity: 0.7 }
+                    : undefined
+                }
+              >
+                {fullValue}
+              </div>
+            )}
             {trend && (
               <div className={cn("mt-1 text-sm", trendColor)}>
                 {trendArrow} {trend.label}
