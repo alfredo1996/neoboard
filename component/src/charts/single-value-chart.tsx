@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useFormatLocale } from "../lib/format-locale";
 import { ChartErrorCard } from "./chart-error-card";
 import { cn } from "@/lib/utils";
@@ -69,21 +69,35 @@ function clippingAncestor(element: Element) {
  */
 function fitFigure(figure: HTMLElement, boxes: Element[]) {
   const lines = figure.parentElement!;
-  const inside = (element: Element) =>
-    boxes.every(
-      (box) =>
-        element.getBoundingClientRect().bottom <=
-        box.getBoundingClientRect().bottom + 0.5,
+  const inside = (element: Element) => {
+    // The figure's bottom padding holds descenders in its clip, and no text.
+    const spare =
+      element === figure
+        ? Number.parseFloat(getComputedStyle(figure).paddingBottom) || 0
+        : 0;
+    const bottom = element.getBoundingClientRect().bottom - spare;
+    return boxes.every(
+      (box) => bottom <= box.getBoundingClientRect().bottom + 0.5,
     );
+  };
   const fits = (bottom: Element) =>
     figure.scrollWidth <= figure.clientWidth && inside(bottom);
+  figure.style.fontSize = "";
+  figure.style.lineHeight = "";
+  if (fits(lines)) return;
+  // Some size classes fix the line height, so a shrunk figure's line scales
+  // with the font: at 1.1, or the class's own where that is tighter.
+  const type = getComputedStyle(figure);
+  const size = Number.parseFloat(type.fontSize);
+  const leading = Math.min(
+    1.1,
+    Number.parseFloat(type.lineHeight) / size || 1.1,
+  );
   const setSize = (px: number) => {
     figure.style.fontSize = `${px}px`;
+    figure.style.lineHeight = `${leading}`;
   };
-
-  figure.style.fontSize = "";
-  if (fits(lines)) return;
-  let high = Math.floor(Number.parseFloat(getComputedStyle(figure).fontSize));
+  let high = Math.floor(size);
   setSize(MIN_FIGURE_PX);
   // Lines that do not fit even now cannot be helped by a smaller figure.
   const bottom = inside(lines) ? lines : figure;
@@ -98,48 +112,59 @@ function fitFigure(figure: HTMLElement, boxes: Element[]) {
   setSize(low);
 }
 
+function refit(figure: HTMLElement) {
+  // A coloured fill ends above the card, and the text must stay on it.
+  const boxes = [
+    clippingAncestor(figure),
+    figure.closest("[data-filled]"),
+  ].filter((box) => box !== null);
+  // Measured a pixel narrow: scrollWidth is whole pixels, and text a fraction
+  // of one too wide gets an ellipsis it does not report.
+  figure.style.marginRight = "1px";
+  fitFigure(figure, boxes);
+  figure.style.marginRight = "";
+}
+
 /**
  * Shrinks a figure until it fits (#2792). Measured on the element, so it holds
  * for wrapped text, every size class and every font; a one-row card ends up
- * with one line when that is the first size that fits.
+ * with one line when that is the first size that fits. Returns the figure's ref.
  */
 function useFitFigure() {
-  const ref = useRef<HTMLDivElement>(null);
-  // After every render: the lines under the figure change its room too.
-  useLayoutEffect(() => {
-    const figure = ref.current;
+  const ref = useRef<HTMLDivElement | null>(null);
+  // Once per figure element: a resize, or the card shown again.
+  const attach = useCallback((figure: HTMLDivElement | null) => {
     if (!figure) return;
-    const card = clippingAncestor(figure);
-    // A coloured fill ends above the card, and the text must stay on it.
-    const boxes = [card, figure.closest("[data-filled]")].filter(
-      (box) => box !== null,
-    );
-    // Measured a pixel narrow: scrollWidth is whole pixels, and text a fraction
-    // of one too wide gets an ellipsis it does not report.
-    const fit = () => {
-      figure.style.marginRight = "1px";
-      fitFigure(figure, boxes);
-      figure.style.marginRight = "";
-    };
-    fit();
+    ref.current = figure;
     // A frame later: resizing the observed element inside the callback raises
     // "ResizeObserver loop completed with undelivered notifications".
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
+      frame = requestAnimationFrame(() => refit(figure));
     });
     observer.observe(figure);
     // The card's height can change while the figure's box does not.
+    const card = clippingAncestor(figure);
     if (card) observer.observe(card);
-    // A web font that arrives late is wider than the fallback it replaces.
-    void document.fonts?.ready.then(fit);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      ref.current = null;
     };
+  }, []);
+  // After every render: the lines under the figure change its room too.
+  useLayoutEffect(() => {
+    const figure = ref.current;
+    if (!figure) return;
+    refit(figure);
+    // A web font that arrives late is wider than the fallback it replaces. Read
+    // after the fit, whose layout is what starts a font's load.
+    if (document.fonts && document.fonts.status !== "loaded") {
+      void document.fonts.ready.then(() => refit(figure));
+    }
   });
-  return ref;
+  return attach;
 }
 
 /**
@@ -181,6 +206,27 @@ function SingleValueChart({
 
   const figureText =
     value === null ? "" : `${prefix ?? ""}${displayValue}${suffix ?? ""}`;
+  // A number is one word, with whatever is attached to it without a space; the
+  // rest of the prefix and suffix, and a text value, wrap at their spaces.
+  let figureParts: React.ReactNode = figureText;
+  if (typeof value === "number") {
+    const head = prefix ?? "";
+    const tail = suffix ?? "";
+    const from = head.lastIndexOf(" ") + 1;
+    const space = tail.indexOf(" ");
+    const to = space < 0 ? tail.length : space;
+    figureParts = (
+      <>
+        {head.slice(0, from)}
+        <span className="whitespace-nowrap">
+          {head.slice(from)}
+          {displayValue}
+          {tail.slice(0, to)}
+        </span>
+        {tail.slice(to)}
+      </>
+    );
+  }
   const figureRef = useFitFigure();
 
   if (error) {
@@ -270,8 +316,6 @@ function SingleValueChart({
                 // The padding keeps descenders inside the clipped box; the
                 // margin takes it back out of the layout.
                 "overflow-hidden text-ellipsis py-[0.15em] -my-[0.15em]",
-                // A number is one word; text wraps, and the size keeps it in the card.
-                typeof value === "number" && "whitespace-nowrap",
                 "font-display font-semibold tracking-tight tabular-nums group-data-[title-font=serif]/panel:font-serif",
               )}
               style={{ color: thresholdColor ?? autoContrast ?? undefined }}
@@ -284,11 +328,7 @@ function SingleValueChart({
                   <span className="sr-only">No value</span>
                 </>
               ) : (
-                <>
-                  {prefix}
-                  {displayValue}
-                  {suffix}
-                </>
+                figureParts
               )}
             </div>
             {fullValue && fullValue !== figureText && (

@@ -102,7 +102,8 @@ test("a list wraps and stays whole in a two-row card (#2792)", async ({
     await page.goto(`/${id}`);
     const figure = page.getByTitle(list, { exact: true });
     await expect(figure).toBeVisible({ timeout: 20_000 });
-    // How far the text reaches past the card that clips it, down or right.
+    // How far the text reaches past the card that clips it, down or right. As
+    // the component measures: the bottom padding only holds descenders.
     await expect
       .poll(() =>
         figure.evaluate((el) => {
@@ -112,6 +113,7 @@ test("a list wraps and stays whole in a two-row card (#2792)", async ({
           }
           return Math.max(
             el.getBoundingClientRect().bottom -
+              Number.parseFloat(getComputedStyle(el).paddingBottom) -
               card.getBoundingClientRect().bottom,
             el.scrollWidth - el.clientWidth,
           );

@@ -363,7 +363,10 @@ describe("GaugeChart", () => {
 });
 
 describe("GaugeChart palette (#2792)", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(mockSize, { width: 400, height: 300 });
+  });
   const arc = () =>
     mockSetOption.mock.calls.at(-1)![0].series[0].progress.itemStyle.color;
 

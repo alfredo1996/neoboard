@@ -12,7 +12,7 @@ describe("SingleValueChart", () => {
   // panel with data-title-font; the variant below reads it.
   it("switches the number to serif when the card's titles are serif", () => {
     render(<SingleValueChart value={42} />);
-    const number = screen.getByText("42");
+    const number = screen.getByTitle("42");
     expect(number).toHaveClass("font-display");
     expect(number).toHaveClass(
       "group-data-[title-font=serif]/panel:font-serif",
@@ -368,11 +368,23 @@ describe("SingleValueChart in a narrow card", () => {
     const figure = screen.getByTitle("$1234567");
     expect(figure.style.fontSize).toBe(fontSize);
     // Whatever still does not fit ends in an ellipsis, never a cut digit.
-    expect(figure).toHaveClass(
-      "overflow-hidden",
-      "text-ellipsis",
-      "whitespace-nowrap",
-    );
+    expect(figure).toHaveClass("overflow-hidden", "text-ellipsis");
+    expect(screen.getByText("$1234567")).toHaveClass("whitespace-nowrap");
+  });
+
+  // A worded prefix or suffix wraps at its own spaces; what is attached to the
+  // number without one does not come apart from it.
+  it.each([
+    ["", " orders", "1234"],
+    ["about $", "% off", "$1234%"],
+    ["US $ ", "/day each", "1234/day"],
+  ])("keeps only the number of '%s…%s' on one line", (prefix, suffix, word) => {
+    render(<SingleValueChart value={1234} prefix={prefix} suffix={suffix} />);
+    const figure = screen.getByTitle(`${prefix}1234${suffix}`.trim());
+    expect(figure).not.toHaveClass("whitespace-nowrap");
+    expect(figure.textContent).toBe(`${prefix}1234${suffix}`);
+    const number = figure.querySelector(".whitespace-nowrap");
+    expect(number?.textContent).toBe(word);
   });
 
   // Linux rounds each glyph's width per size, so text set at half the size is
@@ -431,6 +443,8 @@ describe("SingleValueChart in a narrow card", () => {
     height: number,
     below = 0,
     filled = height,
+    // The figure's bottom padding, in em.
+    padding = 0,
   ) {
     layout(box, textAt34);
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(box);
@@ -438,6 +452,7 @@ describe("SingleValueChart in a narrow card", () => {
       (el) =>
         ({
           fontSize: "34px",
+          paddingBottom: `${padding * (Number.parseFloat((el as HTMLElement).style.fontSize) || 34)}px`,
           overflowY: (el as HTMLElement).dataset.card ? "hidden" : "visible",
         }) as CSSStyleDeclaration,
     );
@@ -449,7 +464,8 @@ describe("SingleValueChart in a narrow card", () => {
         const figure = el.title ? el : (el.firstElementChild as HTMLElement);
         const px = Number.parseFloat(figure.style.fontSize) || 34;
         const lines = Math.ceil((textAt34 * px) / 34 / box);
-        const bottom = lines * px * 1.2 + (el.title ? 0 : below);
+        const leading = Number(figure.style.lineHeight) || 1.2;
+        const bottom = lines * px * leading + (el.title ? padding * px : below);
         return { bottom } as DOMRect;
       },
     );
@@ -460,16 +476,59 @@ describe("SingleValueChart in a narrow card", () => {
 
   it.each([
     ["a roomy card keeps the full size", 200, "", 0],
-    ["a one-row card takes the first size that fits", 49, "20px", 0],
-    ["the lines below share the height", 80, "25px", 20],
+    ["a one-row card takes the first size that fits", 49, "22px", 0],
+    ["the lines below share the height", 80, "27px", 20],
     // Nothing the figure does makes room for them.
-    ["lines that never fit leave the figure its own room", 80, "33px", 200],
+    ["lines that never fit leave the figure its own room", 80, "34px", 200],
     ["a card that fits no size stops at the floor", 10, "14px", 0],
   ])("%s", (_, height, fontSize, below) => {
     card(177, 300, height, below);
     inCard(<SingleValueChart value="23 December 2026" />);
     const figure = screen.getByTitle("23 December 2026");
     expect(figure.style.fontSize).toBe(fontSize);
+  });
+
+  // A class's line height is fixed (text-2xl), so a smaller font alone frees
+  // no room: the fitted figure's lines must scale with it.
+  it("tightens a shrunk figure's line, and only a shrunk one", () => {
+    card(177, 100, 38);
+    inCard(<SingleValueChart value="42" />);
+    const figure = screen.getByTitle("42");
+    expect([figure.style.fontSize, figure.style.lineHeight]).toEqual([
+      "34px",
+      "1.1",
+    ]);
+    vi.restoreAllMocks();
+    card(177, 100, 200);
+    inCard(<SingleValueChart value="43" />);
+    expect(screen.getByTitle("43").style.lineHeight).toBe("");
+  });
+
+  // text-5xl's line is 1: a shrunk figure must not get a taller one.
+  it("never loosens the line of a class that sets it tight", () => {
+    card(177, 100, 30);
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (el) =>
+        ({
+          fontSize: "34px",
+          lineHeight: "34px",
+          overflowY: (el as HTMLElement).dataset.card ? "hidden" : "visible",
+        }) as CSSStyleDeclaration,
+    );
+    inCard(<SingleValueChart value="42" />);
+    const figure = screen.getByTitle("42");
+    expect([figure.style.fontSize, figure.style.lineHeight]).toEqual([
+      "30px",
+      "1",
+    ]);
+  });
+
+  // The padding holds descenders inside the clip: it is not text to keep on
+  // the card.
+  it("does not shrink a figure for its own bottom padding", () => {
+    card(177, 100, 40, 200, 40, 0.15);
+    inCard(<SingleValueChart value="42" />);
+    expect(screen.getByTitle("42").style.fontSize).toBe("34px");
   });
 
   it("keeps the figure on its coloured fill", () => {
@@ -488,7 +547,7 @@ describe("SingleValueChart in a narrow card", () => {
         ]}
       />,
     );
-    expect(screen.getByTitle("42").style.fontSize).toBe("25px");
+    expect(screen.getByTitle("42").style.fontSize).toBe("27px");
   });
 
   // scrollWidth is whole pixels: a word 0.4px too wide reads as fitting, and
@@ -518,7 +577,7 @@ describe("SingleValueChart in a narrow card", () => {
     const ready = Promise.resolve();
     Object.defineProperty(document, "fonts", {
       configurable: true,
-      value: { ready },
+      value: { status: "loading", ready },
     });
     try {
       layout(300, 205);
@@ -532,6 +591,43 @@ describe("SingleValueChart in a narrow card", () => {
       expect(figure.style.fontSize).toBe("29px");
     } finally {
       Reflect.deleteProperty(document, "fonts");
+    }
+  });
+
+  // One observer for the figure's life and no wait for fonts that are in: a
+  // dashboard of KPIs re-renders often, and every fit forces a layout.
+  it("observes once and waits for no loaded font on a re-render", () => {
+    let observers = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor() {
+          observers += 1;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const ready = vi.fn();
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: {
+        status: "loaded",
+        get ready() {
+          ready();
+          return Promise.resolve();
+        },
+      },
+    });
+    try {
+      const { rerender } = render(<SingleValueChart value={1} />);
+      rerender(<SingleValueChart value={2} />);
+      rerender(<SingleValueChart value={3} />);
+      expect(observers).toBe(1);
+      expect(ready).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, "fonts");
+      vi.unstubAllGlobals();
     }
   });
 
