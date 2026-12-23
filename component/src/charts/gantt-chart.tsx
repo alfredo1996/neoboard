@@ -82,6 +82,17 @@ function formatDuration(ms: number): string {
 const DAY_MS = 86400000;
 
 /**
+ * Now, in whole hours: a time that moves at every refresh makes the option
+ * differ each time, which drops the open tooltip (#2777). Never before the axis
+ * start, `first`, or ECharts draws no line.
+ */
+function todayOnAxis(first: number): number {
+  const now = Date.now();
+  const hour = Math.floor(now / 3_600_000) * 3_600_000;
+  return hour < first && first <= now ? first : hour;
+}
+
+/**
  * Weekly tick times from local midnight of `first` through `last`, once the
  * span reaches two weeks (none below that). The step
  * widens in whole weeks until each label has MIN_LABEL_PX of `plot`, because
@@ -292,13 +303,6 @@ function GanttChart({
       return group;
     };
 
-    // Whole hours: a time that moves at every refresh makes the option differ
-    // each time, which drops the open tooltip (#2777). Never before the axis
-    // start, or ECharts draws no line.
-    const now = Date.now();
-    const hour = Math.floor(now / 3_600_000) * 3_600_000;
-    const today = hour < first && first <= now ? first : hour;
-
     const todayMarkLine = showTodayLine
       ? {
           markLine: {
@@ -319,7 +323,7 @@ function GanttChart({
               // The label inherited the line colour, so it went red too.
               color: TODAY_LINE_COLOR[dark ? "dark" : "light"],
             },
-            data: [{ xAxis: today }],
+            data: [{ xAxis: todayOnAxis(first) }],
           },
         }
       : {};
