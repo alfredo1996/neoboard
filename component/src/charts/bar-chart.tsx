@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
-import { BaseChart, useDarkMode } from "./base-chart";
+import { BaseChart, resolveSeriesPalette, useDarkMode } from "./base-chart";
 import type { BaseChartProps, BarChartDataPoint } from "./types";
 import { useContainerSize } from "@/hooks/useContainerSize";
 import { useFormatLocale } from "../lib/format-locale";
@@ -21,8 +21,24 @@ import {
   parseReferenceLines,
   highlight,
   buildMarkLineFromRefs,
+  refAxisExtent,
+  measureTextWidth,
+  readableLabelColor,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
+
+/** Hides a stacked bar's number when its segment cannot hold it (#2778). */
+function hideUnlessItFits({
+  rect,
+  labelRect,
+}: {
+  rect: { width: number; height: number };
+  labelRect: { width: number; height: number };
+}) {
+  return labelRect.width > rect.width || labelRect.height > rect.height
+    ? { fontSize: 0 }
+    : {};
+}
 
 export type BarStackMode = "none" | "stacked" | "percent";
 
@@ -97,6 +113,7 @@ function BarChart({
   const isPercent = stackMode === "percent";
   const isStacked = stackMode === "stacked" || isPercent;
   const dark = useDarkMode();
+  const { colorPalette } = rest;
   const locale = useFormatLocale();
   // Same marks, same identity: the app builds a fresh array per render.
   const selectedKey = JSON.stringify(highlighted ?? []);
@@ -165,7 +182,25 @@ function BarChart({
       name: compact ? undefined : isHorizontal ? xAxisLabel : yAxisLabel,
       nameLocation: "middle" as const,
       nameGap: 50,
+      ...refAxisExtent(refLines),
       ...(isPercent ? { max: 100 } : {}),
+    };
+
+    // On the card for a grouped bar; inside its own segment for a stacked one,
+    // where "outside" is the next segment (#2778).
+    const stackedPosition = isStacked ? ("inside" as const) : undefined;
+    const outsidePosition = isHorizontal
+      ? ("right" as const)
+      : ("top" as const);
+    const palette = resolveSeriesPalette(colorPalette);
+    // A number inside a segment has to read on that segment's own fill.
+    const onOwnFill = <T extends { itemStyle?: { color?: string } }>(
+      item: T,
+    ) => {
+      const fill = item.itemStyle?.color;
+      return isStacked && fill
+        ? { ...item, label: { color: readableLabelColor(fill) } }
+        : item;
     };
 
     // Same rounding for the tooltip and the value labels, so a bar never shows
@@ -196,18 +231,30 @@ function BarChart({
             ),
       },
       legend: buildLegend(effectiveShowLegend),
-      grid: isHorizontal
-        ? {
-            ...buildCompactGrid(compact, effectiveShowLegend),
-            // Level category labels fill the left gutter, and containLabel
-            // stops ECharts moving the axis name clear of them. Containing
-            // "all" moves the name past the labels and keeps it on the canvas
-            // (#1420).
-            containLabel: false,
-            outerBoundsMode: "same" as const,
-            outerBoundsContain: "all" as const,
-          }
-        : buildCompactGrid(compact, effectiveShowLegend),
+      grid: {
+        ...buildCompactGrid(compact, effectiveShowLegend),
+        // containLabel makes room for tick labels but not for the axis name,
+        // which fell off the card (#1420, #2778). Containing "all" moves the
+        // name past the labels and keeps it on the canvas.
+        containLabel: false,
+        outerBoundsMode: "same" as const,
+        outerBoundsContain: "all" as const,
+        // Room for the reference labels: above the plot, and on a horizontal
+        // bar half a label past the right end of the value axis.
+        ...(markLine ? { top: 20 } : {}),
+        ...(isHorizontal && markLine
+          ? {
+              right: Math.ceil(
+                Math.max(
+                  ...markLine.data.map(
+                    (d) => measureTextWidth(d.label.formatter, 12) / 2,
+                  ),
+                  16,
+                ),
+              ),
+            }
+          : {}),
+      },
       xAxis: isHorizontal ? valueAxis : categoryAxis,
       yAxis: isHorizontal ? categoryAxis : valueAxis,
       series: seriesKeys.map((key, idx) => ({
@@ -240,10 +287,10 @@ function BarChart({
               value: displayValue,
               ...(color ? { itemStyle: { color } } : {}),
             };
-            return highlight([point], selectedNames, dark)[0];
+            return onOwnFill(highlight([point], selectedNames, dark)[0]);
           }
           return color
-            ? { value: displayValue, itemStyle: { color } }
+            ? onOwnFill({ value: displayValue, itemStyle: { color } })
             : displayValue;
         }),
         stack: isStacked ? "total" : undefined,
@@ -254,10 +301,15 @@ function BarChart({
         label: effectiveShowValues
           ? {
               show: true,
-              position: isHorizontal ? ("right" as const) : ("top" as const),
+              position: stackedPosition ?? outsidePosition,
               formatter: labelFormatter,
+              ...(isStacked
+                ? { color: readableLabelColor(palette[idx % palette.length]) }
+                : {}),
             }
           : undefined,
+        labelLayout:
+          effectiveShowValues && isStacked ? hideUnlessItFits : undefined,
         emphasis: seriesKeys.length > 1 ? { focus: "series" as const } : {},
         // Attach reference lines to the first series only
         ...(idx === 0 && markLine ? { markLine } : {}),
@@ -286,6 +338,7 @@ function BarChart({
     enableDataZoom,
     compact,
     hideLegend,
+    colorPalette,
     // #1546: `width` is read via buildCategoryAxisLabel. Omitting it latched
     // the axis rotation to the width-0 fallback until an unrelated dep changed
     // identity.

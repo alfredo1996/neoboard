@@ -152,7 +152,8 @@ describe("buildMarkLineFromRefs axis anchoring (#1548)", () => {
   it("labels a vertical line unrotated, above the line", () => {
     const entry = buildMarkLineFromRefs([{ value: 50, label: "Target" }], "x")!
       .data[0];
-    expect(entry.label.position).toBe("end");
+    // The top end: the horizontal bar's category axis is inverse (#2778).
+    expect(entry.label.position).toBe("start");
     expect(entry.label.formatter).toBe("Target");
   });
 

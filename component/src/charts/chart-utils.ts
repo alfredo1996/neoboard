@@ -769,7 +769,7 @@ export function parseReferenceLines(
 interface MarkLineDatum {
   xAxis?: number;
   yAxis?: number;
-  label: { formatter: string; position: "insideEndTop" | "end" };
+  label: { formatter: string; position: "insideEndTop" | "start" };
   lineStyle: { color: string; type: "dashed" };
 }
 
@@ -784,7 +784,7 @@ interface MarkLineDatum {
  *
  * The label follows the axis because the line's orientation does.
  * `insideEndTop` renders rotated 90 degrees on a vertical line, so the X case
- * uses `end` — unrotated, just above the line. GanttChart has anchored on the
+ * uses an end point — unrotated, just above the line. GanttChart has anchored on the
  * value axis this way since it was written (gantt-chart.tsx).
  */
 export function buildMarkLineFromRefs(
@@ -800,7 +800,9 @@ export function buildMarkLineFromRefs(
       ...(onX ? { xAxis: line.value } : { yAxis: line.value }),
       label: {
         formatter: line.label ?? String(line.value),
-        position: onX ? "end" : "insideEndTop",
+        // "start" is the top: the horizontal bar's category axis is inverse,
+        // which flips a vertical markLine too (#2778).
+        position: onX ? "start" : "insideEndTop",
       },
       lineStyle: {
         color: line.color ?? "#888",
@@ -808,6 +810,18 @@ export function buildMarkLineFromRefs(
       },
     })),
   };
+}
+
+/**
+ * Value-axis options that stretch the extent to the reference values. ECharts
+ * ignores a markLine when it sizes an axis, so a target above the data was
+ * dropped (#2778). `dataMin`/`dataMax` join the data extent, so the axis
+ * still ends on a round tick.
+ */
+export function refAxisExtent(lines: ReferenceLine[]) {
+  if (!lines.length) return {};
+  const values = lines.map((line) => line.value);
+  return { dataMin: Math.min(...values), dataMax: Math.max(...values) };
 }
 
 /**

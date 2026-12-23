@@ -19,6 +19,8 @@ import {
   normalizeDecimalPlaces,
   parseReferenceLines,
   buildMarkLineFromRefs,
+  refAxisExtent,
+  measureTextWidth,
   isTimeSeriesData,
   buildCategoryAxisLabel,
   buildTimeAxisLabelFormatter,
@@ -102,6 +104,7 @@ function buildRulePieces(
   rules: StylingRule[],
   paramValues: Record<string, unknown> | undefined,
   fallback: string,
+  numbers: number[],
 ): RulePiece[] {
   const bounds = [
     ...new Set(
@@ -116,6 +119,17 @@ function buildRulePieces(
     ),
   ].sort((a, b) => a - b);
   if (!bounds.length) return [];
+  // ECharts 6.1.0 turns the gradient upright only when its first stop sits
+  // below its last one, so a lone bound painted the line upside down (#2778).
+  // A second bound a hair above it keeps them apart; "a hair" is relative to
+  // the data too, or it vanishes in the pixel arithmetic.
+  if (bounds.length === 1) {
+    const scale = numbers.reduce(
+      (max, n) => Math.max(max, Math.abs(n)),
+      Math.max(Math.abs(bounds[0]), 1),
+    );
+    bounds.push(bounds[0] + scale * 1e-9);
+  }
   const colourAt = (v: number) =>
     resolveItemColor(v, rules, paramValues) ?? fallback;
 
@@ -155,7 +169,7 @@ function resolveSeriesRuleColour(
     numbers.map((v) => resolveItemColor(v, rules, paramValues)),
   );
   if (colours.size <= 1) return { seriesColor: [...colours][0] };
-  const pieces = buildRulePieces(rules, paramValues, fallback());
+  const pieces = buildRulePieces(rules, paramValues, fallback(), numbers);
   if (!pieces.length) return {};
   const markPoints = pieces.some(
     (p, i) =>
@@ -213,15 +227,33 @@ function LineChart({
       seriesKeys.length,
       hideLegend,
     );
-    const markLine = buildMarkLineFromRefs(
-      parseReferenceLines(referenceLinesJson),
-    );
+    const refLines = parseReferenceLines(referenceLinesJson);
+    const markLine = buildMarkLineFromRefs(refLines);
     const xValues = data.map((d) => d.x);
     const useTimeAxis = isTimeSeriesData(xValues);
     const rightAxisSet = new Set(rightAxisSeries ?? []);
     const useDualAxis = rightAxisSet.size > 0;
     const useSampling =
       samplingThreshold > 0 && data.length > samplingThreshold;
+
+    // The reference lines hang on the first series, so its axis stretches.
+    const refAxisIndex = useDualAxis && rightAxisSet.has(seriesKeys[0]) ? 1 : 0;
+    // Room for the end labels, which sit past the last point (#2778).
+    const endLabelWidth = endLabel
+      ? Math.ceil(
+          Math.min(
+            Math.max(...seriesKeys.map((key) => measureTextWidth(key, 12))),
+            width / 4 || 100, // width is 0 until measured
+            100,
+          ),
+        )
+      : 0;
+    const endLabelRoom = endLabelWidth ? endLabelWidth + 8 : 0;
+    // A visible right axis moves past the end labels, which would otherwise
+    // cover its numbers; containLabel then counts that offset itself.
+    const rightAxisShown = useDualAxis && !compact;
+    const plainRight = compact ? 8 : 16;
+    const gridRight = rightAxisShown ? 56 : plainRight + endLabelRoom;
 
     const leftYAxis = {
       type: "value" as const,
@@ -230,6 +262,7 @@ function LineChart({
       nameGap: 50,
       axisLabel: { show: !compact },
       splitLine: { show: showGridLines },
+      ...(refAxisIndex === 0 ? refAxisExtent(refLines) : {}),
     };
     const rightYAxis = {
       type: "value" as const,
@@ -239,6 +272,8 @@ function LineChart({
       axisLabel: { show: !compact },
       // Only the left axis draws grid split lines to avoid visual clutter
       splitLine: { show: false },
+      offset: endLabelRoom,
+      ...(refAxisIndex === 1 ? refAxisExtent(refLines) : {}),
     };
 
     const visualMap: Array<{
@@ -279,7 +314,16 @@ function LineChart({
         smooth,
         step: stepped ? ("start" as const) : undefined,
         connectNulls,
-        endLabel: endLabel ? { show: true, formatter: "{a}" } : undefined,
+        endLabel: endLabel
+          ? {
+              show: true,
+              formatter: "{a}",
+              width: endLabelWidth,
+              overflow: "truncate" as const,
+            }
+          : undefined,
+        // Lines that end close together push their names apart.
+        labelLayout: endLabel ? { moveOverlap: "shiftY" as const } : undefined,
         lineStyle: { width: lineWidth, color: seriesColor },
         itemStyle: seriesColor ? { color: seriesColor } : undefined,
         showSymbol: showPoints || !!markPoints,
@@ -315,7 +359,9 @@ function LineChart({
         ...buildCompactGrid(compact, effectiveShowLegend),
         // Keep room for the y-axis labels; the legend is bottom-only (#1592).
         left: compact ? 8 : 48,
-        right: useDualAxis && !compact ? 56 : undefined,
+        right: gridRight,
+        // A reference label at the top of the axis needs room above the plot.
+        ...(markLine ? { top: 20 } : {}),
       },
       // Built as two literals rather than one object with ternaries: ECharts
       // discriminates the axis union on `type`, so a `"time" | "category"`
@@ -350,7 +396,7 @@ function LineChart({
               compact,
               zoom: enableDataZoom,
               // grid.left 48 + right (56 with a second axis, else 16)
-              insets: lineAxisInsets(compact, useDualAxis),
+              insets: lineAxisInsets(compact, useDualAxis) + endLabelRoom,
             }),
           },
       yAxis: useDualAxis ? [leftYAxis, rightYAxis] : leftYAxis,
