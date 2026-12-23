@@ -190,6 +190,18 @@ describe("substituteMarkdownParams (#2723)", () => {
     expect(links).toEqual(["/d"]);
   });
 
+  it("a value that starts an address cannot turn the next link into an image", () => {
+    const template = "[site]($param_x) see [doc]($param_y)";
+    const { links, images } = draw(template, {
+      x: "https://a.example/![",
+      y: "https://b.example",
+    });
+    expect(images).toEqual([]);
+    expect(links).toHaveLength(2);
+    expect(links[0]).toContain("https://a.example/%21");
+    expect(links[1]).toContain("https://b.example");
+  });
+
   it("keeps an empty value from joining a ] and a (", () => {
     const { links } = draw("[a]$param_x(https://evil.example)", { x: "" });
     expect(links).toEqual([]);

@@ -37,8 +37,9 @@ export function useCardParams(): Record<string, string> {
 
 const PLACEHOLDER = /\$(param_\w+)/g;
 
-/** Parentheses would end a link's address. */
-const noParens = (s: string) => s.replaceAll("(", "%28").replaceAll(")", "%29");
+/** Parentheses would end a link's address, and "![" would start an image. */
+const encodeMarks = (s: string) =>
+  s.replaceAll("!", "%21").replaceAll("(", "%28").replaceAll(")", "%29");
 
 /**
  * A link's or image's address. A value that starts it is a whole address and
@@ -50,7 +51,7 @@ function fillAddress(address: string, params: Record<string, string>): string {
     PLACEHOLDER,
     (placeholder, key: string, at: number) => {
       if (!Object.hasOwn(params, key)) return placeholder;
-      return noParens(
+      return encodeMarks(
         at === 0
           ? params[key].replace(/[\s\p{Cc}]/gu, encodeURIComponent)
           : encodeURIComponent(params[key]),
