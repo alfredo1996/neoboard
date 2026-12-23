@@ -825,6 +825,19 @@ export function refAxisExtent(lines: ReferenceLine[]) {
 }
 
 /**
+ * Where a value sits along a value axis that shows `values` and zero: 0 at the
+ * low end, 1 at the high end.
+ *
+ * ponytail: estimated from the data. ECharts rounds the last tick up, so the
+ * real spot is a little nearer zero; read the drawn axis if that ever matters.
+ */
+export function axisShare(values: number[]) {
+  const min = values.reduce((low, v) => Math.min(low, v), 0);
+  const max = values.reduce((high, v) => Math.max(high, v), 0);
+  return (value: number) => (value - min) / (max - min || 1);
+}
+
+/**
  * Return `color` at zero alpha, preserving its hue (#1244).
  *
  * Gradient fades must end on the same colour transparent — NOT on

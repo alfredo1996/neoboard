@@ -20,6 +20,7 @@ import {
   parseReferenceLines,
   buildMarkLineFromRefs,
   refAxisExtent,
+  axisShare,
   measureTextWidth,
   isTimeSeriesData,
   buildCategoryAxisLabel,
@@ -255,6 +256,27 @@ function LineChart({
     const plainRight = compact ? 8 : 16;
     const gridRight = rightAxisShown ? 56 : plainRight + endLabelRoom;
 
+    // ECharts pushes close names apart inside the canvas, not the plot: names
+    // of lines ending near the bottom would land on the ticks and the legend,
+    // so there the colliding ones drop out instead.
+    const axisOf = (key: string) =>
+      useDualAxis && rightAxisSet.has(key) ? 1 : 0;
+    const lowestEnd = endLabel
+      ? Math.min(
+          ...seriesKeys.map((key) => {
+            const values = seriesKeys
+              .filter((other) => axisOf(other) === axisOf(key))
+              .flatMap((other) => data.map((d) => Number(d[other]) || 0));
+            return axisShare(values)(Number(data.at(-1)?.[key]) || 0);
+          }),
+        )
+      : 0;
+    // 20px a name, over a plot about 60px shorter than the card.
+    const endLabelLayout =
+      lowestEnd * (height - 60) >= seriesKeys.length * 20
+        ? { moveOverlap: "shiftY" as const }
+        : { hideOverlap: true };
+
     const leftYAxis = {
       type: "value" as const,
       name: compact ? undefined : yAxisLabel,
@@ -322,8 +344,7 @@ function LineChart({
               overflow: "truncate" as const,
             }
           : undefined,
-        // Lines that end close together push their names apart.
-        labelLayout: endLabel ? { moveOverlap: "shiftY" as const } : undefined,
+        labelLayout: endLabel ? endLabelLayout : undefined,
         lineStyle: { width: lineWidth, color: seriesColor },
         itemStyle: seriesColor ? { color: seriesColor } : undefined,
         showSymbol: showPoints || !!markPoints,
@@ -423,6 +444,7 @@ function LineChart({
     compact,
     hideLegend,
     width,
+    height,
     samplingThreshold,
     samplingMethod,
     dark,

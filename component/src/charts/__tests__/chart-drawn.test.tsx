@@ -248,6 +248,47 @@ describe("reference lines, as drawn (#2778)", () => {
     },
   );
 
+  const long = "Annual sustainability target agreed with the board for 2026";
+  const three = [
+    { label: "North America", value: 1200 },
+    { label: "Europe", value: 800 },
+    { label: "Asia", value: 300 },
+  ];
+
+  it.each([
+    [50, 380, 250],
+    [500, 380, 250],
+    [1150, 380, 250],
+    [500, 600, 300],
+    [500, 320, 220],
+  ])(
+    "horizontal bar: a long label at %i on %ix%i leaves the plot alone",
+    (value, width, height) => {
+      Object.assign(size, { width, height });
+      const bar = (referenceLines?: string) =>
+        draw(
+          <BarChart
+            data={three}
+            orientation="horizontal"
+            referenceLines={referenceLines}
+          />,
+        );
+      const plotWidth = ({ chart }: ReturnType<typeof draw>) =>
+        (chart.convertToPixel({ xAxisIndex: 0 }, 1200) as number) -
+        (chart.convertToPixel({ xAxisIndex: 0 }, 0) as number);
+      const plain = plotWidth(bar());
+      const drawn = bar(ref(value, long));
+      expect(plotWidth(drawn)).toBeGreaterThan(plain - 8);
+      const label = drawn.texts.find((t) => t.text.startsWith("Annual"))!;
+      expect(inside(label)).toBe(true);
+      expect(
+        drawn.texts.filter((a) =>
+          drawn.texts.some((b) => a !== b && overlap(a, b)),
+        ),
+      ).toEqual([]);
+    },
+  );
+
   const low = [
     { x: "a", y: 3500 },
     { x: "b", y: 100 },
@@ -329,6 +370,37 @@ describe("line end labels, as drawn (#2778)", () => {
     for (const box of names) {
       expect(inside(box), box.text).toBe(true);
       expect(texts.filter((t) => t !== box && overlap(t, box))).toEqual([]);
+    }
+  });
+});
+
+describe("line end labels near the bottom, as drawn (#2778)", () => {
+  const days = ["2024-01-01", "2024-01-02", "2024-01-03"];
+
+  it.each([
+    ["time axis", days, 2, 600, 300],
+    ["category axis, over the legend", ["a", "b", "c"], 5, 380, 250],
+  ])("cover no tick and no legend entry: %s", (_n, xs, count, w, h) => {
+    Object.assign(size, { width: w, height: h });
+    // Every series falls from near 100 to near 0.
+    const data = xs.map((x, row) => ({
+      x,
+      ...Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [
+          `Series ${i}`,
+          row === xs.length - 1 ? i : 100 - i,
+        ]),
+      ),
+    }));
+    const { texts } = draw(<LineChart data={data} endLabel />);
+    const names = texts.filter((t) => t.text.startsWith("Series"));
+    // Legend entries and end labels share their text; one end name stays.
+    expect(names.length).toBeGreaterThan(count);
+    for (const box of names) {
+      expect(
+        texts.filter((t) => t !== box && overlap(t, box)),
+        box.text,
+      ).toEqual([]);
     }
   });
 });

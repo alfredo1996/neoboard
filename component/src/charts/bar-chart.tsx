@@ -22,7 +22,7 @@ import {
   highlight,
   buildMarkLineFromRefs,
   refAxisExtent,
-  measureTextWidth,
+  axisShare,
   readableLabelColor,
 } from "./chart-utils";
 import type { StylingRule } from "./styling-rule";
@@ -186,6 +186,40 @@ function BarChart({
       ...(isPercent ? { max: 100 } : {}),
     };
 
+    // A horizontal bar's reference label hangs from its line towards the middle
+    // of the axis, so it takes no room off either end of the plot (#2778).
+    const rowValues = data.flatMap((d) => {
+      const values = seriesKeys.map((key) => Number(d[key]) || 0);
+      return isStacked
+        ? [
+            values.reduce((sum, v) => sum + Math.max(v, 0), 0),
+            values.reduce((sum, v) => sum + Math.min(v, 0), 0),
+          ]
+        : values;
+    });
+    const share = axisShare([
+      ...(isPercent ? [100] : rowValues),
+      ...refLines.map((line) => line.value),
+    ]);
+    const placedMarkLine =
+      markLine && isHorizontal
+        ? {
+            ...markLine,
+            data: markLine.data.map((d) => ({
+              ...d,
+              label: {
+                ...d.label,
+                align:
+                  share(d.xAxis!) > 0.5
+                    ? ("right" as const)
+                    : ("left" as const),
+                width: Math.round(width / 3) || 100, // 0 until measured
+                overflow: "truncate" as const,
+              },
+            })),
+          }
+        : markLine;
+
     // On the card for a grouped bar; inside its own segment for a stacked one,
     // where "outside" is the next segment (#2778).
     const stackedPosition = isStacked ? ("inside" as const) : undefined;
@@ -239,21 +273,8 @@ function BarChart({
         containLabel: false,
         outerBoundsMode: "same" as const,
         outerBoundsContain: "all" as const,
-        // Room for the reference labels: above the plot, and on a horizontal
-        // bar half a label past the right end of the value axis.
+        // Room for the reference labels above the plot.
         ...(markLine ? { top: 20 } : {}),
-        ...(isHorizontal && markLine
-          ? {
-              right: Math.ceil(
-                Math.max(
-                  ...markLine.data.map(
-                    (d) => measureTextWidth(d.label.formatter, 12) / 2,
-                  ),
-                  16,
-                ),
-              ),
-            }
-          : {}),
       },
       xAxis: isHorizontal ? valueAxis : categoryAxis,
       yAxis: isHorizontal ? categoryAxis : valueAxis,
@@ -312,7 +333,7 @@ function BarChart({
           effectiveShowValues && isStacked ? hideUnlessItFits : undefined,
         emphasis: seriesKeys.length > 1 ? { focus: "series" as const } : {},
         // Attach reference lines to the first series only
-        ...(idx === 0 && markLine ? { markLine } : {}),
+        ...(idx === 0 && placedMarkLine ? { markLine: placedMarkLine } : {}),
       })),
     };
   }, [
