@@ -673,9 +673,9 @@ function GraphChartInner({
   // relationship's alone. A pointer that travelled was panning, not clicking.
   const pressRef = useRef({ x: 0, y: 0 });
   const handleNameClick = (event: React.MouseEvent) => {
-    const id = (event.target as Element)
-      .closest("[data-rel-caption]")
-      ?.getAttribute("data-rel-caption");
+    const id = (event.target as Element).closest<HTMLElement>(
+      "[data-rel-caption]",
+    )?.dataset.relCaption;
     if (!id) return;
     event.stopPropagation();
     const { x, y } = pressRef.current;

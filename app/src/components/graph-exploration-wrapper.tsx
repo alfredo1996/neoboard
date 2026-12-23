@@ -174,7 +174,7 @@ function toItems(props: Record<string, unknown> | undefined): PropertyItem[] {
 }
 
 function count(n: number, one: string): string {
-  return `${n} ${n === 1 ? one : `${one}s`}`;
+  return n === 1 ? `1 ${one}` : `${n} ${one}s`;
 }
 
 /** An edge's id: its own, else the id the chart gives it by position. */
