@@ -2123,16 +2123,22 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
       `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: $neodash_a}) YIELD value RETURN value", {neodash_a: $neodash_a})`,
       `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
     ],
+    [
+      "the sub-query returns a column of the same name",
+      'CALL apoc.cypher.run("RETURN $neodash_a AS neodash_a", {neodash_a: $neodash_a}) YIELD value RETURN value.neodash_a AS a',
+      'CALL apoc.cypher.run("RETURN $param_a AS neodash_a", {param_a: $param_a}) YIELD value RETURN value.neodash_a AS a',
+    ],
+    [
+      "a comment reads it as a property",
+      "CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: 1}) // see m.neodash_a",
+      "CALL apoc.cypher.run('RETURN $param_a', {param_a: 1}) // see m.neodash_a",
+    ],
   ])("renames the key with the parameter: %s", (_n, query, expected) => {
     expect(convert(query)).toBe(expected);
   });
 
   it.each([
     ["no string reads it", "RETURN {neodash_a: $neodash_a} AS m"],
-    [
-      "the key is read as a property",
-      "WITH {neodash_a: 1} AS m RETURN m.neodash_a, '$neodash_a'",
-    ],
     ["the key is in a comment", "RETURN '$neodash_a' // {neodash_a: 1}"],
     ["the key is data in a string", "RETURN '$neodash_a', '{neodash_a: 1}'"],
     [
@@ -2142,6 +2148,34 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
     ["the name is no map key", "MATCH (neodash_a) RETURN '$neodash_a'"],
   ])("leaves the key alone when %s", (_n, query) => {
     expect(convert(query)).toBe(query.replaceAll("$neodash_", "$param_"));
+  });
+
+  it("imports a string of many escaped quotes", () => {
+    const query = 'RETURN "' + '\\"'.repeat(5000) + ' $neodash_a"';
+    expect(convert(query)).toBe(query.replace("$neodash_a", "$param_a"));
+  });
+
+  it("reads thousands of names in one pass", () => {
+    const names = Array.from({ length: 8000 }, (_, i) => `$neodash_p${i}`);
+    const before = process.cpuUsage();
+    convert(`RETURN '${names.join(" ")}'`);
+    // One pass per name took about 5 s of CPU.
+    expect(process.cpuUsage(before).user).toBeLessThan(2_000_000);
+  });
+
+  it("renames the key of a selector's typed text", () => {
+    const report = makeReport({
+      type: "select",
+      query:
+        'CALL apoc.cypher.run("RETURN 1 AS value WHERE $input <> 1", {input: $input}) YIELD value RETURN value',
+      settings: { parameterName: "neodash_a" },
+    });
+    const [widget] = convertNeoDash(makeNeoDash([report])).layout.pages[0]
+      .widgets;
+    expect(widget.settings?.chartOptions).toMatchObject({
+      seedQuery:
+        'CALL apoc.cypher.run("RETURN 1 AS value WHERE $param_search <> 1", {param_search: $param_search}) YIELD value RETURN value',
+    });
   });
 
   it("renames the key again when a number becomes the range's upper bound", () => {
@@ -2225,16 +2259,28 @@ describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
   });
 
   it.each([
-    ["an integer beyond 2^53", int(0, 2 ** 30)],
-    ["a point", { x: 1, y: 2, srid: int(4326) }],
+    ["a map", { foo: 1 }, { foo: 1 }],
+    ["a list of maps", [{ name: "x" }], [{ name: "x" }]],
     [
-      "a duration",
-      { months: int(1), days: int(0), seconds: int(0), nanoseconds: int(0) },
+      "the integers and dates inside a map",
+      { n: int(1), since: date(), none: {} },
+      { n: 1, since: "2025-05-30", none: {} },
     ],
-    ["no such month", { year: 2025, month: 13, day: 1 }],
-    ["a list holding one", [1, { foo: 1 }]],
-  ])("leaves %s out and says so", (_n, value) => {
+    ["a point", { x: 1, y: 2, srid: int(4326) }, { x: 1, y: 2, srid: 4326 }],
+  ])("keeps %s as the default", (_n, value, expected) => {
     const { opts, notes } = convert(value);
+    expect(opts.defaultValue).toEqual(expected);
+    expect(notes).not.toContain("could not be imported");
+  });
+
+  it.each([
+    ["an integer beyond 2^53", int(0, 2 ** 30), "select"],
+    ["a map holding one", { n: int(0, 2 ** 30) }, "select"],
+    ["a list holding one", [1, int(0, 2 ** 30)], "multi-select"],
+    ["a list holding no value", [1, {}], "multi-select"],
+  ])("leaves %s out and says so", (_n, value, type) => {
+    const { opts, notes } = convert(value);
+    expect(opts.parameterType).toBe(type);
     expect(opts.defaultValue).toBeUndefined();
     expect(opts.optional).toBeUndefined();
     expect(notes).toContain("$param_a");

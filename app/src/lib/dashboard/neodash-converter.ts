@@ -70,17 +70,26 @@ const NOT_CODE = new RegExp(
 
 const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
 
+/** Sub-queries inside sub-queries whose maps are still read. */
+const MAX_SUBQUERY_DEPTH = 3;
+
 /**
- * Rename a map key with its parameter (#2750): `apoc.cypher.run` and
+ * Rename map keys with their parameters (#2750): `apoc.cypher.run` and
  * `apoc.when` take `{name: $name}` and read `$name` in a string. A key is
- * renamed only when a string of the query reads `$key`, and never when the
- * query also reads it as a property (`m.key`).
+ * renamed only when a string of the query reads `$key`.
  */
-function renameMapKey(query: string, key: string, renamed: string): string {
-  const read = new RegExp(String.raw`\$${key}(?!\w)`);
+function renameMapKeys(
+  query: string,
+  renamed: (key: string) => string | undefined,
+  depth = 0,
+): string {
   const spans = query.split(NOT_CODE);
-  if (!spans.some((s) => isString(s) && read.test(s))) return query;
-  if (new RegExp(String.raw`\.\s*${key}(?!\w)`).test(query)) return query;
+  const read = new Set(
+    spans
+      .filter(isString)
+      .flatMap((s) => Array.from(s.matchAll(/\$(\w+)/g), (m) => m[1])),
+  );
+  if (read.size === 0) return query;
   // Odd spans are not code: blanked (a comment) or filled (the rest) in place,
   // so only a key in code is found, at its own offset.
   const code = spans
@@ -89,18 +98,30 @@ function renameMapKey(query: string, key: string, renamed: string): string {
       return (s.startsWith("/") ? " " : "_").repeat(s.length);
     })
     .join("");
-  const keys = new RegExp(String.raw`${key}(?<=[{,]\s*${key})(?=\s*:)`, "g");
   let out = "";
   let from = 0;
-  for (const { index } of code.matchAll(keys)) {
-    out += query.slice(from, index) + renamed;
-    from = index + key.length;
+  for (const m of code.matchAll(/([{,]\s*)(\w+)(?=\s*:)/g)) {
+    const [, before, key] = m;
+    const to = read.has(key) ? renamed(key) : undefined;
+    if (!to) continue;
+    const at = m.index + before.length;
+    out += query.slice(from, at) + to;
+    from = at + key.length;
   }
   out += query.slice(from);
+  if (depth === MAX_SUBQUERY_DEPTH) return out;
   // A sub-query in a string can pass a map on to its own sub-query.
   // ponytail: its strings must use the other quote; `\"` inside is not read.
   return out.replaceAll(NOT_CODE, (s) =>
-    isString(s) ? s[0] + renameMapKey(s.slice(1), key, renamed) : s,
+    isString(s) ? s[0] + renameMapKeys(s.slice(1), renamed, depth + 1) : s,
+  );
+}
+
+/** `$from` becomes `$to`, and so does the map key that passes it on. */
+function renameParam(query: string, from: string, to: string): string {
+  return renameMapKeys(query, (k) => (k === from ? to : undefined)).replaceAll(
+    new RegExp(String.raw`\$${from}(?!\w)`, "g"),
+    `$$${to}`,
   );
 }
 
@@ -109,14 +130,9 @@ function renameMapKey(query: string, key: string, renamed: string): string {
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  const names = new Set(
-    Array.from(query.matchAll(/\$neodash_(\w+)/g), (m) => m[1]),
-  );
-  let out = query;
-  for (const name of names) {
-    out = renameMapKey(out, `neodash_${name}`, `param_${name}`);
-  }
-  return out.replaceAll("$neodash_", "$param_");
+  return renameMapKeys(query, (k) =>
+    k.startsWith("neodash_") ? "param_" + k.slice(8) : undefined,
+  ).replaceAll("$neodash_", "$param_");
 }
 
 // ---------------------------------------------------------------------------
@@ -500,9 +516,10 @@ function convertSelector(
     (parameterType === "select" || parameterType === "multi-select") &&
     query?.trim()
   ) {
-    chartOptions.seedQuery = convertParamSyntax(query).replaceAll(
-      /\$input(?!\w)/g,
-      "$$param_search",
+    chartOptions.seedQuery = renameParam(
+      convertParamSyntax(query),
+      "input",
+      "param_search",
     );
     chartOptions.searchable = true;
   }
@@ -862,12 +879,7 @@ function rewriteWidgetParams(
   from: string,
   to: string,
 ): void {
-  const ref = new RegExp(String.raw`\$param_${from}(?!\w)`, "g");
-  const rename = (q: string) =>
-    renameMapKey(q, `param_${from}`, `param_${to}`).replaceAll(
-      ref,
-      `$$param_${to}`,
-    );
+  const rename = (q: string) => renameParam(q, `param_${from}`, `param_${to}`);
   if (w.query) w.query = rename(w.query);
   const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
   if (!opts) return;
@@ -970,16 +982,21 @@ function carryOwnDefaults(
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
+/** An integer as NeoDash saves it: `{low, high}`, two 32-bit halves. */
+const isSavedInteger = (v: unknown): v is { low: number; high: number } =>
+  isRecord(v) &&
+  Object.keys(v).length === 2 &&
+  typeof v.low === "number" &&
+  typeof v.high === "number";
+
 /**
- * A number, or an integer as NeoDash saves it (`{low, high}`, two 32-bit
- * halves). Undefined for anything else, or one too large for a number.
+ * A number, or a saved integer. Undefined for anything else, or one too large
+ * for a number.
  */
 function readInteger(v: unknown): number | undefined {
   if (typeof v === "number") return v;
-  if (!isRecord(v) || Object.keys(v).length !== 2) return undefined;
-  const { low, high } = v;
-  if (typeof low !== "number" || typeof high !== "number") return undefined;
-  const n = high * 2 ** 32 + (low >>> 0);
+  if (!isSavedInteger(v)) return undefined;
+  const n = v.high * 2 ** 32 + (v.low >>> 0);
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
@@ -1002,21 +1019,46 @@ interface SavedValue {
   type?: ParameterSelectType;
   /** Saved as `{}`, no value: the selector sends `null` while empty (#2751). */
   optional?: true;
-  /** A shape NeoBoard cannot hold: left out, and said. */
+  /** Holds something NeoBoard cannot: left out, and said. */
   unknown?: true;
   /** A datetime whose time of day a Date selector cannot hold. */
   timeDropped?: true;
 }
 
-function readList(items: unknown[]): SavedValue {
-  const read = items.map(readSaved);
-  if (read.some((r) => r.unknown || r.optional)) {
-    return { value: undefined, unknown: true };
-  }
+/** The values read from a list or a map, as one. */
+function combine(read: SavedValue[], value: unknown): SavedValue {
+  if (read.some((r) => r.unknown)) return { value: undefined, unknown: true };
   return {
-    value: read.map((r) => r.value),
+    value,
     ...(read.some((r) => r.timeDropped) ? { timeDropped: true } : {}),
   };
+}
+
+function readList(items: unknown[]): SavedValue {
+  // A list holding `{}` is not imported in part.
+  const read = items.map((item) => {
+    const saved = readSaved(item);
+    return saved.optional ? { ...saved, unknown: true as const } : saved;
+  });
+  const list = combine(
+    read,
+    read.map((r) => r.value),
+  );
+  // Its selector stays a list, so a later pick still sends one.
+  return list.unknown ? { ...list, type: "multi-select" } : list;
+}
+
+/** A map is kept, with the values in it read the same way. */
+function readMap(map: Record<string, unknown>): SavedValue {
+  const read = Object.entries(map).map(
+    ([key, v]) => [key, readSaved(v)] as const,
+  );
+  return combine(
+    read.map(([, r]) => r),
+    Object.fromEntries(
+      read.map(([key, r]) => [key, r.optional ? {} : r.value]),
+    ),
+  );
 }
 
 /** NeoDash saves some values as objects, which a selector would show as is. */
@@ -1024,10 +1066,14 @@ function readSaved(v: unknown): SavedValue {
   if (Array.isArray(v)) return readList(v);
   if (!isRecord(v)) return { value: v };
   if (Object.keys(v).length === 0) return { value: undefined, optional: true };
-  const integer = readInteger(v);
-  if (integer !== undefined) return { value: integer };
+  if (isSavedInteger(v)) {
+    const integer = readInteger(v);
+    return integer === undefined
+      ? { value: undefined, unknown: true }
+      : { value: integer };
+  }
   const date = readDate(v);
-  if (!date) return { value: undefined, unknown: true };
+  if (!date) return readMap(v);
   const timed = [v.hour, v.minute, v.second].some((t) => !!readInteger(t));
   return {
     value: date,
