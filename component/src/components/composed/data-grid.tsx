@@ -76,9 +76,12 @@ const MIN_COLUMN_PX = 40;
 const SIZED_CELL =
   "overflow-hidden text-ellipsis whitespace-nowrap [&_.truncate]:max-w-full [&_a]:max-w-full [&_a>span]:min-w-0";
 
+/** The checkbox column's id: a query may well name a column "select". */
+const SELECT_COLUMN_ID = "__select__";
+
 /** The tick column is as wide as its checkbox, resized table or not (#2789). */
 function widthClass(columnId: string, sized: boolean): string | undefined {
-  if (columnId === "select") return "w-10";
+  if (columnId === SELECT_COLUMN_ID) return "w-10";
   return sized ? SIZED_CELL : undefined;
 }
 
@@ -284,7 +287,10 @@ function formatCount(
 function contentRowIds<TData>(data: readonly TData[]): string[] {
   const seen = new Map<string, number>();
   return data.map((row) => {
-    const content = JSON.stringify(row);
+    // JSON has no bigint and would throw on one.
+    const content = JSON.stringify(row, (_, v: unknown) =>
+      typeof v === "bigint" ? `${v}n` : v,
+    );
     const nth = seen.get(content) ?? 0;
     seen.set(content, nth + 1);
     return `${content}#${nth}`;
@@ -293,7 +299,8 @@ function contentRowIds<TData>(data: readonly TData[]): string[] {
 
 function columnId<TData>(col: ColumnDef<TData, unknown>): string {
   if (col.id !== undefined) return col.id;
-  return "accessorKey" in col ? String(col.accessorKey) : "";
+  if ("accessorKey" in col) return String(col.accessorKey);
+  return typeof col.header === "string" ? col.header : "";
 }
 
 function isNumericColumn(values: readonly unknown[], kind: string): boolean {
@@ -417,7 +424,7 @@ function FooterLink({
 function renderHeader<TData>(header: Header<TData, unknown>) {
   if (header.isPlaceholder) return null;
   const def = header.column.columnDef.header;
-  if (typeof def === "string" && header.column.id !== "select") {
+  if (typeof def === "string" && header.column.id !== SELECT_COLUMN_ID) {
     return (
       <DataGridColumnHeader
         column={header.column}
@@ -462,14 +469,14 @@ function CellLink({
 /**
  * A resize starts from the widths on screen, not from TanStack's 150px, so
  * every column is held at its drawn width before one of them moves (#2789).
+ * Read off the last header row, which has one cell per column: a grouped
+ * header has no width of its own to hold.
  * Flushed, because the resize reads the sizes in the same event.
  */
-function holdDrawnWidths<TData>(
-  table: Table<TData>,
-  headers: Header<TData, unknown>[],
-  handle: HTMLElement,
-) {
-  const cells = handle.closest("tr")!.cells;
+function holdDrawnWidths<TData>(table: Table<TData>, handle: HTMLElement) {
+  const headerRows = handle.closest("thead")!.rows;
+  const { cells } = headerRows[headerRows.length - 1];
+  const { headers } = table.getHeaderGroups()[headerRows.length - 1];
   flushSync(() =>
     table.setColumnSizing(
       Object.fromEntries(
@@ -502,11 +509,9 @@ function onReleaseInPlace(
 
 function ResizeHandle<TData>({
   table,
-  headers,
   header,
 }: Readonly<{
   table: Table<TData>;
-  headers: Header<TData, unknown>[];
   header: Header<TData, unknown>;
 }>) {
   const { column } = header;
@@ -518,7 +523,7 @@ function ResizeHandle<TData>({
   const fit = () => table.resetColumnSizing(true);
   const drag = (e: React.MouseEvent | React.TouchEvent) => {
     const held = Object.keys(table.getState().columnSizing).length > 0;
-    holdDrawnWidths(table, headers, e.currentTarget as HTMLElement);
+    holdDrawnWidths(table, e.currentTarget as HTMLElement);
     header.getResizeHandler()(e);
     // A click that moved nothing resized nothing. Added after TanStack's own
     // release listener, so the fit is the last word.
@@ -537,7 +542,7 @@ function ResizeHandle<TData>({
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
-          holdDrawnWidths(table, headers, e.currentTarget);
+          holdDrawnWidths(table, e.currentTarget);
           const step = e.key === "ArrowLeft" ? -RESIZE_STEP_PX : RESIZE_STEP_PX;
           const next = Math.max(MIN_COLUMN_PX, column.getSize() + step);
           table.setColumnSizing((prev) => ({ ...prev, [column.id]: next }));
@@ -697,7 +702,7 @@ function DataGrid<TData>({
   const allColumns = React.useMemo(() => {
     if (!enableSelection) return typedColumns;
     const selectColumn: ColumnDef<TData, unknown> = {
-      id: "select",
+      id: SELECT_COLUMN_ID,
       header: SelectAllHeader,
       cell: SelectRowCell,
       enableSorting: false,
@@ -835,9 +840,10 @@ function DataGrid<TData>({
     setRowSelection((prev) => {
       const rows = table.getCoreRowModel().rowsById;
       const groups = table.getGroupedRowModel().rowsById;
-      const ids = Object.keys(prev);
+      // A toolbar may store `false`, which is not a tick.
+      const ids = Object.keys(prev).filter((id) => prev[id]);
       const stillTicked = (row: Row<TData>) =>
-        row.getIsGrouped() || (row.id in prev && row.id in rows);
+        row.getIsGrouped() || (prev[row.id] && row.id in rows);
       const kept = ids.filter(
         (id) => id in rows || groups[id]?.getLeafRows().every(stillTicked),
       );
@@ -877,14 +883,14 @@ function DataGrid<TData>({
     enablePagination || isFiltered || hiddenCount > 0 || selectedCount > 0;
   const firstDataColumn = table
     .getVisibleLeafColumns()
-    .find((c) => c.id !== "select")?.id;
+    .find((c) => c.id !== SELECT_COLUMN_ID)?.id;
   // Until somebody resizes, the browser fits the columns to their content.
   const { columnSizing } = table.getState();
   const sized =
     enableColumnResizing &&
     table
       .getVisibleLeafColumns()
-      .some((c) => c.id !== "select" && c.id in columnSizing);
+      .some((c) => c.id !== SELECT_COLUMN_ID && c.id in columnSizing);
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -938,6 +944,15 @@ function DataGrid<TData>({
               : undefined
           }
         >
+          {/* A fixed layout reads widths off the first row, which under a
+              grouped header does not have a cell per column. */}
+          {sized && (
+            <colgroup>
+              {table.getVisibleLeafColumns().map((c) => (
+                <col key={c.id} style={{ width: c.getSize() }} />
+              ))}
+            </colgroup>
+          )}
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <React.Fragment key={headerGroup.id}>
@@ -964,11 +979,7 @@ function DataGrid<TData>({
                     >
                       {renderHeader(header)}
                       {enableColumnResizing && header.column.getCanResize() && (
-                        <ResizeHandle
-                          table={table}
-                          headers={headerGroup.headers}
-                          header={header}
-                        />
+                        <ResizeHandle table={table} header={header} />
                       )}
                     </TableHead>
                   ))}
@@ -998,7 +1009,7 @@ function DataGrid<TData>({
                     )}
                   >
                     {row.getVisibleCells().map((cell) => {
-                      const isDataCell = cell.column.id !== "select";
+                      const isDataCell = cell.column.id !== SELECT_COLUMN_ID;
                       const isInClickableColumns =
                         !clickableColumns ||
                         clickableColumns.includes(cell.column.id);

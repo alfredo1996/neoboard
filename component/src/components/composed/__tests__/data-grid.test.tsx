@@ -768,4 +768,41 @@ describe("DataGrid row selection across a refresh (#2789)", () => {
     view.rerender(grid(named("Al", "Bo")));
     expect(ticked()).toEqual([]);
   });
+
+  it("ticks a row holding a bigint (#2789)", async () => {
+    const user = userEvent.setup();
+    render(
+      <DataGrid
+        columns={[{ accessorKey: "n", header: "N" }]}
+        data={[{ n: 1n }, { n: 2n }]}
+        enableSelection
+      />,
+    );
+    await tick(user, 1);
+    expect(ticked()).toEqual(["1 2"]);
+  });
+
+  it("does not tick a row a toolbar set to false when another row leaves", async () => {
+    const user = userEvent.setup();
+    const grid = (data: Row[]) => (
+      <DataGrid
+        columns={cols}
+        data={data}
+        getRowId={(r) => r.name}
+        enableSelection
+        toolbar={(table) => (
+          <button
+            type="button"
+            onClick={() => table.setRowSelection({ Al: false, Bo: true })}
+          >
+            Set
+          </button>
+        )}
+      />
+    );
+    const view = render(grid(named("Al", "Bo")));
+    await user.click(screen.getByRole("button", { name: "Set" }));
+    view.rerender(grid(named("Al")));
+    expect(ticked()).toEqual([]);
+  });
 });

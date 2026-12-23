@@ -158,4 +158,51 @@ describe("#1283 item 3 — resize handle is keyboard-operable", () => {
       screen.getByRole("button", { name: /Resize Name/i }).className,
     ).toContain("focus-visible:opacity-100");
   });
+
+  it('sizes a data column named "select" like any other (#2789)', async () => {
+    const user = userEvent.setup();
+    render(
+      <DataGrid
+        columns={[{ accessorKey: "select", header: "select" }]}
+        data={[{ select: "a" }]}
+        enableSelection
+        enableColumnResizing
+      />,
+    );
+    drawnWidths(40, 100);
+    screen.getByRole("button", { name: "Resize select" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const th = screen.getByRole("columnheader", { name: /^select/ });
+    expect(th.style.width).toBe("116px");
+    expect(th.className).not.toContain("w-10");
+    expect(screen.getByRole("table").style.tableLayout).toBe("fixed");
+  });
+
+  it("resizes a grouped header from its columns' drawn widths (#2789)", () => {
+    const { container } = render(
+      <DataGrid
+        columns={[{ header: "Who", columns }]}
+        data={data}
+        enableColumnResizing
+      />,
+    );
+    // The group row, then the columns' own row.
+    const [who, name, email] = screen.getAllByRole("columnheader");
+    for (const [th, width] of [
+      [who, 400],
+      [name, 100],
+      [email, 300],
+    ] as const) {
+      th.getBoundingClientRect = () => ({ width }) as DOMRect;
+    }
+    const handle = screen.getByRole("button", { name: "Resize Who" });
+    fireEvent.mouseDown(handle, { clientX: 500 });
+    fireEvent.mouseMove(document, { clientX: 540 });
+    fireEvent.mouseUp(document, { clientX: 540 });
+    expect(screen.getByRole("table").style.width).toBe("440px");
+    // A fixed layout reads widths off the first row, which only has the group.
+    expect(
+      [...container.querySelectorAll("col")].map((c) => c.style.width),
+    ).toEqual(["110px", "330px"]);
+  });
 });
