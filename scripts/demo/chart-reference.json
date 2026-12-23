@@ -2837,9 +2837,9 @@
             "connectionId": "conn_postgres_read",
             "query": "SELECT o.id, o.status, o.total::float AS total, to_char(o.created_at, 'YYYY-MM-DD HH24:MI') AS order_date, c.name AS customer, c.city FROM neoboard_demo_public.orders o JOIN neoboard_demo_public.customers c ON c.id = o.customer_id ORDER BY o.created_at DESC LIMIT 8",
             "settings": {
-              "title": "initialExpanded = 1",
+              "title": "initialExpanded = 2",
               "chartOptions": {
-                "initialExpanded": 1
+                "initialExpanded": 2
               }
             }
           },

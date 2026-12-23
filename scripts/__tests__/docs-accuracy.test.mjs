@@ -326,6 +326,15 @@ describe("docs accuracy guards (#1316)", () => {
     ).toEqual([]);
   });
 
+  it("drags by the grip and resizes by the corner, never by an edge (#2785)", () => {
+    // dashboard-grid.tsx: `handle: ".drag-handle"`, `handles: ["se"]`.
+    expect(
+      DOCS.filter(({ text }) =>
+        /dragging widget edges|\*\*Drag\*\* widgets to/i.test(text),
+      ).map(({ path }) => path),
+    ).toEqual([]);
+  });
+
   it("has no broken internal links", () => {
     // Starlight slug: path under the content root, minus extension, with
     // index collapsing to its directory. Trailing slash is optional in links.

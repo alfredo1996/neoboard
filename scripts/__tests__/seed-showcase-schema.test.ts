@@ -406,4 +406,13 @@ describe("demo tiles show what they say", () => {
       /fontSize|showCopyButton|theme \(/,
     );
   });
+
+  it("shows each JSON depth the intro names on its own tile", () => {
+    const depths = [170, 171, 172, 173].map((n) =>
+      Number(byId(`page-json-v-${n}`)?.chartOptions?.initialExpanded ?? 1),
+    );
+    expect(byId("page-json-md-169")?.chartOptions?.content).toContain(
+      `initialExpanded (depth ${depths.sort((a, b) => a - b).join("/")})`,
+    );
+  });
 });
