@@ -88,6 +88,32 @@ describe("the Model as a graph", () => {
   });
 });
 
+describe("the names drawn on the map", () => {
+  const ent = (key: string, displayName?: string): ModelTerm => ({
+    kind: "entity",
+    key,
+    displayName,
+  });
+
+  it.each([
+    ["a prefix every entity shares is dropped", ["s.a", "s.b"], ["a", "b"]],
+    ["as far as it is shared", ["db.s.a", "db.t.b"], ["s.a", "t.b"]],
+    ["one that not every entity has stays", ["s.a", "b"], ["s.a", "b"]],
+    ["nothing is left of no name", ["s.", "s.b"], ["s.", "s.b"]],
+  ])("%s", (_, keys, drawn) => {
+    const g = modelGraph(keys.map((k) => ent(k)));
+    expect(g.nodes.map((n) => n.label)).toEqual(drawn);
+    // Ids and the names the lists read do not change.
+    expect(g.nodes.map((n) => n.id)).toEqual(keys);
+    expect(g.nodes.map((n) => n.labels[0])).toEqual(keys);
+  });
+
+  it("keeps the full key when the short name is another entity's name", () => {
+    const g = modelGraph([ent("s.films"), ent("s.movies", "films")]);
+    expect(g.nodes.map((n) => n.label)).toEqual(["s.films", "films"]);
+  });
+});
+
 describe("modelGraph placement", () => {
   const ent = (key: string) => ({ kind: "entity", key }) as ModelTerm;
   const rel = (key: string, from: string, to: string) =>

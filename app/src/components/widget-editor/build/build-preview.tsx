@@ -47,6 +47,9 @@ export function BuildPreview({
     // `mutate` is stable; the run follows the text and the selectors' values.
   }, [connectionId, query, ready, values, mutate]);
 
+  // The result on screen: a mutation keeps its last one after the query goes.
+  const shown = ready ? exec.data : undefined;
+
   const widget = useMemo(
     () => ({
       id: "build-preview",
@@ -73,14 +76,14 @@ export function BuildPreview({
         {exec.error?.message ?? "The query failed."}
       </Note>
     );
-  } else if (exec.data) {
+  } else if (shown) {
     body = (
       <CardContainer
         widget={widget}
         inertClicks
-        previewData={exec.data.data}
-        previewResultId={exec.data.resultId}
-        previewConnectorType={exec.data.connectorType}
+        previewData={shown.data}
+        previewResultId={shown.resultId}
+        previewConnectorType={shown.connectorType}
       />
     );
   } else {
@@ -96,11 +99,12 @@ export function BuildPreview({
       className="flex min-h-[240px] flex-1 flex-col rounded-lg border bg-card"
       data-testid="build-preview"
     >
-      <div className="min-h-0 flex-1">{body}</div>
+      {/* A widget card's own content padding: a table pulls itself 8px out. */}
+      <div className="min-h-0 flex-1 px-4 pb-4 pt-3">{body}</div>
       <p className="border-t px-3 py-1 text-[11px] text-muted-foreground">
         Preview shows up to {PREVIEW_ROW_LIMIT} rows
-        {Number.isFinite(exec.data?.serverDurationMs) &&
-          ` · ${Math.round(exec.data?.serverDurationMs ?? 0)} ms`}
+        {Number.isFinite(shown?.serverDurationMs) &&
+          ` · ${Math.round(shown?.serverDurationMs ?? 0)} ms`}
       </p>
     </div>
   );

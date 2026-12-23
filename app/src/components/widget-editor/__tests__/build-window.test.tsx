@@ -63,7 +63,7 @@ const mutate = vi.fn();
 vi.mock("@/hooks/use-query-execution", () => ({
   useQueryExecution: () => ({
     mutate,
-    data: { data: [], resultId: "r" },
+    data: { data: [], resultId: "r", serverDurationMs: 8 },
     isError: false,
   }),
 }));
@@ -641,6 +641,18 @@ describe("the Build window, review round (#2664)", () => {
     await waitFor(() => expect(screen.queryByLabelText("Field 2")).toBeNull());
     await pick(user, "What to show", "A measure by a group");
     await waitFor(() => expect(lastPicks()?.shape).toBe("measureByGroup"));
+  });
+
+  it("shows the run time only under the chart it belongs to", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByText("map: Movie"));
+    await screen.findByTestId("chart");
+    const preview = screen.getByTestId("build-preview");
+    expect(preview).toHaveTextContent("Preview shows up to 25 rows · 8 ms");
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByTestId("chart")).toBeNull();
+    expect(preview).toHaveTextContent(/Preview shows up to 25 rows$/);
   });
 
   it("takes a row count only when the whole input is a number from 1 to 10000", async () => {
