@@ -211,7 +211,10 @@ function parseMarkdown(md: string): string {
     ) {
       closeList();
       const parseCells = (row: string) => {
-        const parts = row.split("|").map((c) => c.trim());
+        // `\|` is a literal pipe, inside backticks too, as in GFM.
+        const parts = row
+          .split(/(?<!\\)\|/)
+          .map((c) => c.replace(/\\\|/g, "|").trim());
         // Strip leading/trailing empty strings produced by outer pipes,
         // but preserve empty middle cells to maintain column alignment.
         if (parts.length > 0 && parts[0] === "") parts.shift();
@@ -237,7 +240,7 @@ function parseMarkdown(md: string): string {
       for (let h = 0; h < headers.length; h++) {
         const align = alignments[h] ?? "text-left";
         result.push(
-          `<th class="h-8 px-2 text-xs font-medium text-muted-foreground border-b border-rule-strong ${align}">${escapeHtml(headers[h])}</th>`,
+          `<th class="h-8 px-2 text-xs font-medium text-muted-foreground border-b border-rule-strong ${align}">${processInline(headers[h])}</th>`,
         );
       }
       result.push("</tr></thead><tbody>");
@@ -246,7 +249,7 @@ function parseMarkdown(md: string): string {
         for (let c = 0; c < headers.length; c++) {
           const align = alignments[c] ?? "text-left";
           result.push(
-            `<td class="h-8 px-2 border-b border-rule ${align}">${escapeHtml(row[c] ?? "")}</td>`,
+            `<td class="h-8 px-2 border-b border-rule ${align}">${processInline(row[c] ?? "")}</td>`,
           );
         }
         result.push("</tr>");
