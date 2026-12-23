@@ -238,5 +238,12 @@ test.describe.serial("Model page terms (#2415)", () => {
     await expect
       .poll(async () => (await section(page, graphName).boundingBox())?.y)
       .toBeLessThan(150);
+    // The bound above also holds for a section scrolled off the top.
+    await expect(
+      section(page, graphName).getByRole("heading", {
+        name: graphName,
+        exact: true,
+      }),
+    ).toBeInViewport();
   });
 });

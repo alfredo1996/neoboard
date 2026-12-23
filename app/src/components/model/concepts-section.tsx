@@ -98,7 +98,7 @@ function ConceptRow({
                   <span className="text-muted-foreground">·</span>
                   <code className="min-w-0 break-all">{s.keyPropertyKey}</code>
                   {s.missing && (
-                    <Tag className="min-w-0 break-all rounded-full border-warning bg-warning/10 text-warning">
+                    <Tag className="h-auto min-h-5 min-w-0 whitespace-normal break-all border-warning bg-warning/10 py-0.5 leading-tight text-warning">
                       {s.missing === "entity"
                         ? `${s.entityKey} is no longer in the database`
                         : `${s.keyPropertyKey} is no longer on ${s.entityKey}`}

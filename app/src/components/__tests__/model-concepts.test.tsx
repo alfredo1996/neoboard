@@ -105,6 +105,24 @@ describe("ConceptsSection", () => {
     }
   });
 
+  // Tag is one line, 20px tall: both have to be undone, not only the break.
+  it("lets the missing tag of a long name wrap inside its pill (#2793)", () => {
+    mockConcepts = {
+      data: [
+        { ...CUSTOMER, sides: [{ ...CUSTOMER.sides[1], missing: "entity" }] },
+      ],
+    };
+    show();
+    const classes = screen
+      .getByText("customers is no longer in the database")
+      .className.split(" ");
+    expect(classes).toEqual(
+      expect.arrayContaining(["whitespace-normal", "break-all", "h-auto"]),
+    );
+    expect(classes).not.toContain("whitespace-nowrap");
+    expect(classes).not.toContain("h-5");
+  });
+
   it("gives focus back to the row's Edit button when the dialog closes (#2793)", async () => {
     mockConcepts = { data: [CUSTOMER] };
     show();
