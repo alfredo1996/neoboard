@@ -48,7 +48,16 @@ vi.mock("@neoboard/components", async () => ({
     value: string;
     onValueChange: (v: string) => void;
   }>) => (
-    <select value={value} onChange={(e) => onValueChange(e.target.value)}>
+    // The real trigger is the labelled button, so its id goes on the <select>.
+    <select
+      id={
+        React.Children.toArray(children)
+          .filter((c) => React.isValidElement<{ id?: string }>(c))
+          .find((c) => c.props.id)?.props.id
+      }
+      value={value}
+      onChange={(e) => onValueChange(e.target.value)}
+    >
       {children}
     </select>
   ),
@@ -59,16 +68,7 @@ vi.mock("@neoboard/components", async () => ({
   }: React.PropsWithChildren<{ value: string }>) => (
     <option value={value}>{children}</option>
   ),
-  // An <option> is the one element the stubbed <select> can hold an id on.
-  SelectTrigger: ({
-    children,
-    id,
-  }: React.PropsWithChildren<{ id?: string }>) => (
-    <>
-      {id && <option id={id} value="" />}
-      {children}
-    </>
-  ),
+  SelectTrigger: ({ children }: React.PropsWithChildren) => <>{children}</>,
   SelectValue: ({ placeholder }: { placeholder?: string }) => (
     <span>{placeholder}</span>
   ),
@@ -447,9 +447,10 @@ describe("ParameterConfigSection", () => {
         seedPreviewOptions={null}
       />,
     );
-    // #1676: the label points at the dropdown, so it names it.
-    const label = screen.getByText("Parameter Type") as HTMLLabelElement;
-    expect(document.getElementById(label.htmlFor)).not.toBeNull();
+    // #1676: the label names the dropdown.
+    expect(
+      screen.getByRole("combobox", { name: "Parameter Type" }),
+    ).toBeInTheDocument();
   });
 
   it("renders parameter name input", () => {
