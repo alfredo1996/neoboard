@@ -115,8 +115,15 @@ function MultiSelectField({
         )}
       >
         {selected.slice(0, maxDisplay).map((option) => (
-          <Tag key={option.value} onRemove={() => onRemove(option.value)}>
-            {option.label}
+          <Tag
+            key={option.value}
+            className="min-w-0 max-w-full"
+            onRemove={() => onRemove(option.value)}
+            removeLabel={`Remove ${option.label}`}
+          >
+            <span className="truncate leading-4" title={option.label}>
+              {option.label}
+            </span>
           </Tag>
         ))}
         {selected.length > maxDisplay && (

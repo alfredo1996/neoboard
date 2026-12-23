@@ -72,9 +72,13 @@ function cellState(selected: readonly string[], v: string): CellState {
   return between ? "between" : "idle";
 }
 
+// Each fill names its hover too, or the ghost Button's `hover:bg-active` takes
+// its place under the pointer and leaves the text unreadable (#2787).
 const STATE_CLASSES: Record<CellState, string | undefined> = {
-  selected: "bg-primary text-primary-foreground",
-  between: "bg-accent text-accent-foreground",
+  selected:
+    "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground",
+  between:
+    "bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground",
   idle: undefined,
 };
 
@@ -247,8 +251,10 @@ export function PeriodGrid({
         aria-pressed={selected.includes(periodValue(year))}
         className={cn(
           "mb-2 h-8 w-full border border-dashed border-input font-normal",
-          selected.includes(periodValue(year)) &&
-            "border-0 bg-primary text-primary-foreground",
+          selected.includes(periodValue(year)) && [
+            "border-0",
+            STATE_CLASSES.selected,
+          ],
         )}
         onClick={() => onPickWhole(periodValue(year))}
       >

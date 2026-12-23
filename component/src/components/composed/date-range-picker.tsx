@@ -118,7 +118,7 @@ function DateRangePicker({
       <PopoverContent className="w-auto p-0" align={align}>
         <div className="flex">
           {presets && (
-            <div className="border-r p-2 space-y-1">
+            <div className="flex flex-col gap-1 border-r p-2">
               {defaultPresets.map((preset) => (
                 <Button
                   key={preset.label}

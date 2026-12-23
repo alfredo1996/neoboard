@@ -25,7 +25,7 @@ export type TagProps = TagBaseProps &
  * a trigger. `!size-2.5` on the glyph beats Button's `[&_svg]:size-4`.
  */
 export const tagRemoveClass =
-  "-mr-1 inline-grid size-4 cursor-pointer place-items-center rounded-[3px] text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
+  "-mr-1 inline-grid size-4 shrink-0 cursor-pointer place-items-center rounded-[3px] text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
 export const tagRemoveGlyphClass = "!size-2.5";
 
 /**

@@ -19,6 +19,28 @@ describe("MultiSelect", () => {
     expect(screen.getByText("Pick...")).toBeInTheDocument();
   });
 
+  // #2787: jsdom has no layout, so the classes stand for the truncation; the
+  // sizes are checked in the browser by parameter-types.spec.ts.
+  it("truncates a long chip inside the field and keeps its text as a title", () => {
+    const long = "A rather long tag label number four";
+    const onChange = vi.fn();
+    render(
+      <MultiSelect
+        options={[{ value: "l", label: long }]}
+        value={["l"]}
+        onChange={onChange}
+      />,
+    );
+    const text = screen.getByTitle(long);
+    // Its own line height, or the clipped box cuts off g, j, p, q and y.
+    expect(text).toHaveClass("truncate", "leading-4");
+    expect(text.parentElement).toHaveClass("max-w-full", "min-w-0");
+    const remove = screen.getByRole("button", { name: `Remove ${long}` });
+    expect(remove).toHaveClass("shrink-0");
+    fireEvent.click(remove);
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+
   it("renders selected items as badges", () => {
     render(<MultiSelect options={options} value={["react", "vue"]} />);
     expect(screen.getByText("React")).toBeInTheDocument();
