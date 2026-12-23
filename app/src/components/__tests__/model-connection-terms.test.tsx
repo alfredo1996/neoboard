@@ -563,11 +563,18 @@ describe("ConnectionTerms collapsing (#2533)", () => {
       return input;
     };
 
-    it("saves once on Enter, and leaving the field again sends nothing more", () => {
+    it("saves once on Enter, and leaving the saved field again sends nothing more", () => {
       const input = field();
       fireEvent.keyDown(input, { key: "Enter" });
       expect(document.activeElement).not.toBe(input);
-      fireEvent.blur(document.activeElement!);
+      expect(mockSave).toHaveBeenCalledTimes(1);
+
+      // useSaveTerms shows the new name in the list at once.
+      cleanup();
+      mockState = { data: { terms: [term({ displayName: "Buyer" })] } };
+      const saved = field();
+      expect(saved.defaultValue).toBe("Buyer");
+      saved.blur();
       expect(mockSave).toHaveBeenCalledTimes(1);
     });
 
