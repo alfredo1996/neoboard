@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import * as echarts from "echarts";
-import { defaultCursorUnlessClickable } from "../chart-utils";
+import {
+  defaultCursorOverEmptyRegion,
+  defaultCursorUnlessClickable,
+} from "../chart-utils";
 
 echarts.registerMap("sq", {
   type: "FeatureCollection",
@@ -27,7 +30,7 @@ echarts.registerMap("sq", {
 type Handler = (e: unknown) => void;
 
 /** A stand-in chart that records what the helper hooks onto. */
-function fakeChart() {
+function fakeChart(attach = defaultCursorUnlessClickable) {
   const zrHandlers: Handler[] = [];
   const chartHandlers: Handler[] = [];
   const setCursorStyle = vi.fn();
@@ -40,7 +43,7 @@ function fakeChart() {
       setCursorStyle,
     }),
   };
-  defaultCursorUnlessClickable(chart);
+  attach(chart);
   return {
     setCursorStyle,
     chartMove: (p: unknown) => chartHandlers.forEach((h) => h(p)),
@@ -135,5 +138,25 @@ describe("defaultCursorUnlessClickable (#2406)", () => {
     zrMove({ cursor: "pointer" });
     zrMove({ cursor: "pointer" });
     expect(setCursorStyle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("defaultCursorOverEmptyRegion (#2783)", () => {
+  const region = (data: object) => ({ seriesType: "map", data });
+
+  it.each([
+    ["a country with no data", region({ name: "Kenya" }), 1],
+    ["a country with a row", region({ name: "France", value: 2 }), 0],
+    ["a row without a number", region({ name: "Spain", value: "-" }), 0],
+    ["another chart's mark", { seriesType: "bar" }, 0],
+  ])("over %s", (_name, hovered, calls) => {
+    const { setCursorStyle, chartMove, zrMove } = fakeChart(
+      defaultCursorOverEmptyRegion,
+    );
+    chartMove(hovered);
+    zrMove({ cursor: "pointer" });
+    // The flag does not outlive the hover.
+    zrMove({ cursor: "pointer" });
+    expect(setCursorStyle).toHaveBeenCalledTimes(calls);
   });
 });

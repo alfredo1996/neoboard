@@ -39,6 +39,8 @@ function columnOf(row: Record<string, unknown>, column: string): unknown {
   if (props && typeof props === "object" && column in props) {
     return (props as Record<string, unknown>)[column];
   }
+  // A click sends a mark's name as `name`; a bar row keeps it as `label`.
+  if (column === "name" && !(column in row)) return row.label;
   return row[column];
 }
 

@@ -1014,6 +1014,33 @@ export function defaultCursorUnlessClickable(chart: CursorChart): () => void {
   };
 }
 
+/**
+ * The default cursor over a map region that has no data, in a chart whose marks
+ * act on click (#2783). ECharts appends a bare `{ name }` for such a region, so
+ * it has no `value`; `series.cursor` is per series and cannot say so. Returns
+ * the detach function.
+ */
+export function defaultCursorOverEmptyRegion(chart: CursorChart): () => void {
+  const zr = chart.getZr();
+  let empty = false;
+  const onChartMove: Handler = (p: {
+    seriesType?: string;
+    data?: { value?: unknown };
+  }) => {
+    empty = p.seriesType === "map" && p.data?.value === undefined;
+  };
+  const onZrMove: Handler = () => {
+    if (empty) zr.setCursorStyle("default");
+    empty = false;
+  };
+  chart.on("mousemove", onChartMove);
+  zr.on("mousemove", onZrMove);
+  return () => {
+    chart.off("mousemove", onChartMove);
+    zr.off("mousemove", onZrMove);
+  };
+}
+
 /** A mark's name or a selected value, compared as text: 7 and "7" are one mark. */
 function markKey(v: unknown): string {
   return typeof v === "string" || typeof v === "number" ? String(v) : "";

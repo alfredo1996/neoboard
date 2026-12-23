@@ -97,6 +97,12 @@ describe("highlightedNames (#2226)", () => {
     expect(highlightedNames(bars, s, params)).toBeUndefined();
   });
 
+  it("finds a bar whose rule says `name`, the field its click sends (#2783)", () => {
+    expect(
+      highlightedNames(bars, settings(set("p", "name")), { p: "Home" }),
+    ).toEqual(["Home"]);
+  });
+
   it("is undefined when the data is not a row list", () => {
     expect(
       highlightedNames({ nodes: [] }, settings(set("p", "x")), { p: 1 }),
