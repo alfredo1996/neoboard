@@ -17,7 +17,9 @@ export function filterNameOf(
   sourceMap?: ParameterSourceMap,
 ): string {
   const parent = name.replace(/_(from|to|min|max)$/, "");
-  if (parent === name || sourceMap?.[name]) return name;
+  // Only a selector of its own makes the name a filter; a click action does not.
+  if (parent === name || sourceMap?.[name]?.some((s) => s.selector))
+    return name;
   const suffix = name.slice(parent.length);
   const fromRange = sourceMap?.[parent]?.some((s) =>
     RANGE_COMPANIONS[

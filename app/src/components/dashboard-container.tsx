@@ -13,7 +13,7 @@ import { useFilterLit } from "@/hooks/use-filter-lit";
 import { useWidgetSourceLine } from "@/hooks/use-widget-source-line";
 import { interpolateTitle } from "@/lib/widget/interpolate-title";
 import { cardLook } from "@/lib/widget/card-look";
-import { paramLabel } from "@/lib/parameter/param-label";
+import { filterNameOf, paramLabel } from "@/lib/parameter/param-label";
 import { ConnectionNamesProvider } from "@/components/connection-names-context";
 import { GraphExpansionAccessProvider } from "@/components/graph-expansion-access-context";
 import { buildExportData } from "@/lib/widget/card-utils";
@@ -313,7 +313,8 @@ export function DashboardContainer({
   const parameters = useParameterStore((s) => s.parameters);
   // Subscribed, so a title re-reads when a selector turns optional (#2628).
   const optional = useParameterStore((s) => s.optionalNames);
-  const labelOf = (n: string) => paramLabel(n, parameterSourceMap);
+  const labelOf = (n: string) =>
+    paramLabel(filterNameOf(n, parameterSourceMap), parameterSourceMap);
   const displayTitle = (widget: DashboardWidget) =>
     interpolateTitle(
       getWidgetDisplayTitle(widget),

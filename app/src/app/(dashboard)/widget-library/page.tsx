@@ -226,7 +226,7 @@ export default function WidgetLibraryPage() {
       const names = unfilled.map((key) => `$${key}`).join(", ");
       toast({
         title: "Needs a filter value",
-        description: `Template "${template.name}" uses ${names}, which a dashboard filter fills. The query was not run.`,
+        description: `Template "${template.name}" uses ${names}, which has no value here. The query was not run.`,
       });
       return;
     }

@@ -582,7 +582,8 @@ export function CardContainer({
       ? interpolateTitle(
           rawTitle,
           paramEntries,
-          (n) => paramLabel(n, parameterSourceMap),
+          (n) =>
+            paramLabel(filterNameOf(n, parameterSourceMap), parameterSourceMap),
           optionalParams,
         ).trim()
       : "";

@@ -334,7 +334,9 @@ describe("WidgetLibraryPage — Test query on a template with filters (#2799)", 
 
   const needs = (names: string) => ({
     title: "Needs a filter value",
-    description: expect.stringContaining(`uses ${names},`),
+    description: expect.stringContaining(
+      `uses ${names}, which has no value here. The query was not run.`,
+    ),
   });
 
   it.each([

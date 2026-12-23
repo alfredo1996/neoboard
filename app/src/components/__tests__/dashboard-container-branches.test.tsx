@@ -701,6 +701,35 @@ describe("DashboardContainer — Remove asks first (#2055)", () => {
     ).toBeInTheDocument();
   });
 
+  it("names a range's selector for its companion in a title (#2799)", () => {
+    const [source] = regionSelectorMap.gallery_region;
+    renderWithProviders(
+      <DashboardContainer
+        page={makePage([
+          makeWidget({ settings: { title: "Since $param_grange_from" } }),
+        ])}
+        editable={true}
+        actions={{ onRemoveWidget: vi.fn() }}
+        parameterSourceMap={{
+          grange: [
+            {
+              ...source,
+              label: "Range",
+              selector: {
+                chartOptions: { parameterType: "date-range" },
+                position: [0, 0, 0],
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("action-remove-widget"));
+    expect(
+      screen.getByRole("alertdialog", { name: "Remove Since [Range]" }),
+    ).toBeInTheDocument();
+  });
+
   it("cancelling keeps the widget", () => {
     const { onRemoveWidget } = renderRemovable();
 

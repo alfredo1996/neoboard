@@ -90,9 +90,15 @@ test("a card waiting on a range names its filter once, and Refresh starts a paus
     const manual = page.locator('[data-widget-id="t-manual"]');
     await expect(manual).toContainText("Query execution is paused.");
     await manual.hover();
+    // One Refresh click, one query.
+    let sent = 0;
+    page.on("request", (r) => {
+      if (r.postData()?.includes("t-manual")) sent += 1;
+    });
     await manual.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(manual).toContainText("ran by refresh", { timeout: 15_000 });
     await expect(manual.getByTestId("manual-run-overlay")).toHaveCount(0);
+    expect(sent).toBe(1);
   } finally {
     await cleanup();
   }
@@ -175,7 +181,7 @@ test("Test query on a template that needs a filter names it and sends nothing", 
     ).toBeVisible();
     await expect(
       page.getByText(
-        `Template "${name}" uses $param_gletter, which a dashboard filter fills. The query was not run.`,
+        `Template "${name}" uses $param_gletter, which has no value here. The query was not run.`,
         { exact: true },
       ),
     ).toBeVisible();
