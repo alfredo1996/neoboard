@@ -31,6 +31,8 @@ import type {
   WidgetTemplate,
 } from "@/lib/db/schema";
 
+import { useWidgetRunStore } from "@/stores/widget-run-store";
+
 /* ---------- mocks ---------- */
 
 // Capture the actions array passed to WidgetCard for assertions.
@@ -1039,6 +1041,22 @@ describe("DashboardContainer — refresh + fullscreen + sync dialogs", () => {
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     fireEvent.click(screen.getByTestId("widget-refresh"));
     expect(invalidateSpy).toHaveBeenCalled();
+  });
+
+  // #2799: invalidating a query that is still paused does nothing.
+  it.each([
+    ["starts a paused Manual Run card", { manualRun: true }, true],
+    ["leaves an ordinary card's run state alone", {}, undefined],
+  ])("Refresh %s", (_name, chartOptions, ran) => {
+    useWidgetRunStore.setState({ ran: {} });
+    mockShouldShowRefresh.mockReturnValue(true);
+    renderWithProviders(
+      <DashboardContainer
+        page={makePage([makeWidget({ settings: { chartOptions } })])}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("widget-refresh"));
+    expect(useWidgetRunStore.getState().ran["w-1"]).toBe(ran);
   });
 
   it("opens the fullscreen dialog when the Maximize button is clicked", () => {

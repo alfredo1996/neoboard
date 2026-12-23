@@ -218,9 +218,9 @@ export const behaviorOptions: ChartOptionDef[] = [
     type: "boolean",
     default: false,
     category: "Refresh",
-    help: "Starts behind a Run Query button. Parameter changes reset it.",
+    help: "Starts behind a Run Query button. After the first run, a parameter change runs the query again.",
     description:
-      "Start disabled behind a 'Run Query' button. Parameter changes reset the overlay.",
+      "Start behind a 'Run Query' button. Later filter changes run it again.",
   },
   // The editor draws Caching itself, as one choice with the cache switch and
   // the timeout (#2388); this stays so a new widget still stores "ttl".

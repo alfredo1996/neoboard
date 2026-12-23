@@ -22,6 +22,7 @@ import {
   useCreateWidgetTemplate,
 } from "@/hooks/use-widget-templates";
 import { useConnections } from "@/hooks/use-connections";
+import { getMissingParamNames } from "@/hooks/use-widget-query";
 import { getChartConfig } from "@/lib/plugin/chart-helpers";
 import { isContentOnlyChartType } from "@/lib/widget/content-only-chart";
 import { DashboardPickerDialog } from "@/components/dashboard-picker-dialog";
@@ -216,6 +217,19 @@ export default function WidgetLibraryPage() {
 
   async function handleTestQuery(template: WidgetTemplate) {
     if (!template.connectionId || !template.query) return;
+    // A template's filters get their values on a dashboard: without one the
+    // database would only refuse the query, so name them instead (#2799).
+    const unfilled = getMissingParamNames(template.query, {}, new Map())
+      .map((name) => `param_${name}`)
+      .filter((key) => template.params?.[key] === undefined);
+    if (unfilled.length > 0) {
+      const names = unfilled.map((key) => `$${key}`).join(", ");
+      toast({
+        title: "Needs a filter value",
+        description: `Template "${template.name}" uses ${names}, which a dashboard filter fills. The query was not run.`,
+      });
+      return;
+    }
     setTestingTemplateId(template.id);
     try {
       const res = await limitedFetch("/api/query", {

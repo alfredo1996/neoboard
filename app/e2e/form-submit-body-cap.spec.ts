@@ -136,6 +136,9 @@ test("a form submitted from a page whose saved query has since changed is refuse
     await expect(
       page.getByRole("button", { name: "Reload", exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByText("Reloading clears what you typed.", { exact: true }),
+    ).toBeVisible();
   } finally {
     await cleanup();
   }

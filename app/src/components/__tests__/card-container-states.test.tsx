@@ -247,6 +247,47 @@ describe("CardContainer — connector unavailable (#1678)", () => {
     expect(screen.queryByText("Connector unavailable")).toBeNull();
   });
 
+  it.each([
+    ["date-range", "from", "to", "Pick a range above to see this."],
+    ["date-relative", "from", "to", "Pick a range above to see this."],
+    ["number-range", "min", "max", "Pick a range above to see this."],
+    // A `period_from` beside a plain `period` selector is its own parameter.
+    ["select", "from", "to", "Waiting for Grange from and Grange to"],
+  ])(
+    "names a %s selector once for its companions (#2799)",
+    (parameterType, lo, hi, text) => {
+      mockUseWidgetQuery.mockReturnValue({
+        isPending: true,
+        fetchStatus: "idle",
+        isError: false,
+        data: undefined,
+        missingParams: [`grange_${lo}`, `grange_${hi}`],
+      });
+      render(
+        <CardContainer
+          widget={paramWidget()}
+          parameterSourceMap={{
+            grange: [
+              {
+                ...regionFromConnA.region[0],
+                label: "Range",
+                selector: {
+                  chartOptions: { parameterType },
+                  position: [0, 0, 0],
+                },
+              },
+            ],
+          }}
+        />,
+      );
+
+      expect(screen.getByText(text)).toBeDefined();
+      expect(screen.queryAllByText("Range")).toHaveLength(
+        parameterType === "select" ? 0 : 1,
+      );
+    },
+  );
+
   it("ignores a flag on a different connection", () => {
     useConnectionStatusStore.getState().setStatus("other", "error", "nope");
     idleWaitingForParam();

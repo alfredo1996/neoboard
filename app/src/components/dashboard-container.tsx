@@ -42,6 +42,7 @@ import {
   useParameterValues,
 } from "@/stores/parameter-store";
 import { shouldShowRefreshButton } from "@/lib/query/resolve-cache-options";
+import { useWidgetRunStore } from "@/stores/widget-run-store";
 import {
   Copy,
   Download,
@@ -510,6 +511,10 @@ export function DashboardContainer({
                       onRefresh={
                         showRefresh
                           ? () => {
+                              // A paused Manual Run card has no live query to
+                              // invalidate: start it, as Run Query does (#2799).
+                              if (chartOpts.manualRun === true)
+                                useWidgetRunStore.getState().markRan(widget.id);
                               // Refetch every params variant of this widget's query:
                               // the hook merges $param_xxx values into `params` at
                               // call time, so only the prefix is known here.
