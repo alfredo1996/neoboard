@@ -1217,20 +1217,37 @@ export function buildTimeAxisLabelFormatter(locale?: string) {
   };
 }
 
+// The text ECharts' time axis can place: year-month[-day], optionally a clock
+// and a zone. `new Date()` alone reads 'Store 1' as 1 January 2001.
+const DATE_SHAPE =
+  /^\d{4}[-/]\d{1,2}(?:[-/]\d{1,2}(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?)?$/;
+// A year sent as text (`released::text`); a year sent as a number is a category.
+const YEAR_TEXT = /^(?:19|20)\d\d$/;
+
+// Epoch seconds (2001 to 2286); anything smaller is a count, a month, an age.
+const isEpochSeconds = (n: number) => n >= 1e9 && n < 1e10;
+// Epoch milliseconds (1973 to 2286).
+const isEpochMillis = (n: number) => n >= 1e11 && n < 1e13;
+
+function isTimeValue(v: unknown): boolean {
+  if (typeof v === "number") return isEpochSeconds(v) || isEpochMillis(v);
+  if (typeof v !== "string") return false;
+  if (YEAR_TEXT.test(v)) return true;
+  return DATE_SHAPE.test(v) && !Number.isNaN(new Date(v).getTime());
+}
+
+/** A time-axis value as ECharts reads it: numbers are milliseconds. */
+export function toTimeAxisValue<T>(v: T): T | number {
+  return typeof v === "number" && isEpochSeconds(v) ? v * 1000 : v;
+}
+
 /**
  * Check if x-axis values look like dates/timestamps.
- * Samples up to the first 5 values — if all parse as valid dates, returns true.
+ * Samples up to the first 5 values: all of them must be an unambiguous date.
  */
 export function isTimeSeriesData(values: unknown[]): boolean {
   if (values.length === 0) return false;
-  const sample = values.slice(0, 5);
-  return sample.every((v) => {
-    if (v === null || v === undefined) return false;
-    // Skip pure numbers that look like years (1900-2100) — those are category, not time
-    if (typeof v === "number" && v >= 1900 && v <= 2100) return false;
-    const d = new Date(v as string | number);
-    return !isNaN(d.getTime());
-  });
+  return values.slice(0, 5).every(isTimeValue);
 }
 
 let measureContext: CanvasRenderingContext2D | null | undefined;

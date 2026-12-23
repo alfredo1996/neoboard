@@ -20,6 +20,7 @@ import {
   parseReferenceLines,
   buildMarkLineFromRefs,
   isTimeSeriesData,
+  toTimeAxisValue,
   buildCategoryAxisLabel,
   buildTimeAxisLabelFormatter,
   lineAxisInsets,
@@ -274,7 +275,7 @@ function LineChart({
         type: "line" as const,
         yAxisIndex: useDualAxis && rightAxisSet.has(key) ? 1 : 0,
         data: useTimeAxis
-          ? data.map((d) => [d.x, d[key]])
+          ? data.map((d) => [toTimeAxisValue(d.x), d[key]])
           : data.map((d) => d[key] as number | null),
         smooth,
         step: stepped ? ("start" as const) : undefined,
