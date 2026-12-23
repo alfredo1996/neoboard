@@ -456,6 +456,18 @@ describe("DashboardContainer — buildActions", () => {
     expect(screen.getByTestId("action-csv")).toBeDefined();
   });
 
+  // A Single Value is plain HTML: there is no chart to draw an image of (#2798).
+  it("offers a Single Value CSV alone, as a flat item", () => {
+    renderWithProviders(
+      <DashboardContainer
+        page={makePage([makeWidget({ chartType: "single-value" })])}
+        editable={false}
+      />,
+    );
+    const actions = widgetCardProps[0].actions as { label: string }[];
+    expect(actions.map((a) => a.label)).toEqual(["Export CSV"]);
+  });
+
   it("omits Edit/Duplicate/Remove when editable=false", () => {
     renderWithProviders(
       <DashboardContainer

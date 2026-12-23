@@ -46,7 +46,7 @@ export interface ChartCapabilities {
   supportsClickAction: boolean;
   /** Can rule-based styling (color rules) apply? */
   supportsStyling: boolean;
-  /** Does it render via ECharts? (used by screenshot capture) */
+  /** Does it render via ECharts? Its card then offers PNG and SVG export. */
   isECharts: boolean;
   /** Does this widget need a query to render? (e.g. markdown doesn't) */
   requiresQuery: boolean;
