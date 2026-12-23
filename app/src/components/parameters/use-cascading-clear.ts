@@ -31,6 +31,12 @@ export function useCascadingClear(layout: DashboardLayoutV2, ready: boolean) {
         if (before === after) continue;
         const { parameters, clearParameter } = useParameterStore.getState();
         if (!parameters[child]) continue;
+        // One click wrote the child along with its parent: the pair is the click's.
+        if (
+          state.parameters[child] !== prev.parameters[child] &&
+          state.parameters[child]?.sourceType === "click-action"
+        )
+          continue;
         // Both still on their defaults: the parent only moved because a reset
         // wrote them together, and the child's default is the right pair (#1851).
         if (
