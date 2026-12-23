@@ -119,6 +119,10 @@ If you have queries with hardcoded `$neodash_` parameters that the converter mis
 
 NeoDash dashboards often default a parameter to `""` (or `[]` for a multi-select) and write their queries so that empty means no filter, for example `WHERE $neodash_study = '' OR s.study = $neodash_study`. The import keeps that: a selector with an empty default becomes optional ("Empty means no filter"), so its widgets run on first open instead of waiting, and while the selector is empty it sends `""` (select and text) or `[]` (multi-select), which is what those queries test for. Selectors you make in NeoBoard still send `null`. A parameter with no NeoDash default stays required.
 
+A query that passes parameters to an APOC sub-query (`apoc.cypher.run`, `apoc.when`) names them as map keys, `{neodash_x: $neodash_x}`. A key is renamed with its parameter when `$neodash_x` appears inside a string of the same query and the query calls a procedure or function such as `apoc.cypher.run`.
+
+NeoDash saves some parameter values as objects. `{}` imports as no value: the selector is optional and sends `null` while empty. Integers become numbers. A saved date or datetime becomes a `YYYY-MM-DD` default, without the time of day: the parameter gets a Date selector, unless the dashboard has its own selector for it, which keeps its type. The values in a list are converted the same way, and any other map is kept as saved. An integer too large for a number, or a list holding one or `{}`, is left out, and the import notes say so.
+
 ## Click actions (Report Actions)
 
 NeoDash's **Report Actions** become NeoBoard's **Click Action** widget setting. The importer recognises both shapes NeoDash emits in real-world exports:

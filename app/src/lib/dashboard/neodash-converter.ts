@@ -55,11 +55,92 @@ const DOWNGRADED_TYPES: Record<string, string> = {
 };
 
 /**
+ * The spans of a query that are not code: comments, strings, quoted names. An
+ * escaped character comes first: inside a string, `\"` opens no other string.
+ */
+const NOT_CODE = new RegExp(
+  "(" +
+    [
+      String.raw`\\.`,
+      String.raw`\/\/[^\n]*`,
+      String.raw`\/\*[^*]*(?:\*+[^*/][^*]*)*(?:\*+\/)?`,
+      String.raw`'[^'\\]*(?:\\.[^'\\]*)*'?`,
+      String.raw`"[^"\\]*(?:\\.[^"\\]*)*"?`,
+      "`[^`]*`?",
+    ].join("|") +
+    ")",
+  "g",
+);
+
+const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
+
+/** A namespaced call, `apoc.cypher.run(`: only such a call runs a string. */
+const NAMESPACED_CALL = /\.\s*\w+\s*\(/;
+
+/**
+ * Rename map keys with their parameters (#2750): `apoc.cypher.run` and
+ * `apoc.when` take `{name: $name}` and read `$name` in a string. A key is
+ * renamed only when a string of the query reads `$key` and the query has a call
+ * that can run it.
+ */
+function renameMapKeys(
+  query: string,
+  renamed: (key: string) => string | undefined,
+): string {
+  const spans = query.split(NOT_CODE);
+  const read = new Set(
+    spans
+      .filter(isString)
+      .flatMap((s) => Array.from(s.matchAll(/\$(\w+)/g), (m) => m[1])),
+  );
+  if (read.size === 0) return query;
+  // Odd spans are not code: blanked (a comment) or filled (the rest) in place,
+  // so only a key in code is found, at its own offset.
+  const code = spans
+    .map((s, i) => {
+      if (i % 2 === 0) return s;
+      return (s.startsWith("/") ? " " : "_").repeat(s.length);
+    })
+    .join("");
+  if (!NAMESPACED_CALL.test(code)) return query;
+  let out = "";
+  let from = 0;
+  for (const m of code.matchAll(/([{,]\s*)(\w+)(?=\s*:)/g)) {
+    const [, before, key] = m;
+    const to = read.has(key) ? renamed(key) : undefined;
+    if (!to) continue;
+    const at = m.index + before.length;
+    out += query.slice(from, at) + to;
+    from = at + key.length;
+  }
+  out += query.slice(from);
+  // A sub-query in a string can pass a map on to its own sub-query.
+  // ponytail: its strings must use the other quote; `\"` inside is not read.
+  return out.replaceAll(NOT_CODE, (s) =>
+    isString(s) ? s[0] + renameMapKeys(s.slice(1), renamed) : s,
+  );
+}
+
+/**
+ * `$from` becomes `$to`, and so does the map key that passes it on.
+ * ponytail: one pass per parameter; rename all pairs at once if a dashboard
+ * ever has thousands of number parameters in one query.
+ */
+function renameParam(query: string, from: string, to: string): string {
+  return renameMapKeys(query, (k) => (k === from ? to : undefined)).replaceAll(
+    new RegExp(String.raw`\$${from}(?!\w)`, "g"),
+    `$$${to}`,
+  );
+}
+
+/**
  * Convert NeoDash parameter syntax to NeoBoard syntax.
  * NeoDash: $neodash_paramName → NeoBoard: $param_paramName
  */
 function convertParamSyntax(query: string): string {
-  return query.replaceAll("$neodash_", "$param_");
+  return renameMapKeys(query, (k) =>
+    k.startsWith("neodash_") ? "param_" + k.slice(8) : undefined,
+  ).replaceAll("$neodash_", "$param_");
 }
 
 // ---------------------------------------------------------------------------
@@ -443,9 +524,10 @@ function convertSelector(
     (parameterType === "select" || parameterType === "multi-select") &&
     query?.trim()
   ) {
-    chartOptions.seedQuery = convertParamSyntax(query).replaceAll(
-      /\$input(?!\w)/g,
-      "$$param_search",
+    chartOptions.seedQuery = renameParam(
+      convertParamSyntax(query),
+      "input",
+      "param_search",
     );
     chartOptions.searchable = true;
   }
@@ -802,22 +884,20 @@ function soleParent(
 
 function rewriteWidgetParams(
   w: DashboardWidget,
-  ref: RegExp,
-  replacement: string,
+  from: string,
+  to: string,
 ): void {
-  if (w.query) w.query = w.query.replaceAll(ref, replacement);
+  const rename = (q: string) => renameParam(q, `param_${from}`, `param_${to}`);
+  if (w.query) w.query = rename(w.query);
   const opts = w.settings?.chartOptions as Record<string, unknown> | undefined;
   if (!opts) return;
-  // `$param_search` in a seed is the typed text, whatever a parameter is named.
-  const keepSearch = (m: string) =>
-    m === "$param_search" ? m : replacement.replaceAll("$$", "$");
   for (const k of CONTENT_KEYS) {
     const v = opts[k];
-    if (typeof v !== "string") continue;
-    opts[k] =
-      k === "seedQuery"
-        ? v.replaceAll(ref, keepSearch)
-        : v.replaceAll(ref, replacement);
+    // `$param_search` in a seed is the typed text, whatever a parameter is named.
+    if (typeof v !== "string" || (k === "seedQuery" && from === "search")) {
+      continue;
+    }
+    opts[k] = rename(v);
   }
 }
 
@@ -830,9 +910,8 @@ function bindToRangeMax(
   pages: { widgets: DashboardWidget[] }[],
   paramName: string,
 ): void {
-  const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    rewriteWidgetParams(w, ref, `$$param_${paramName}_max`);
+    rewriteWidgetParams(w, paramName, `${paramName}_max`);
   }
 }
 
@@ -857,9 +936,8 @@ function rangeFilterName(
     filterName += "_range";
   }
   if (filterName === paramName) return paramName;
-  const ref = new RegExp(String.raw`\$param_${paramName}(?!\w)`, "g");
   for (const w of pages.flatMap((p) => p.widgets)) {
-    rewriteWidgetParams(w, ref, `$$param_${filterName}`);
+    rewriteWidgetParams(w, paramName, filterName);
   }
   notes.push(
     "Parameter $param_" +
@@ -896,16 +974,138 @@ function markEmptyMeansAll(
  * ("empty means all", #2683).
  */
 function carryOwnDefaults(
-  params: Record<string, unknown>,
+  saved: ReadonlyMap<string, SavedValue>,
   ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
 ): void {
-  for (const [rawName, value] of Object.entries(params)) {
+  for (const [rawName, { value, optional }] of saved) {
     for (const opts of ownSelectors.get(rawName.replace(/^neodash_/, "")) ??
       []) {
+      if (optional) opts.optional = true;
       if (isParamUnset(value)) markEmptyMeansAll(opts, value);
       else opts.defaultValue = value;
     }
   }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+/** An integer as NeoDash saves it: `{low, high}`, two 32-bit halves. */
+const isSavedInteger = (v: unknown): v is { low: number; high: number } =>
+  isRecord(v) &&
+  Object.keys(v).length === 2 &&
+  typeof v.low === "number" &&
+  typeof v.high === "number";
+
+/**
+ * A number, or a saved integer. Undefined for anything else, or one too large
+ * for a number.
+ */
+function readInteger(v: unknown): number | undefined {
+  if (typeof v === "number") return v;
+  if (!isSavedInteger(v)) return undefined;
+  const n = v.high * 2 ** 32 + (v.low >>> 0);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+/** The fields of a date and a datetime as NeoDash saves them. */
+const DATE_FIELDS = new Set([
+  "year",
+  "month",
+  "day",
+  "hour",
+  "minute",
+  "second",
+  "nanosecond",
+  "timeZoneOffsetSeconds",
+  "timeZoneId",
+]);
+
+/** A date or datetime as NeoDash saves it, as the YYYY-MM-DD a Date selector stores. */
+function readDate(v: Record<string, unknown>): string | undefined {
+  if (!Object.keys(v).every((k) => DATE_FIELDS.has(k))) return undefined;
+  const [year, month, day] = [v.year, v.month, v.day].map(readInteger);
+  if (year === undefined || month === undefined || day === undefined) {
+    return undefined;
+  }
+  if (year < 0 || year > 9999) return undefined;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const pad = (n: number, width: number) => n.toString().padStart(width, "0");
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
+}
+
+/** A NeoDash parameter's saved value, as a NeoBoard selector can hold it. */
+interface SavedValue {
+  value: unknown;
+  /** Set for a date, which looks like any other string once converted. */
+  type?: ParameterSelectType;
+  /** Saved as `{}`, no value: the selector sends `null` while empty (#2751). */
+  optional?: true;
+  /** Holds something NeoBoard cannot: left out, and said. */
+  unknown?: true;
+  /** A datetime whose time of day a Date selector cannot hold. */
+  timeDropped?: true;
+}
+
+function readList(items: unknown[]): SavedValue {
+  const read = items.map(readSaved);
+  // Not imported in part. The selector stays a list, so a later pick sends one.
+  if (read.some((r) => r.unknown || r.optional)) {
+    return { value: undefined, unknown: true, type: "multi-select" };
+  }
+  return {
+    value: read.map((r) => r.value),
+    ...(read.some((r) => r.timeDropped) ? { timeDropped: true } : {}),
+  };
+}
+
+/** NeoDash saves some values as objects, which a selector would show as is. */
+function readSaved(v: unknown): SavedValue {
+  if (Array.isArray(v)) return readList(v);
+  if (!isRecord(v)) return { value: v };
+  if (Object.keys(v).length === 0) return { value: undefined, optional: true };
+  if (isSavedInteger(v)) {
+    const integer = readInteger(v);
+    return integer === undefined
+      ? { value: undefined, unknown: true }
+      : { value: integer };
+  }
+  const date = readDate(v);
+  // Any other map is kept as saved: NeoDash converts nothing inside one.
+  if (!date) return { value: v };
+  const timed = [v.hour, v.minute, v.second].some((t) => !!readInteger(t));
+  return {
+    value: date,
+    type: "date",
+    ...(timed ? { timeDropped: true } : {}),
+  };
+}
+
+/** Every saved parameter value, read once, with a note for what is lost. */
+function readSavedValues(
+  params: Record<string, unknown>,
+  isUsed: (name: string) => boolean,
+  notes: string[],
+): Map<string, SavedValue> {
+  return new Map(
+    Object.entries(params).map(([rawName, raw]) => {
+      const saved = readSaved(raw);
+      const bare = rawName.replace(/^neodash_/, "");
+      if (!isUsed(bare)) return [rawName, saved];
+      const name = "$param_" + bare;
+      if (saved.unknown) {
+        notes.push(
+          `Parameter ${name}: its saved value could not be imported, so it has no default`,
+        );
+      }
+      if (saved.timeDropped) {
+        notes.push(
+          `Parameter ${name}: imported as a date, without its time of day`,
+        );
+      }
+      return [rawName, saved];
+    }),
+  );
 }
 
 /**
@@ -942,11 +1142,15 @@ function buildFiltersPage(
   const widgets: DashboardWidget[] = [];
   const gridLayout: GridLayoutItem[] = [];
 
-  carryOwnDefaults(params, ownSelectors);
+  const saved = readSavedValues(
+    params,
+    (name) => referenced.has(name) || ownSelectors.has(name),
+    notes,
+  );
+  carryOwnDefaults(saved, ownSelectors);
 
   // 1. Iterate defined params: create if referenced, drop if not.
-  for (const rawName of Object.keys(params)) {
-    const value = params[rawName];
+  for (const [rawName, { value, type, optional }] of saved) {
     const paramName = rawName.startsWith("neodash_")
       ? rawName.slice("neodash_".length)
       : rawName;
@@ -963,12 +1167,19 @@ function buildFiltersPage(
       continue;
     }
 
-    const paramType = inferParameterType(value);
+    const paramType = type ?? inferParameterType(value);
     const filterName =
       paramType === "number-range"
         ? rangeFilterName(paramName, takenNames, pages, notes)
         : paramName;
-    addFilterWidget(widgets, gridLayout, filterName, paramType, value);
+    addFilterWidget(
+      widgets,
+      gridLayout,
+      filterName,
+      paramType,
+      value,
+      optional,
+    );
     if (paramType === "number-range") bindToRangeMax(pages, filterName);
     notes.push(
       "Created parameter-select widget for $param_" +
@@ -1015,6 +1226,7 @@ function addFilterWidget(
   parameterName: string,
   parameterType: ParameterSelectType,
   defaultValue: unknown,
+  optional?: true,
 ): void {
   const id = randomId();
   const index = widgets.length;
@@ -1033,6 +1245,7 @@ function addFilterWidget(
   const chartOptions: Record<string, unknown> = {
     parameterName,
     parameterType,
+    ...(optional ? { optional } : {}),
   };
   // Pre-populate the default when we know it. We don't try to reverse-engineer
   // the seed query for select-typed params from a hard-coded default; the user

@@ -2100,3 +2100,244 @@ describe("convertNeoDashWithNotes — set page actions (#2637)", () => {
     expect(ca.targetPageId).toBe(exp.layout.pages[2].id);
   });
 });
+
+describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
+  const convert = (query: string, params: Record<string, unknown> = {}) =>
+    convertNeoDash(
+      makeNeoDash([makeReport({ query })], { parameters: params }),
+    ).layout.pages.at(-1)!.widgets[0].query;
+
+  it.each([
+    [
+      "apoc.cypher.run",
+      'CALL apoc.cypher.run("RETURN $neodash_a", {neodash_a: $neodash_a}) YIELD value RETURN value',
+      'CALL apoc.cypher.run("RETURN $param_a", {param_a: $param_a}) YIELD value RETURN value',
+    ],
+    [
+      "apoc.when, several keys, a comment before one",
+      "CALL apoc.when(true, 'RETURN $neodash_a, $neodash_b', '', {neodash_a:$neodash_a,\n // the second\n neodash_b : 1}) YIELD value RETURN value",
+      "CALL apoc.when(true, 'RETURN $param_a, $param_b', '', {param_a:$param_a,\n // the second\n param_b : 1}) YIELD value RETURN value",
+    ],
+    [
+      "a map inside a sub-query",
+      `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: $neodash_a}) YIELD value RETURN value", {neodash_a: $neodash_a})`,
+      `CALL apoc.cypher.run("CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
+    ],
+    [
+      "a map inside a sub-query that also holds escaped quotes",
+      String.raw`CALL apoc.cypher.run("WITH \"x\" AS t, \"y\" AS u, \"z\" AS v CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: $neodash_a}) YIELD value RETURN value", {neodash_a: $neodash_a})`,
+      String.raw`CALL apoc.cypher.run("WITH \"x\" AS t, \"y\" AS u, \"z\" AS v CALL apoc.cypher.run('RETURN $param_a', {param_a: $param_a}) YIELD value RETURN value", {param_a: $param_a})`,
+    ],
+    [
+      "the sub-query returns a column of the same name",
+      'CALL apoc.cypher.run("RETURN $neodash_a AS neodash_a", {neodash_a: $neodash_a}) YIELD value RETURN value.neodash_a AS a',
+      'CALL apoc.cypher.run("RETURN $param_a AS neodash_a", {param_a: $param_a}) YIELD value RETURN value.neodash_a AS a',
+    ],
+    [
+      "the call is split over lines",
+      "CALL apoc.cypher.\n  run('RETURN $neodash_a', {neodash_a: 1})",
+      "CALL apoc.cypher.\n  run('RETURN $param_a', {param_a: 1})",
+    ],
+    [
+      "a comment reads it as a property",
+      "CALL apoc.cypher.run('RETURN $neodash_a', {neodash_a: 1}) // see m.neodash_a",
+      "CALL apoc.cypher.run('RETURN $param_a', {param_a: 1}) // see m.neodash_a",
+    ],
+  ])("renames the key with the parameter: %s", (_n, query, expected) => {
+    expect(convert(query)).toBe(expected);
+  });
+
+  it.each([
+    ["no string reads it", "RETURN {neodash_a: $neodash_a} AS m"],
+    ["the key is in a comment", "RETURN '$neodash_a' // {neodash_a: 1}"],
+    ["the key is data in a string", "RETURN '$neodash_a', '{neodash_a: 1}'"],
+    [
+      "another parameter is the one in the string",
+      "RETURN '$neodash_ab', {neodash_a: 1}",
+    ],
+    ["the name is no map key", "MATCH (neodash_a) RETURN '$neodash_a'"],
+    [
+      "nothing can run the string",
+      "WITH {neodash_a: 1} AS m RETURN toUpper('$neodash_a'), m.neodash_a",
+    ],
+  ])("leaves the key alone when %s", (_n, query) => {
+    expect(convert(query)).toBe(query.replaceAll("$neodash_", "$param_"));
+  });
+
+  it("imports a string of many escaped quotes", () => {
+    const query = 'RETURN "' + '\\"'.repeat(5000) + ' $neodash_a"';
+    expect(convert(query)).toBe(query.replace("$neodash_a", "$param_a"));
+  });
+
+  it("reads thousands of names in one pass", () => {
+    const names = Array.from({ length: 8000 }, (_, i) => `$neodash_p${i}`);
+    const before = process.cpuUsage();
+    convert(`RETURN '${names.join(" ")}'`);
+    // One pass per name took about 5 s of CPU.
+    expect(process.cpuUsage(before).user).toBeLessThan(2_000_000);
+  });
+
+  it("renames the key of a selector's typed text", () => {
+    const report = makeReport({
+      type: "select",
+      query:
+        'CALL apoc.cypher.run("RETURN 1 AS value WHERE $input <> 1", {input: $input}) YIELD value RETURN value',
+      settings: { parameterName: "neodash_a" },
+    });
+    const [widget] = convertNeoDash(makeNeoDash([report])).layout.pages[0]
+      .widgets;
+    expect(widget.settings?.chartOptions).toMatchObject({
+      seedQuery:
+        'CALL apoc.cypher.run("RETURN 1 AS value WHERE $param_search <> 1", {param_search: $param_search}) YIELD value RETURN value',
+    });
+  });
+
+  it("renames the key again when a number becomes the range's upper bound", () => {
+    expect(
+      convert(
+        "CALL apoc.cypher.run('RETURN $neodash_n', {neodash_n: $neodash_n})",
+        {
+          neodash_n: 5,
+        },
+      ),
+    ).toBe(
+      "CALL apoc.cypher.run('RETURN $param_n_max', {param_n_max: $param_n_max})",
+    );
+  });
+});
+
+describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
+  const int = (low: number, high = 0) => ({ low, high });
+  const date = (hour = 0) => ({
+    year: int(2025),
+    month: int(5),
+    day: int(30),
+    hour: int(hour),
+    minute: int(0),
+    second: int(0),
+    nanosecond: int(0),
+  });
+  const convert = (value: unknown) => {
+    const { export: exp, notes } = convertNeoDashWithNotes(
+      makeNeoDash([makeReport({ query: "RETURN $neodash_a" })], {
+        parameters: { neodash_a: value },
+      }),
+    );
+    const [filter] = exp.layout.pages[0].widgets;
+    return {
+      opts: filter.settings?.chartOptions as Record<string, unknown>,
+      notes: notes.join("\n"),
+    };
+  };
+
+  it("an empty object is no value: optional, sends null", () => {
+    const { opts, notes } = convert({});
+    expect(opts).toEqual({
+      parameterName: "a",
+      parameterType: "select",
+      optional: true,
+    });
+    expect(notes).not.toContain("could not be imported");
+  });
+
+  it.each([
+    ["a date", date(), "date", "2025-05-30"],
+    ["a local datetime", date(10), "date", "2025-05-30"],
+    [
+      "a datetime with an offset",
+      { ...date(10), timeZoneOffsetSeconds: int(7200) },
+      "date",
+      "2025-05-30",
+    ],
+    [
+      "a datetime with a time zone",
+      { ...date(10), timeZoneId: "Europe/Rome" },
+      "date",
+      "2025-05-30",
+    ],
+    [
+      "a date of plain numbers",
+      { year: 2025, month: 5, day: 30 },
+      "date",
+      "2025-05-30",
+    ],
+    ["an integer", int(42), "number-range", 42],
+    ["a negative integer", int(-5, -1), "number-range", -5],
+    ["an integer above 32 bits", int(0, 1), "number-range", 2 ** 32],
+    [
+      "a list of integers and dates",
+      [int(1), date()],
+      "multi-select",
+      [1, "2025-05-30"],
+    ],
+  ])(
+    "%s becomes the value its selector stores",
+    (_n, value, type, expected) => {
+      const { opts } = convert(value);
+      expect(opts.parameterType).toBe(type);
+      expect(opts.defaultValue).toEqual(expected);
+    },
+  );
+
+  it("says so when a saved date loses its time of day", () => {
+    expect(convert(date(10)).notes).toContain("time of day");
+    expect(convert(date()).notes).not.toContain("time of day");
+  });
+
+  it.each([
+    ["a map", { foo: 1 }],
+    ["a list of maps", [{ name: "x" }]],
+    ["a map with its integers and dates", { n: int(1), since: date(9) }],
+    ["a point", { x: 1, y: 2, srid: int(4326) }],
+    [
+      "a map with date fields and others",
+      { year: 2025, month: 5, day: 30, label: "fiscal" },
+    ],
+  ])("keeps %s as the default, as saved", (_n, value) => {
+    const { opts, notes } = convert(value);
+    expect(opts.defaultValue).toEqual(value);
+    expect(notes).not.toContain("time of day");
+    expect(notes).not.toContain("could not be imported");
+  });
+
+  it.each([
+    ["an integer beyond 2^53", int(0, 2 ** 30), "select"],
+    ["a list holding one", [1, int(0, 2 ** 30)], "multi-select"],
+    ["a list holding no value", [1, {}], "multi-select"],
+  ])("leaves %s out and says so", (_n, value, type) => {
+    const { opts, notes } = convert(value);
+    expect(opts.parameterType).toBe(type);
+    expect(opts.defaultValue).toBeUndefined();
+    expect(opts.optional).toBeUndefined();
+    expect(notes).toContain("$param_a");
+    expect(notes).toContain("could not be imported");
+  });
+
+  it("says nothing about a value no query or selector uses", () => {
+    const { notes } = convertNeoDashWithNotes(
+      makeNeoDash([makeReport({})], {
+        parameters: { neodash_a_display: [{ type: "div" }] },
+      }),
+    );
+    expect(notes.join()).not.toContain("could not be imported");
+  });
+
+  it("converts the value of the dashboard's own selectors too", () => {
+    const own = (name: string, settings: Record<string, unknown>) =>
+      makeReport({
+        type: "select",
+        query: "RETURN 1 AS value",
+        settings: { parameterName: `neodash_${name}`, ...settings },
+      });
+    const opts = convertNeoDash(
+      makeNeoDash([own("a", {}), own("d", { type: "Date Picker" })], {
+        parameters: { neodash_a: {}, neodash_d: date() },
+      }),
+    ).layout.pages[0].widgets.map(
+      (w) => w.settings?.chartOptions as Record<string, unknown>,
+    );
+    expect(opts[0]).toMatchObject({ optional: true });
+    expect(opts[0]).not.toHaveProperty("defaultValue");
+    expect(opts[1]).toMatchObject({ defaultValue: "2025-05-30" });
+  });
+});
