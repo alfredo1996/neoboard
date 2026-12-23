@@ -81,6 +81,20 @@ import {
   type UserStatusFilter,
 } from "./user-list";
 
+const EMPTY_USER_FORM: {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  forcePasswordChange: boolean;
+} = {
+  name: "",
+  email: "",
+  password: "",
+  role: "creator",
+  forcePasswordChange: false,
+};
+
 export default function UsersPage() {
   const { data: session } = useSession();
   type SessionUser = NonNullable<Session["user"]> & {
@@ -106,19 +120,7 @@ export default function UsersPage() {
   const { mutateAsync: setUserDisabled } = useSetUserDisabled();
 
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState<{
-    name: string;
-    email: string;
-    password: string;
-    role: UserRole;
-    forcePasswordChange: boolean;
-  }>({
-    name: "",
-    email: "",
-    password: "",
-    role: "creator",
-    forcePasswordChange: false,
-  });
+  const [form, setForm] = useState(EMPTY_USER_FORM);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [disableTarget, setDisableTarget] = useState<UserListItem | null>(null);
   // What opened the dialog showing (#2086, #2146): none has a Trigger. Kept
@@ -131,6 +133,15 @@ export default function UsersPage() {
     setShowCreate(true);
   };
   const [createError, setCreateError] = useState<string | null>(null);
+  // Counts closes: a create answered after one must not touch the next form.
+  const createAttempt = useRef(0);
+  // Every way out of the dialog: a typed password must not wait in it (#2795).
+  const closeCreate = () => {
+    createAttempt.current += 1;
+    setShowCreate(false);
+    setForm(EMPTY_USER_FORM);
+    setCreateError(null);
+  };
   const [tempPasswordData, setTempPasswordData] = useState<{
     userName: string;
     password: string;
@@ -428,21 +439,16 @@ export default function UsersPage() {
   async function handleCreate(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setCreateError(null);
+    const attempt = createAttempt.current;
     try {
       const created = await createUser.mutateAsync(form);
-      setForm({
-        name: "",
-        email: "",
-        password: "",
-        role: "creator",
-        forcePasswordChange: false,
-      });
-      setShowCreate(false);
+      if (attempt === createAttempt.current) closeCreate();
       toast({
         title: "User created",
         description: `${created.name ?? created.email} has been added as a ${created.role}.`,
       });
     } catch (err) {
+      if (attempt !== createAttempt.current) return;
       setCreateError(
         err instanceof Error ? err.message : "Failed to create user",
       );
@@ -468,7 +474,7 @@ export default function UsersPage() {
         }
       />
 
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+      <Dialog open={showCreate} onOpenChange={(open) => !open && closeCreate()}>
         <DialogContent onCloseAutoFocus={focusOpener}>
           <form onSubmit={handleCreate}>
             <DialogHeader>
@@ -546,11 +552,7 @@ export default function UsersPage() {
               )}
             </div>
             <DialogFooter>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setShowCreate(false)}
-              >
+              <Button type="button" variant="secondary" onClick={closeCreate}>
                 Cancel
               </Button>
               <LoadingButton

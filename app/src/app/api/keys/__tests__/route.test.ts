@@ -476,4 +476,34 @@ describe("POST /api/keys", () => {
       "API key service is not available. Contact your administrator.",
     );
   });
+
+  // #2795: sign-in refuses a key from its expiry on, so no past one is admitted.
+  const past = "Expiry date must be in the future";
+  it.each([
+    ["an hour ago", -3_600_000, 400, past, 0],
+    ["half a minute ago", -30_000, 400, past, 0],
+    ["an hour from now", 3_600_000, 201, undefined, 1],
+  ])(
+    "answers an expiry %s (%i ms): %i",
+    async (_, offset, status, message, inserts) => {
+      mockRequireSession.mockResolvedValue({
+        userId: "user-1",
+        tenantId: "default",
+        role: "creator",
+        canWrite: true,
+      });
+      mockDb.insert.mockReturnValue(makeInsertChain([{ id: "key-1" }]));
+
+      const res = await POST(
+        makeRequest({
+          name: "My Key",
+          expiresAt: new Date(Date.now() + offset).toISOString(),
+        }),
+      );
+
+      expect(res.status).toBe(status);
+      expect((await res.json()).error?.message).toBe(message);
+      expect(mockDb.insert).toHaveBeenCalledTimes(inserts);
+    },
+  );
 });

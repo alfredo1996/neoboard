@@ -15,7 +15,15 @@ import { auditRequest } from "@/lib/audit/audit";
 
 const createKeySchema = z.object({
   name: z.string().min(1, "Name is required"),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z
+    .string()
+    .datetime()
+    .refine(
+      // No allowance: sign-in refuses a key from its expiry on (#2795).
+      (at) => Date.parse(at) > Date.now(),
+      "Expiry date must be in the future",
+    )
+    .optional(),
 });
 
 export async function GET() {

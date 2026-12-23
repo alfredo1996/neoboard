@@ -312,6 +312,84 @@ test.describe("Connections", () => {
     }
   });
 
+  test("long unbroken names wrap inside the delete confirmation (#2795)", async ({
+    page,
+  }) => {
+    const name = `${"n".repeat(80)}${uid().slice(-8)}`;
+    const res = await page.request.post("/api/connections", {
+      data: {
+        name,
+        type: "postgresql",
+        config: {
+          uri: `postgresql://localhost:${TEST_PG_PORT}`,
+          username: "neoboard",
+          password: "neoboard",
+          database: "movies",
+        },
+      },
+    });
+    expect(res.ok()).toBe(true);
+    const { id } = (await res.json()).data;
+    // The body lists the dashboards that use the connection, by name.
+    const dashName = `${"d".repeat(80)}${uid().slice(-8)}`;
+    const dash = await page.request.post("/api/dashboards", {
+      data: { name: dashName },
+    });
+    expect(dash.ok()).toBe(true);
+    const dashId = (await dash.json()).data.id;
+    try {
+      const layout = await page.request.put(`/api/dashboards/${dashId}`, {
+        data: {
+          layoutJson: {
+            version: 2,
+            pages: [
+              {
+                id: "page-1",
+                title: "Main",
+                widgets: [
+                  {
+                    id: "w1",
+                    chartType: "table",
+                    connectionId: id,
+                    query: "SELECT 1 AS n",
+                  },
+                ],
+                gridLayout: [{ i: "w1", x: 0, y: 0, w: 6, h: 4 }],
+              },
+            ],
+          },
+        },
+      });
+      expect(layout.ok()).toBe(true);
+      await page.reload();
+      await page
+        .getByRole("button", {
+          name: `Connection actions for ${name}`,
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Delete…", exact: true })
+        .click();
+      const dialog = page.getByRole("alertdialog");
+      const confirm = dialog.getByRole("button", {
+        name: "Delete connection",
+        exact: true,
+      });
+      await expect(confirm).toBeEnabled();
+      await expect(dialog.getByText(dashName, { exact: true })).toBeVisible();
+
+      // Layout sizes, not boxes on screen: the dialog is still scaling in.
+      const overflow = await dialog.evaluate(
+        (el) => el.scrollWidth - el.clientWidth,
+      );
+      expect(overflow).toBe(0);
+    } finally {
+      await page.request.delete(`/api/dashboards/${dashId}`);
+      await page.request.delete(`/api/connections/${id}?force=true`);
+    }
+  });
+
   test("should create a PostgreSQL connection", async ({ page }) => {
     const name = `Test PG ${uid()}`;
     await page.getByRole("button", { name: "New connection" }).click();

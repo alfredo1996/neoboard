@@ -68,6 +68,14 @@ function CopyButton({ value }: Readonly<{ value: string }>) {
   );
 }
 
+// The next minute, as this one has already begun. Local time, as a
+// datetime-local field reads it: "sv" writes ISO order.
+const nextLocalMinute = () =>
+  new Date(Date.now() + 60_000)
+    .toLocaleString("sv")
+    .slice(0, 16)
+    .replace(" ", "T");
+
 function CreateKeyDialog({
   open,
   onClose,
@@ -152,6 +160,7 @@ function CreateKeyDialog({
             <Field label="Expires at" id="key-expires" optional>
               <Input
                 type="datetime-local"
+                min={nextLocalMinute()}
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
               />
