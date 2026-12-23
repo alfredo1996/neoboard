@@ -14,6 +14,7 @@ import {
 import { resolveRelativePreset } from "@/lib/shared/date-utils";
 import {
   ClientQueueTimeoutError,
+  QueryTimeoutError,
   ConnectorUnavailableError,
   QueueFullError,
 } from "@/lib/api/api-client";
@@ -47,6 +48,10 @@ describe("shouldRetryWidgetQuery", () => {
 
   it("never retries a plain query error", () => {
     expect(shouldRetryWidgetQuery(0, new Error("syntax error"))).toBe(false);
+    // A statement that ran out of time would only run again (#2781).
+    expect(shouldRetryWidgetQuery(0, new QueryTimeoutError("t", 30))).toBe(
+      false,
+    );
   });
 
   // Above maxPerUser the scheduler answers the overflow widgets with 408

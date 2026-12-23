@@ -457,6 +457,15 @@ describe("the query operations document what their routes send (#1966)", () => {
   );
 
   it.each(ops)(
+    "%s documents a query timeout as 504 QUERY_TIMEOUT, not retried (#2781)",
+    (_p, op) => {
+      const timedOut = response(op.responses["504"]);
+      expect(timedOut.headers).toBeUndefined();
+      expect(timedOut.description).toContain("QUERY_TIMEOUT");
+    },
+  );
+
+  it.each(ops)(
     "%s documents a statement fault as 422 QUERY_ERROR, not retried (#2053)",
     (_p, op) => {
       const unprocessable = response(op.responses["422"]);
@@ -493,6 +502,10 @@ describe("the query operations document what their routes send (#1966)", () => {
 
   it("warns that a write retried after a 408 may run twice", () => {
     expect(write.description).toMatch(/408[^.]*(twice|again)/);
+  });
+
+  it("warns that a write that timed out (504) may run twice if resent", () => {
+    expect(write.description).toMatch(/504[^.]*(twice|again)/);
   });
 
   it("warns that a write failed by the executor's deadline may run twice (#2060)", () => {
@@ -791,7 +804,7 @@ describe("#1981 payloads: connections-test-schema", () => {
   });
 
   it("the schema documents a classified connector error as 408 or 502", () => {
-    for (const status of ["401", "404", "408", "500", "502"]) {
+    for (const status of ["401", "404", "408", "500", "502", "504"]) {
       expect(schema.responses).toHaveProperty(status);
     }
     expect(schema.responses).not.toHaveProperty("403");
