@@ -284,9 +284,9 @@ function queryDeadlineMs(
 
 /**
  * Fails the work with a TIMEOUT once `ms` pass. Not transient, unlike a
- * connector's own timeout: the client retries transient errors, and every
- * retry of a connector that never answers pins a slot for the whole deadline
- * again (#1678).
+ * connector's own timeout, so the backstop answers 500 rather than 504
+ * QUERY_TIMEOUT. Neither is retried: every retry of a connector that never
+ * answers pins a slot for the whole deadline again (#1678, #2781).
  */
 function armDeadline(ms: number, fail: (error: ConnectorError) => void) {
   return setTimeout(
@@ -429,6 +429,7 @@ export async function executeQuery(
           };
         const succeed = settle(resolve);
         const fail = settle(reject);
+        const startedAt = performance.now();
 
         // Track truncation via setStatus — both connectors call
         // `callbacks.setStatus(COMPLETE_TRUNCATED)` when they hit the
@@ -447,7 +448,13 @@ export async function executeQuery(
             // read that verdict and recognise no driver's words themselves. A
             // no-op for the built-ins, which wrap at the point of failure; it is
             // what makes a connector that hands over a raw error work the same.
-            onFail: (error: unknown) => fail(toConnectorError(type, error)),
+            // The time it ran rides along: a timeout says "after N s" (#2781).
+            onFail: (error: unknown) =>
+              fail(
+                Object.assign(toConnectorError(type, error), {
+                  elapsedMs: performance.now() - startedAt,
+                }),
+              ),
             setStatus: (status: QueryStatus) => {
               if (status === QueryStatus.COMPLETE_TRUNCATED) {
                 truncated = true;

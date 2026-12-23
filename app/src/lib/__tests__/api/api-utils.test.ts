@@ -147,6 +147,8 @@ describe("handleRouteError", () => {
     expect(res.status).toBe(408);
     const body = await res.json();
     expect(body.error.code).toBe("REQUEST_TIMEOUT");
+    // What tells a queue wait from a connector's transient 408 (#2781).
+    expect(body.error.details).toEqual({ reason: "queue_timeout" });
     expect(res.headers.get("Retry-After")).toBe("5");
   });
 
@@ -211,9 +213,33 @@ describe("handleRouteError", () => {
     });
 
   describe("transient connector errors", () => {
+    // #2781 — the browser re-sends a 408 by itself and the client retried it,
+    // so one timed-out statement ran again and again.
+    it.each([
+      ["with how long it ran", { elapsedMs: 30_041 }, { afterSeconds: 30 }],
+      ["never as 0 seconds", { elapsedMs: 200 }, { afterSeconds: 1 }],
+      ["with no duration when none was measured", {}, undefined],
+    ])(
+      "answers a query timeout 504 QUERY_TIMEOUT, %s",
+      async (_label, extra, details) => {
+        const res = await handleRouteError(
+          Object.assign(
+            classified({ type: ConnectorErrorType.TIMEOUT, transient: true }),
+            extra,
+          ),
+          "Query execution failed",
+        );
+        expect(res.status).toBe(504);
+        expect(res.headers.get("Retry-After")).toBeNull();
+        const body = await res.json();
+        expect(body.error.code).toBe("QUERY_TIMEOUT");
+        expect(body.error.details).toEqual(details);
+      },
+    );
+
     it("returns 408 with Retry-After for an error its connector calls transient", async () => {
       const res = await handleRouteError(
-        classified({ type: ConnectorErrorType.TIMEOUT, transient: true }),
+        classified({ type: ConnectorErrorType.CONNECTION, transient: true }),
         "Query execution failed",
       );
       expect(res.status).toBe(408);
@@ -319,11 +345,7 @@ describe("handleRouteError", () => {
       expect(body.error.details).toEqual({ reason: "auth_failed" });
     });
 
-    it.each([
-      ConnectorErrorType.TIMEOUT,
-      ConnectorErrorType.CONNECTION,
-      ConnectorErrorType.QUERY,
-    ])(
+    it.each([ConnectorErrorType.CONNECTION, ConnectorErrorType.QUERY])(
       "keeps a transient %s on the 408 retry path: the connector answered",
       async (type) => {
         const res = await handleRouteError(

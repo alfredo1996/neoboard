@@ -253,6 +253,14 @@ function errorCodeOf(error: unknown): string {
     : "UNKNOWN";
 }
 
+/** How long the statement ran, when the executor measured it, for the card. */
+function timeoutDetails(error: unknown): { afterSeconds: number } | undefined {
+  const { elapsedMs } = error as { elapsedMs?: number };
+  return elapsedMs === undefined
+    ? undefined
+    : { afterSeconds: Math.max(1, Math.round(elapsedMs / 1000)) };
+}
+
 /**
  * The verdict of the connector that raised the error, as a response (#1903).
  * `undefined` when no category applies, so the caller falls through to its
@@ -280,7 +288,12 @@ async function connectorResponse(
   if (unavailable) {
     return apiError("CONNECTOR_UNAVAILABLE", message, { reason: unavailable });
   }
-  // Transient failures — a query timeout, a dropped connection, a busy pool.
+  // A statement that ran out of time (#2781). Not a 408 and no Retry-After:
+  // the browser and the client would each run it again.
+  if (classification?.transient && `${classification.type}` === "TIMEOUT") {
+    return apiError("QUERY_TIMEOUT", message, timeoutDetails(error));
+  }
+  // Other transient failures — a dropped connection, a busy pool.
   // These look like 500s but a quick retry usually succeeds, so respond with
   // 408 + Retry-After so the client can transparently retry before showing
   // the user an error. Which errors those are is the connector's call.
@@ -352,10 +365,14 @@ export async function handleRouteError(
     );
   }
   if (isQueueTimeout(error)) {
-    // 408 with Retry-After so auto-refreshers know when to try again.
-    return apiError("REQUEST_TIMEOUT", error.message, undefined, {
-      "Retry-After": "5",
-    });
+    // 408 with Retry-After so auto-refreshers know when to try again. The
+    // statement never started, so a re-sent request runs nothing twice.
+    return apiError(
+      "REQUEST_TIMEOUT",
+      error.message,
+      { reason: "queue_timeout" },
+      { "Retry-After": "5" },
+    );
   }
   // What the connector that raised this says it is (#1903). Undefined for an
   // error no connector raised: the app recognises no driver's words itself.

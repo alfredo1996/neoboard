@@ -220,6 +220,20 @@ describe("executeQuery backstops a connector that breaks its contract (#2060)", 
       },
     );
 
+    it("records how long the connector ran before failing (#2781)", async () => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "performance"],
+      });
+      scripted.script = (cb) => {
+        setTimeout(() => cb.onFail?.(new Error("out of time")), 2000);
+      };
+
+      const state = outcome(executeQuery(SCRIPTED_TYPE, {}, { query: "SLOW" }));
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(state.error).toMatchObject({ elapsedMs: 2000 });
+    });
+
     it("ignores a callback that arrives after the deadline", async () => {
       const run = nextRun();
       const pending = executeQuery(SCRIPTED_TYPE, {}, { query: "LATE" });

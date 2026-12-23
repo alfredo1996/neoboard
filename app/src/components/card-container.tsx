@@ -43,6 +43,7 @@ import { AlertCircle, CircleStop, Clock, Play, Square } from "lucide-react";
 import {
   QueueFullError,
   ClientQueueTimeoutError,
+  QueryTimeoutError,
   ConnectorUnavailableError,
 } from "@/lib/api/api-client";
 import { hintForConnectionErrorCode } from "@/lib/connector/connection-error-classifier";
@@ -212,6 +213,52 @@ function ConnectorUnavailable({
       onRetry={onRetry}
     />
   );
+}
+
+/** A failure that is not the query's fault: the message and a Retry. */
+function RetryNotice({
+  title,
+  onRetry,
+  children,
+}: Readonly<{
+  title: string;
+  onRetry: () => void;
+  children: React.ReactNode;
+}>) {
+  return (
+    <div className="p-4">
+      <Alert>
+        <Clock className="h-4 w-4" />
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription className="space-y-2">
+          <p>{children}</p>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+    </div>
+  );
+}
+
+/** What a card says once the retries of a 503 or 408 are spent. */
+function backpressureCopy(error: QueueFullError | ClientQueueTimeoutError) {
+  if (error instanceof QueueFullError) {
+    return {
+      title: "Server busy",
+      sentence: "The server is handling too many queries right now.",
+    };
+  }
+  // A 408 is the queue's, or a transient failure of the connector (#2781).
+  return error.queued
+    ? {
+        title: "Server timed out",
+        sentence: "This query waited too long in the queue.",
+      }
+    : {
+        title: "Query did not complete",
+        sentence: "The database did not finish this query. Try again.",
+      };
 }
 
 /**
@@ -809,6 +856,20 @@ export function CardContainer({
         />
       );
     }
+    // The statement ran out of time (#2781): run once, and say so.
+    if (widgetQuery.error instanceof QueryTimeoutError) {
+      const { afterSeconds } = widgetQuery.error;
+      return (
+        <RetryNotice
+          title="Query timed out"
+          onRetry={() => widgetQuery.refetch()}
+        >
+          {afterSeconds === undefined
+            ? "The query timed out."
+            : `The query timed out after ${afterSeconds} s.`}
+        </RetryNotice>
+      );
+    }
     const backpressure =
       widgetQuery.error instanceof QueueFullError ||
       widgetQuery.error instanceof ClientQueueTimeoutError;
@@ -830,30 +891,13 @@ export function CardContainer({
     // render a softer message (not "Query Failed") with a manual retry
     // button so the user understands it's a transient server-load issue.
     if (backpressure) {
-      const isBusy = widgetQuery.error instanceof QueueFullError;
+      const { title, sentence } = backpressureCopy(
+        widgetQuery.error as QueueFullError | ClientQueueTimeoutError,
+      );
       return (
-        <div className="p-4">
-          <Alert>
-            <Clock className="h-4 w-4" />
-            <AlertTitle>
-              {isBusy ? "Server busy" : "Server timed out"}
-            </AlertTitle>
-            <AlertDescription className="space-y-2">
-              <p>
-                {isBusy
-                  ? "The server is handling too many queries right now."
-                  : "This query waited too long in the queue."}
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => widgetQuery.refetch()}
-              >
-                Retry
-              </Button>
-            </AlertDescription>
-          </Alert>
-        </div>
+        <RetryNotice title={title} onRetry={() => widgetQuery.refetch()}>
+          {sentence}
+        </RetryNotice>
       );
     }
     return (

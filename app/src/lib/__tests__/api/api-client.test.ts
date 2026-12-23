@@ -187,6 +187,41 @@ describe("unwrapResponse", () => {
     });
   });
 
+  it.each([
+    ["the queue's", { reason: "queue_timeout" }, true],
+    ["a connector's", undefined, false],
+  ])("marks %s 408 as queued or not (#2781)", async (_l, details, queued) => {
+    const res = fakeResponse(
+      {
+        data: null,
+        error: { code: "REQUEST_TIMEOUT", message: "late", details },
+        meta: null,
+      },
+      408,
+    );
+    await expect(unwrapResponse(res)).rejects.toMatchObject({ queued });
+  });
+
+  it("throws QueryTimeoutError with its seconds on a 504 QUERY_TIMEOUT (#2781)", async () => {
+    const res = fakeResponse(
+      {
+        data: null,
+        error: {
+          code: "QUERY_TIMEOUT",
+          message: "canceling statement",
+          details: { afterSeconds: 30 },
+        },
+        meta: null,
+      },
+      504,
+    );
+    await expect(unwrapFullResponse(res)).rejects.toMatchObject({
+      name: "QueryTimeoutError",
+      afterSeconds: 30,
+      message: "canceling statement",
+    });
+  });
+
   it("falls back to generic message when 503 body is unparseable", async () => {
     const res = {
       ok: false,
