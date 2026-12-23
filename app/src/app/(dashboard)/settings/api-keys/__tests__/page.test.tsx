@@ -10,11 +10,12 @@ import { MockDialogContent } from "@/__tests__/helpers/dialog-mocks";
 // ---------------------------------------------------------------------------
 
 let mockKeys: ApiKeyListItem[] = [];
+const mockCreateKey = vi.fn();
 
 vi.mock("@/hooks/use-api-keys", () => ({
   useApiKeys: () => ({ data: mockKeys, isLoading: false }),
   useCreateApiKey: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: mockCreateKey,
     isPending: false,
     error: null,
     reset: vi.fn(),
@@ -370,4 +371,19 @@ it("names its two inputs and marks only the expiry as optional (#2217)", () => {
     "Expires at (optional)",
   );
   expect(screen.queryByText("*")).not.toBeInTheDocument();
+});
+
+// The dialog already renders the mutation's error: the throw must stop there.
+// An uncaught one fails the run.
+it("leaves nothing uncaught when the key is refused (#2790)", async () => {
+  mockKeys = [makeKey({})];
+  mockCreateKey.mockRejectedValueOnce(new Error("Boom-500"));
+  render(<ApiKeysPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ci" } });
+
+  fireEvent.click(screen.getByRole("button", { name: "Generate key" }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(mockCreateKey).toHaveBeenCalledOnce();
 });

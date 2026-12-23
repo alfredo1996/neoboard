@@ -45,7 +45,7 @@ interface DashboardViewToolbarProps {
   dashboardId: string;
   /** Admins get the sharing sheet. */
   isAdmin: boolean;
-  onTogglePublic: (value: boolean) => void;
+  onTogglePublic: (value: boolean) => Promise<unknown>;
   canEdit: boolean;
   isFetching: boolean;
   /** Effective auto-refresh interval in ms, or false when off. */

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import type { DashboardShareItem } from "@/hooks/use-dashboards";
 
@@ -55,7 +55,19 @@ vi.mock("@neoboard/components", async () => ({
     <button {...p}>{children}</button>
   ),
   ShareRow: ({ note }: { note?: string }) => <div>{note}</div>,
-  Switch: (p: Record<string, unknown>) => <input type="checkbox" {...p} />,
+  Switch: ({
+    checked,
+    onCheckedChange,
+  }: {
+    checked: boolean;
+    onCheckedChange: (value: boolean) => void;
+  }) => (
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onCheckedChange(e.target.checked)}
+    />
+  ),
   Separator: () => <hr />,
 }));
 
@@ -97,5 +109,17 @@ describe("DashboardAssignPanel — editor-for-reader annotation (#1056)", () => 
     mockShares = [makeShare({ role: "viewer", userRole: "reader" })];
     render(<DashboardAssignPanel {...props} />);
     expect(screen.queryByText(/Editor has no effect/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("DashboardAssignPanel — public access (#2790)", () => {
+  it("shows a refused toggle and keeps the server's state", async () => {
+    const onTogglePublic = vi.fn().mockRejectedValue(new Error("Boom-500"));
+    render(<DashboardAssignPanel {...props} onTogglePublic={onTogglePublic} />);
+
+    fireEvent.click(screen.getByRole("checkbox"));
+
+    expect(await screen.findByText("Boom-500")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
 });

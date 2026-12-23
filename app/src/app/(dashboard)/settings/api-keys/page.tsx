@@ -85,13 +85,17 @@ function CreateKeyDialog({
 
   const handleCreate = async () => {
     closedRef.current = false;
-    const result = await createMutation.mutateAsync({
-      name,
-      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
-    });
-    // Guard against late response after dialog was closed
-    if (!closedRef.current) {
-      setCreatedKey(result);
+    try {
+      const result = await createMutation.mutateAsync({
+        name,
+        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
+      });
+      // Guard against late response after dialog was closed
+      if (!closedRef.current) {
+        setCreatedKey(result);
+      }
+    } catch {
+      // The dialog shows createMutation.error; nothing else to do (#2790).
     }
   };
 
