@@ -12,6 +12,10 @@ const mockBindTooltip = vi.fn().mockReturnThis();
 const mockBindPopup = vi.fn().mockReturnThis();
 const mockOn = vi.fn().mockReturnThis();
 
+/** The map's event listeners, so a test can emit what Leaflet would. */
+const mapListeners = new Map<string, () => void>();
+const emit = (event: string) => mapListeners.get(event)?.();
+
 const mockLayerGroup = {
   addTo: mockAddTo,
   clearLayers: mockClearLayers,
@@ -33,6 +37,7 @@ const mockRemoveAttribution = vi.fn();
 vi.mock("leaflet", () => ({
   default: {
     map: vi.fn(() => ({
+      on: (event: string, fn: () => void) => mapListeners.set(event, fn),
       setView: mockSetView,
       fitBounds: mockFitBounds,
       invalidateSize: mockInvalidateSize,
@@ -114,6 +119,7 @@ describe("MapChart", () => {
     measured.width = 800;
     measured.height = 600;
     resizeCallbacks.length = 0;
+    mapListeners.clear();
   });
 
   afterEach(() => {
@@ -684,6 +690,74 @@ describe("MapChart", () => {
       />,
     );
     expect(mockFitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  describe("new rows on a mounted map (#2773)", () => {
+    const rows = () => [
+      { id: "1", lat: 10, lng: 20, properties: { n: { v: 1 } } },
+      { id: "2", lat: 30, lng: 40, properties: { n: { v: 2 } } },
+    ];
+    const changed = () => [
+      rows()[0],
+      { ...rows()[1], properties: { n: { v: 3 } } },
+    ];
+    /** Mount fitted, let the animated fit finish, then forget those calls. */
+    const mountFitted = () => {
+      const view = render(<MapChart markers={rows()} autoFitBounds />);
+      // An animated zoom starts a frame after fitBounds returns.
+      emit("movestart");
+      emit("moveend");
+      vi.clearAllMocks();
+      return view;
+    };
+
+    it("leaves the view and the layer alone for equal rows in a new array", () => {
+      const { rerender } = mountFitted();
+      rerender(<MapChart markers={rows()} autoFitBounds />);
+      expect(mockFitBounds).not.toHaveBeenCalled();
+      expect(mockRemoveLayer).not.toHaveBeenCalled();
+      expect(L.circleMarker).not.toHaveBeenCalled();
+    });
+
+    it("fits changed rows when nobody has moved the map", () => {
+      const { rerender } = mountFitted();
+      rerender(<MapChart markers={changed()} autoFitBounds />);
+      expect(L.circleMarker).toHaveBeenCalledTimes(2);
+      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["a zoom or a keyboard pan", "movestart"],
+      // A drag can interrupt a fit that is still animating.
+      ["a drag during the fit", "dragstart"],
+    ])("updates the markers but keeps the view after %s", (_, event) => {
+      const view =
+        event === "dragstart"
+          ? render(<MapChart markers={rows()} autoFitBounds />)
+          : mountFitted();
+      vi.clearAllMocks();
+      emit(event);
+      view.rerender(<MapChart markers={changed()} autoFitBounds />);
+      expect(L.circleMarker).toHaveBeenCalledTimes(2);
+      expect(mockFitBounds).not.toHaveBeenCalled();
+    });
+
+    it("does not count a resize as a move", () => {
+      const { rerender } = mountFitted();
+      // invalidateSize emits move and moveend, never movestart.
+      fireResize();
+      emit("moveend");
+      rerender(<MapChart markers={changed()} autoFitBounds />);
+      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it("fits again when Auto-fit is turned off and on", () => {
+      const { rerender } = mountFitted();
+      emit("movestart");
+      rerender(<MapChart markers={rows()} autoFitBounds={false} />);
+      rerender(<MapChart markers={rows()} autoFitBounds />);
+      expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("invokes the latest onMarkerClick after a re-render without rebuilding markers", () => {

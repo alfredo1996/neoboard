@@ -204,6 +204,10 @@ function MapChart({
   const pendingFitRef = useRef(false);
   /** The current fit, so the ResizeObserver can run it without re-arming. */
   const fitToMarkersRef = useRef<(() => void) | null>(null);
+  /** True from our fitBounds to its moveend: that movement is not the viewer's. */
+  const fittingRef = useRef(false);
+  /** The viewer panned or zoomed, so the automatic fit stands down (#2773). */
+  const userMovedRef = useRef(false);
 
   // Leaflet's LatLng constructor throws on non-finite input, and MapChart does
   // not go through BaseChart's setOption try/catch — so one row whose latitude
@@ -211,12 +215,20 @@ function MapChart({
   // with it, showing only "Chart failed to render" (#1288). Filtered here
   // rather than in the map transform because markers reaching this component
   // are not required to have come from it.
-  const validMarkers = useMemo(
+  const finiteMarkers = useMemo(
     () =>
       markers.filter((m) => Number.isFinite(m.lat) && Number.isFinite(m.lng)),
     [markers],
   );
-  const skippedCount = markers.length - validMarkers.length;
+  const skippedCount = markers.length - finiteMarkers.length;
+  // A refresh hands over a new array with the same rows. Keep the previous one
+  // while the content is equal, so neither the layer nor the view changes.
+  const markersKey = useMemo(
+    () => JSON.stringify(finiteMarkers),
+    [finiteMarkers],
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const validMarkers = useMemo(() => finiteMarkers, [markersKey]);
 
   // Latest-ref for the click callback so a fresh inline `onMarkerClick`
   // identity (the common case — parents pass an arrow) does not re-run the
@@ -256,6 +268,20 @@ function MapChart({
       clusterMarkers ? L.markerClusterGroup() : L.layerGroup()
     ).addTo(map);
     mapRef.current = map;
+
+    // Every pan and zoom starts with `movestart`; a resize never fires it. An
+    // animated fit fires it a frame late, hence a flag cleared on `moveend`
+    // rather than one reset when fitBounds returns. A drag is always the
+    // viewer's, even one that interrupts a fit.
+    map.on("movestart", () => {
+      if (!fittingRef.current) userMovedRef.current = true;
+    });
+    map.on("dragstart", () => {
+      userMovedRef.current = true;
+    });
+    map.on("moveend", () => {
+      fittingRef.current = false;
+    });
 
     const ro = new ResizeObserver(() => {
       map.invalidateSize();
@@ -401,9 +427,15 @@ function MapChart({
     locale,
   ]);
 
+  // Switching Auto-fit off or on starts over: turning it on must fit.
+  useEffect(() => {
+    userMovedRef.current = false;
+  }, [autoFitBounds]);
+
   // Auto-fit bounds — kept in its own effect so that rebuilding markers (for a
   // style/handler change) never re-fits the map. Re-fitting only happens when
-  // the markers themselves change, preserving the user's pan/zoom otherwise.
+  // the markers' content changes, and never once the viewer has moved the map;
+  // a parameter change remounts the chart, so it starts fresh.
   useEffect(() => {
     const map = mapRef.current;
     const el = containerRef.current;
@@ -414,6 +446,10 @@ function MapChart({
     }
 
     const fit = () => {
+      if (userMovedRef.current) {
+        pendingFitRef.current = false;
+        return;
+      }
       // fitBounds against a container with no size resolves to maxZoom, and
       // the map is left zoomed past every marker — the white rectangle in
       // #1398. A dashboard page that is not on screen measures exactly this,
@@ -431,6 +467,8 @@ function MapChart({
       const bounds = L.latLngBounds(
         validMarkers.map((m) => [m.lat, m.lng] as [number, number]),
       );
+      // After invalidateSize, whose own `moveend` would clear it too early.
+      fittingRef.current = true;
       map.fitBounds(bounds, { padding: fitBoundsPadding });
     };
 
