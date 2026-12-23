@@ -55,8 +55,18 @@ const DOWNGRADED_TYPES: Record<string, string> = {
 };
 
 /** The spans of a query that are not code: comments, strings, quoted names. */
-const NOT_CODE =
-  /(\/\/[^\n]*|\/\*[^*]*(?:\*+[^*/][^*]*)*(?:\*+\/)?|'[^'\\]*(?:\\.[^'\\]*)*'?|"[^"\\]*(?:\\.[^"\\]*)*"?|`[^`]*`?)/g;
+const NOT_CODE = new RegExp(
+  "(" +
+    [
+      String.raw`\/\/[^\n]*`,
+      String.raw`\/\*[^*]*(?:\*+[^*/][^*]*)*(?:\*+\/)?`,
+      String.raw`'[^'\\]*(?:\\.[^'\\]*)*'?`,
+      String.raw`"[^"\\]*(?:\\.[^"\\]*)*"?`,
+      "`[^`]*`?",
+    ].join("|") +
+    ")",
+  "g",
+);
 
 const isString = (span: string) => span.startsWith("'") || span.startsWith('"');
 
@@ -944,16 +954,113 @@ function markEmptyMeansAll(
  * ("empty means all", #2683).
  */
 function carryOwnDefaults(
-  params: Record<string, unknown>,
+  saved: ReadonlyMap<string, SavedValue>,
   ownSelectors: ReadonlyMap<string, Record<string, unknown>[]>,
 ): void {
-  for (const [rawName, value] of Object.entries(params)) {
+  for (const [rawName, { value, optional }] of saved) {
     for (const opts of ownSelectors.get(rawName.replace(/^neodash_/, "")) ??
       []) {
+      if (optional) opts.optional = true;
       if (isParamUnset(value)) markEmptyMeansAll(opts, value);
       else opts.defaultValue = value;
     }
   }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A number, or an integer as NeoDash saves it (`{low, high}`, two 32-bit
+ * halves). Undefined for anything else, or one too large for a number.
+ */
+function readInteger(v: unknown): number | undefined {
+  if (typeof v === "number") return v;
+  if (!isRecord(v) || Object.keys(v).length !== 2) return undefined;
+  const { low, high } = v;
+  if (typeof low !== "number" || typeof high !== "number") return undefined;
+  const n = high * 2 ** 32 + (low >>> 0);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+/** A date or datetime as NeoDash saves it, as the YYYY-MM-DD a Date selector stores. */
+function readDate(v: Record<string, unknown>): string | undefined {
+  const [year, month, day] = [v.year, v.month, v.day].map(readInteger);
+  if (year === undefined || month === undefined || day === undefined) {
+    return undefined;
+  }
+  if (year < 0 || year > 9999) return undefined;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const pad = (n: number, width: number) => n.toString().padStart(width, "0");
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
+}
+
+/** A NeoDash parameter's saved value, as a NeoBoard selector can hold it. */
+interface SavedValue {
+  value: unknown;
+  /** Set for a date, which looks like any other string once converted. */
+  type?: ParameterSelectType;
+  /** Saved as `{}`, no value: the selector sends `null` while empty (#2751). */
+  optional?: true;
+  /** A shape NeoBoard cannot hold: left out, and said. */
+  unknown?: true;
+  /** A datetime whose time of day a Date selector cannot hold. */
+  timeDropped?: true;
+}
+
+function readList(items: unknown[]): SavedValue {
+  const read = items.map(readSaved);
+  if (read.some((r) => r.unknown || r.optional)) {
+    return { value: undefined, unknown: true };
+  }
+  return {
+    value: read.map((r) => r.value),
+    ...(read.some((r) => r.timeDropped) ? { timeDropped: true } : {}),
+  };
+}
+
+/** NeoDash saves some values as objects, which a selector would show as is. */
+function readSaved(v: unknown): SavedValue {
+  if (Array.isArray(v)) return readList(v);
+  if (!isRecord(v)) return { value: v };
+  if (Object.keys(v).length === 0) return { value: undefined, optional: true };
+  const integer = readInteger(v);
+  if (integer !== undefined) return { value: integer };
+  const date = readDate(v);
+  if (!date) return { value: undefined, unknown: true };
+  const timed = [v.hour, v.minute, v.second].some((t) => !!readInteger(t));
+  return {
+    value: date,
+    type: "date",
+    ...(timed ? { timeDropped: true } : {}),
+  };
+}
+
+/** Every saved parameter value, read once, with a note for what is lost. */
+function readSavedValues(
+  params: Record<string, unknown>,
+  isUsed: (name: string) => boolean,
+  notes: string[],
+): Map<string, SavedValue> {
+  return new Map(
+    Object.entries(params).map(([rawName, raw]) => {
+      const saved = readSaved(raw);
+      const bare = rawName.replace(/^neodash_/, "");
+      if (!isUsed(bare)) return [rawName, saved];
+      const name = "$param_" + bare;
+      if (saved.unknown) {
+        notes.push(
+          `Parameter ${name}: its saved value could not be imported, so it has no default`,
+        );
+      }
+      if (saved.timeDropped) {
+        notes.push(
+          `Parameter ${name}: imported as a date, without its time of day`,
+        );
+      }
+      return [rawName, saved];
+    }),
+  );
 }
 
 /**
@@ -990,11 +1097,15 @@ function buildFiltersPage(
   const widgets: DashboardWidget[] = [];
   const gridLayout: GridLayoutItem[] = [];
 
-  carryOwnDefaults(params, ownSelectors);
+  const saved = readSavedValues(
+    params,
+    (name) => referenced.has(name) || ownSelectors.has(name),
+    notes,
+  );
+  carryOwnDefaults(saved, ownSelectors);
 
   // 1. Iterate defined params: create if referenced, drop if not.
-  for (const rawName of Object.keys(params)) {
-    const value = params[rawName];
+  for (const [rawName, { value, type, optional }] of saved) {
     const paramName = rawName.startsWith("neodash_")
       ? rawName.slice("neodash_".length)
       : rawName;
@@ -1011,12 +1122,19 @@ function buildFiltersPage(
       continue;
     }
 
-    const paramType = inferParameterType(value);
+    const paramType = type ?? inferParameterType(value);
     const filterName =
       paramType === "number-range"
         ? rangeFilterName(paramName, takenNames, pages, notes)
         : paramName;
-    addFilterWidget(widgets, gridLayout, filterName, paramType, value);
+    addFilterWidget(
+      widgets,
+      gridLayout,
+      filterName,
+      paramType,
+      value,
+      optional,
+    );
     if (paramType === "number-range") bindToRangeMax(pages, filterName);
     notes.push(
       "Created parameter-select widget for $param_" +
@@ -1063,6 +1181,7 @@ function addFilterWidget(
   parameterName: string,
   parameterType: ParameterSelectType,
   defaultValue: unknown,
+  optional?: true,
 ): void {
   const id = randomId();
   const index = widgets.length;
@@ -1081,6 +1200,7 @@ function addFilterWidget(
   const chartOptions: Record<string, unknown> = {
     parameterName,
     parameterType,
+    ...(optional ? { optional } : {}),
   };
   // Pre-populate the default when we know it. We don't try to reverse-engineer
   // the seed query for select-typed params from a hard-coded default; the user

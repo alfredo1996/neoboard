@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 NeoDash was [deprecated by Neo4j Labs](https://neo4j.com/labs/neodash/) in 2025. NeoBoard is a maintained, modern alternative that supports NeoDash dashboard imports with automatic chart type conversion.
 
@@ -65,32 +65,32 @@ After import, NeoBoard creates a new dashboard. Review it in edit mode:
 
 NeoBoard maps NeoDash chart types automatically:
 
-| NeoDash Type | NeoBoard Type | Notes |
-|-------------|---------------|-------|
-| Table | Table | 1:1 mapping |
-| Bar Chart | Bar | 1:1 mapping |
-| Line Chart | Line | 1:1 mapping |
-| Pie Chart | Pie | 1:1 mapping |
-| Graph | Graph | Uses Neo4j NVL for rendering |
-| Map | Map | Leaflet-based, marker clustering |
-| Single Value | Single Value | 1:1 mapping |
-| Gauge | Gauge | 1:1 mapping |
-| Sunburst | Sunburst | 1:1 mapping |
-| Treemap (`treeMap`, `treemap`) | — | Not shipped in NeoBoard: the report is skipped and listed in the import notes |
-| Sankey | Sankey | 1:1 mapping |
-| Radar | Radar | 1:1 mapping |
-| Area Chart | Line | Imported as line chart with `area: true` option |
-| iFrame (`iframe`, `iFrame`) | iFrame | Both casings accepted |
-| Markdown | Markdown | 1:1 mapping |
-| Text (`text`) | Markdown | NeoDash's plain-text widget renders identically to NeoBoard markdown |
-| Select | Parameter Select | Converted to NeoBoard's parameter widget, with its option query as the seed query (`$input` becomes `$param_search`) and no second selector for the same parameter on the Filters page — see [Parameter syntax](#parameter-syntax) |
-| Form | Form | 1:1 mapping |
-| JSON | JSON | 1:1 mapping |
-| Circle Packing (`circle_packing`, `circlePacking`) | — | Not shipped in NeoBoard: the report is skipped and listed in the import notes |
-| Choropleth (`choropleth`, `areamap`) | Choropleth | `areamap` is a NeoDash alias for the same widget |
-| 3D Graph (`graph3d`, `3d-graph`) | Graph | Rendered as 2D — NeoBoard doesn't have a 3D view |
-| Gantt | Gantt | 1:1 mapping |
-| Unknown types | JSON Viewer | Unsupported types fall back to raw JSON display |
+| NeoDash Type                                       | NeoBoard Type    | Notes                                                                                                                                                                                                                              |
+| -------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Table                                              | Table            | 1:1 mapping                                                                                                                                                                                                                        |
+| Bar Chart                                          | Bar              | 1:1 mapping                                                                                                                                                                                                                        |
+| Line Chart                                         | Line             | 1:1 mapping                                                                                                                                                                                                                        |
+| Pie Chart                                          | Pie              | 1:1 mapping                                                                                                                                                                                                                        |
+| Graph                                              | Graph            | Uses Neo4j NVL for rendering                                                                                                                                                                                                       |
+| Map                                                | Map              | Leaflet-based, marker clustering                                                                                                                                                                                                   |
+| Single Value                                       | Single Value     | 1:1 mapping                                                                                                                                                                                                                        |
+| Gauge                                              | Gauge            | 1:1 mapping                                                                                                                                                                                                                        |
+| Sunburst                                           | Sunburst         | 1:1 mapping                                                                                                                                                                                                                        |
+| Treemap (`treeMap`, `treemap`)                     | —                | Not shipped in NeoBoard: the report is skipped and listed in the import notes                                                                                                                                                      |
+| Sankey                                             | Sankey           | 1:1 mapping                                                                                                                                                                                                                        |
+| Radar                                              | Radar            | 1:1 mapping                                                                                                                                                                                                                        |
+| Area Chart                                         | Line             | Imported as line chart with `area: true` option                                                                                                                                                                                    |
+| iFrame (`iframe`, `iFrame`)                        | iFrame           | Both casings accepted                                                                                                                                                                                                              |
+| Markdown                                           | Markdown         | 1:1 mapping                                                                                                                                                                                                                        |
+| Text (`text`)                                      | Markdown         | NeoDash's plain-text widget renders identically to NeoBoard markdown                                                                                                                                                               |
+| Select                                             | Parameter Select | Converted to NeoBoard's parameter widget, with its option query as the seed query (`$input` becomes `$param_search`) and no second selector for the same parameter on the Filters page — see [Parameter syntax](#parameter-syntax) |
+| Form                                               | Form             | 1:1 mapping                                                                                                                                                                                                                        |
+| JSON                                               | JSON             | 1:1 mapping                                                                                                                                                                                                                        |
+| Circle Packing (`circle_packing`, `circlePacking`) | —                | Not shipped in NeoBoard: the report is skipped and listed in the import notes                                                                                                                                                      |
+| Choropleth (`choropleth`, `areamap`)               | Choropleth       | `areamap` is a NeoDash alias for the same widget                                                                                                                                                                                   |
+| 3D Graph (`graph3d`, `3d-graph`)                   | Graph            | Rendered as 2D — NeoBoard doesn't have a 3D view                                                                                                                                                                                   |
+| Gantt                                              | Gantt            | 1:1 mapping                                                                                                                                                                                                                        |
+| Unknown types                                      | JSON Viewer      | Unsupported types fall back to raw JSON display                                                                                                                                                                                    |
 
 ## Parameter syntax
 
@@ -98,18 +98,10 @@ NeoDash uses `$neodash_` prefix for parameters. NeoBoard uses `$param_` prefix. 
 
 <Tabs>
   <TabItem label="NeoDash">
-```cypher
-MATCH (n:Person)
-WHERE n.name = $neodash_personName
-RETURN n
-```
+    ```cypher MATCH (n:Person) WHERE n.name = $neodash_personName RETURN n ```
   </TabItem>
   <TabItem label="NeoBoard">
-```cypher
-MATCH (n:Person)
-WHERE n.name = $param_personName
-RETURN n
-```
+    ```cypher MATCH (n:Person) WHERE n.name = $param_personName RETURN n ```
   </TabItem>
 </Tabs>
 
@@ -119,11 +111,16 @@ If you have queries with hardcoded `$neodash_` parameters that the converter mis
 
 NeoDash dashboards often default a parameter to `""` (or `[]` for a multi-select) and write their queries so that empty means no filter, for example `WHERE $neodash_study = '' OR s.study = $neodash_study`. The import keeps that: a selector with an empty default becomes optional ("Empty means no filter"), so its widgets run on first open instead of waiting, and while the selector is empty it sends `""` (select and text) or `[]` (multi-select), which is what those queries test for. Selectors you make in NeoBoard still send `null`. A parameter with no NeoDash default stays required.
 
+A query that passes parameters to an APOC sub-query (`apoc.cypher.run`, `apoc.when`) names them as map keys, `{neodash_x: $neodash_x}`. A key is renamed with its parameter when `$neodash_x` appears inside a string of the same query, unless the query also reads `.neodash_x` as a property.
+
+NeoDash saves some parameter values as objects. `{}` imports as no value: the selector is optional and sends `null` while empty. A saved date or datetime becomes the default of a Date selector, without the time of day. A value of any other shape is left out, and the import notes say so.
+
 ## Click actions (Report Actions)
 
 NeoDash's **Report Actions** become NeoBoard's **Click Action** widget setting. The importer recognises both shapes NeoDash emits in real-world exports:
 
 **Object form** — newer NeoDash builds:
+
 ```json
 {
   "field": "personId",
@@ -132,6 +129,7 @@ NeoDash's **Report Actions** become NeoBoard's **Click Action** widget setting. 
 ```
 
 **String form** — older NeoDash builds (commonly seen in field-stored dashboards):
+
 ```json
 {
   "condition": "Click",
@@ -179,16 +177,16 @@ NeoDash hides columns whose name starts with `__`. NeoBoard does not hide by nam
 
 NeoDash's `styleRules` (set per widget) carry over to NeoBoard's `stylingConfig`. Operators map as follows:
 
-| NeoDash operator | NeoBoard operator |
-|---|---|
-| `=` | `==` |
-| `!=` | `!=` |
-| `<` | `<` |
-| `>` | `>` |
-| `<=` | `<=` |
-| `>=` | `>=` |
-| `contains` | `contains` |
-| any other | `==` (default fallback) |
+| NeoDash operator | NeoBoard operator       |
+| ---------------- | ----------------------- |
+| `=`              | `==`                    |
+| `!=`             | `!=`                    |
+| `<`              | `<`                     |
+| `>`              | `>`                     |
+| `<=`             | `<=`                    |
+| `>=`             | `>=`                    |
+| `contains`       | `contains`              |
+| any other        | `==` (default fallback) |
 
 Rules without an explicit `color` are imported with the default `#000000` (black) — you can edit each rule's color in the widget editor after import.
 
@@ -225,19 +223,19 @@ A small set of NeoDash query helpers (e.g. `$neodash_dashboardTitle`) are not cu
 
 ### Features you gain
 
-| Feature | NeoDash | NeoBoard |
-|---------|:---:|:---:|
-| PostgreSQL support | No | Yes |
-| Multi-page dashboards | Limited | Full (tabs, reorder, rename) |
-| Click actions (drill-down) | No | Yes |
-| Conditional styling | No | Yes (color scales, rules) |
-| Write queries (forms) | Basic | Full (form fields editor, validation) |
-| Widget templates | No | Yes (Widget Library) |
-| Dashboard sharing | Basic | Role-based (viewer/editor) |
-| API keys | No | Yes (HMAC-SHA256) |
-| Multi-tenant | No | Yes (tenant isolation) |
-| AES-256-GCM encryption | No | Yes (stored credentials) |
-| CSV export | No | Yes |
+| Feature                    | NeoDash |               NeoBoard                |
+| -------------------------- | :-----: | :-----------------------------------: |
+| PostgreSQL support         |   No    |                  Yes                  |
+| Multi-page dashboards      | Limited |     Full (tabs, reorder, rename)      |
+| Click actions (drill-down) |   No    |                  Yes                  |
+| Conditional styling        |   No    |       Yes (color scales, rules)       |
+| Write queries (forms)      |  Basic  | Full (form fields editor, validation) |
+| Widget templates           |   No    |         Yes (Widget Library)          |
+| Dashboard sharing          |  Basic  |      Role-based (viewer/editor)       |
+| API keys                   |   No    |           Yes (HMAC-SHA256)           |
+| Multi-tenant               |   No    |        Yes (tenant isolation)         |
+| AES-256-GCM encryption     |   No    |       Yes (stored credentials)        |
+| CSV export                 |   No    |                  Yes                  |
 
 ### Features that differ
 
@@ -268,32 +266,40 @@ done
 ## Troubleshooting
 
 **Import fails with "Invalid format"**
+
 - Ensure the file is valid JSON (try opening it in a text editor)
 - NeoDash exports should have a `pages` array at the root level with `reports` arrays inside each page
-- Some files inside NeoDash projects are *not* dashboards (e.g. schema-update scripts). They'll fail this check — only dashboard JSONs are accepted.
+- Some files inside NeoDash projects are _not_ dashboards (e.g. schema-update scripts). They'll fail this check — only dashboard JSONs are accepted.
 
 **A widget imported as "JSON Viewer" but the source was a chart**
+
 - The NeoDash widget `type` may use a casing the importer doesn't recognise. The chart-type table above lists known aliases. If you find a missing one, please [open an issue](https://github.com/alfredo1996/neoboard/issues/new) and include the source widget's `type` value.
 
 **Markdown widgets imported as JSON**
+
 - This was a bug fixed in v1.0.1 — NeoDash's `text` type now maps to NeoBoard's `markdown` widget. If you imported before upgrading, re-import to get the correct widget type.
 
 **Widgets show "No data"**
+
 - Check that you mapped the correct connection
 - Verify the connection is working (Connections page > Test)
 - Open the widget editor and run the query manually
 
 **Parameter widgets don't work**
+
 - Verify parameter names were converted from `$neodash_` to `$param_`
 - NeoBoard parameters need a parameter widget on the same dashboard page to provide values
 
 **Click actions on tables don't update parameters**
+
 - Confirm the imported widget has a click action: open it and look in Behavior, under Interaction
 - Check the **Import notes**: a row-checkbox rule, a rule that cannot be converted, and every rule after the first on a chart are named there — see [Known limitations](#known-limitations)
 
 **Layout looks wrong**
+
 - Grid positions are preserved from NeoDash, but NeoBoard uses a 12-column grid
 - Drag and resize widgets in edit mode to adjust
 
 **Save indicator says "saved" but my changes are gone after reload**
+
 - Was a silent-failure bug fixed in v1.0.1 — auto-save errors now surface a destructive toast that sticks until the next successful save. Upgrade if you're on an older release.

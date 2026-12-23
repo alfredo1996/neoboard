@@ -2157,3 +2157,115 @@ describe("convertNeoDash — APOC parameter map keys (#2750)", () => {
     );
   });
 });
+
+describe("convertNeoDashWithNotes — saved object values (#2751)", () => {
+  const int = (low: number, high = 0) => ({ low, high });
+  const date = (hour = 0) => ({
+    year: int(2025),
+    month: int(5),
+    day: int(30),
+    hour: int(hour),
+    minute: int(0),
+    second: int(0),
+    nanosecond: int(0),
+  });
+  const convert = (value: unknown) => {
+    const { export: exp, notes } = convertNeoDashWithNotes(
+      makeNeoDash([makeReport({ query: "RETURN $neodash_a" })], {
+        parameters: { neodash_a: value },
+      }),
+    );
+    const [filter] = exp.layout.pages[0].widgets;
+    return {
+      opts: filter.settings?.chartOptions as Record<string, unknown>,
+      notes: notes.join("\n"),
+    };
+  };
+
+  it("an empty object is no value: optional, sends null", () => {
+    const { opts, notes } = convert({});
+    expect(opts).toEqual({
+      parameterName: "a",
+      parameterType: "select",
+      optional: true,
+    });
+    expect(notes).not.toContain("could not be imported");
+  });
+
+  it.each([
+    ["a date", date(), "date", "2025-05-30"],
+    ["a local datetime", date(10), "date", "2025-05-30"],
+    [
+      "a date of plain numbers",
+      { year: 2025, month: 5, day: 30 },
+      "date",
+      "2025-05-30",
+    ],
+    ["an integer", int(42), "number-range", 42],
+    ["a negative integer", int(-5, -1), "number-range", -5],
+    ["an integer above 32 bits", int(0, 1), "number-range", 2 ** 32],
+    [
+      "a list of integers and dates",
+      [int(1), date()],
+      "multi-select",
+      [1, "2025-05-30"],
+    ],
+  ])(
+    "%s becomes the value its selector stores",
+    (_n, value, type, expected) => {
+      const { opts } = convert(value);
+      expect(opts.parameterType).toBe(type);
+      expect(opts.defaultValue).toEqual(expected);
+    },
+  );
+
+  it("says so when a saved date loses its time of day", () => {
+    expect(convert(date(10)).notes).toContain("time of day");
+    expect(convert(date()).notes).not.toContain("time of day");
+  });
+
+  it.each([
+    ["an integer beyond 2^53", int(0, 2 ** 30)],
+    ["a point", { x: 1, y: 2, srid: int(4326) }],
+    [
+      "a duration",
+      { months: int(1), days: int(0), seconds: int(0), nanoseconds: int(0) },
+    ],
+    ["no such month", { year: 2025, month: 13, day: 1 }],
+    ["a list holding one", [1, { foo: 1 }]],
+  ])("leaves %s out and says so", (_n, value) => {
+    const { opts, notes } = convert(value);
+    expect(opts.defaultValue).toBeUndefined();
+    expect(opts.optional).toBeUndefined();
+    expect(notes).toContain("$param_a");
+    expect(notes).toContain("could not be imported");
+  });
+
+  it("says nothing about a value no query or selector uses", () => {
+    const { notes } = convertNeoDashWithNotes(
+      makeNeoDash([makeReport({})], {
+        parameters: { neodash_a_display: [{ type: "div" }] },
+      }),
+    );
+    expect(notes.join()).not.toContain("could not be imported");
+  });
+
+  it("converts the value of the dashboard's own selectors too", () => {
+    const own = (name: string, settings: Record<string, unknown>) =>
+      makeReport({
+        type: "select",
+        query: "RETURN 1 AS value",
+        settings: { parameterName: `neodash_${name}`, ...settings },
+      });
+    const opts = convertNeoDash(
+      makeNeoDash([own("a", {}), own("d", { type: "Date Picker" })], {
+        parameters: { neodash_a: {}, neodash_d: date() },
+      }),
+    ).layout.pages[0].widgets.map(
+      (w) => w.settings?.chartOptions as Record<string, unknown>,
+    );
+    expect(opts[0]).toMatchObject({ optional: true });
+    expect(opts[0]).not.toHaveProperty("defaultValue");
+    expect(opts[1]).toMatchObject({ defaultValue: "2025-05-30" });
+  });
+});
