@@ -150,7 +150,7 @@ function Body({
         </DialogDescription>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1.05fr_1fr]">
-        <div className="flex min-h-[340px] flex-col p-4">
+        <div className="flex min-h-[340px] min-w-0 flex-col p-4">
           <BuildMap
             graph={graph}
             path={draft.path}
@@ -171,7 +171,7 @@ function Body({
             }
           />
         </div>
-        <div className="flex min-h-0 flex-col gap-3 border-l bg-page-ground p-4">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 border-l bg-page-ground p-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold">Your chart</h3>
             <Button
@@ -212,7 +212,7 @@ function Body({
           )}
           {showText && query !== null && (
             <pre
-              className="max-h-32 overflow-auto rounded-md border bg-card p-3 text-xs"
+              className="max-h-32 shrink-0 overflow-auto rounded-md border bg-card p-3 text-xs"
               data-testid="build-query-text"
             >
               {query}

@@ -99,6 +99,9 @@ const docOf = (dialog: Locator) =>
 const docHas = (dialog: Locator, text: string) =>
   expect.poll(() => docOf(dialog), { timeout: 10_000 }).toContain(text);
 
+const boxOf = async (where: Locator) => (await where.boundingBox())!;
+const midY = (box: { y: number; height: number }) => box.y + box.height / 2;
+
 const button = (where: Locator, name: string) =>
   where.getByRole("button", { name, exact: true });
 
@@ -155,6 +158,26 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   await expect(win.getByTestId("build-waiting-params")).toHaveText(
     "Waiting for parameters…",
   );
+  // The remove button stays beside its selector, never alone on a line (#2784).
+  const selector = await boxOf(
+    win.getByRole("combobox", { name: "Filter 1 selector", exact: true }),
+  );
+  const remove = await boxOf(button(win, "Remove filter 1"));
+  expect(Math.abs(midY(remove) - midY(selector))).toBeLessThan(4);
+  // In a short window the query box keeps its line instead of being squashed
+  // by the rows above it (#2784).
+  const full = page.viewportSize()!;
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await button(win, "Show the query").click();
+  await expect
+    .poll(() =>
+      win
+        .getByTestId("build-query-text")
+        .evaluate((el) => el.scrollHeight - el.clientHeight),
+    )
+    .toBeLessThanOrEqual(0);
+  await button(win, "Show the query").click();
+  await page.setViewportSize(full);
   await button(win, "Remove filter 1").click();
   await expect(
     win.getByTestId("build-preview").locator("canvas").first(),
@@ -169,8 +192,19 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
     });
   }
 
+  // Showing the query moves nothing: not the map, the chart or the button
+  // that hides it again (#2784).
+  const still = async () => [
+    await boxOf(win.getByTestId("build-map")),
+    (await boxOf(win.getByTestId("build-preview"))).width,
+    await boxOf(button(win, "Show the query")),
+  ];
+  const before = await still();
   await button(win, "Show the query").click();
   await expect(win.getByTestId("build-query-text")).toContainText("ACTED_IN");
+  expect(await still()).toEqual(before);
+  await button(win, "Show the query").click();
+  await expect(win.getByTestId("build-query-text")).toBeHidden();
   await button(win, "Use this query").click();
   await expect(win).toBeHidden();
   await docHas(dialog, "ACTED_IN");
@@ -286,6 +320,31 @@ test("table demo: a foreign key is a relationship named by its column", async ({
   }
   await button(win, "Use this query").click();
   await docHas(dialog, "movies");
+});
+
+test("a list of fields sits inside the preview's card", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page);
+  const dialog = await addWidget(page, SEEDED_PG_OPTION, "Data Table");
+  await button(dialog, "Build…").click();
+  const win = windowOf(page);
+  await pick(page, win, "Start entity", "movies");
+  await pick(page, win, "What to show", "A list of fields");
+  // The table pulls itself 8px out of its box, which crossed the card's
+  // border while the box had no padding (#2784).
+  const preview = win.getByTestId("build-preview");
+  const rows = preview.getByRole("region");
+  // "title" is a column of the list only, not of the default measure by a group.
+  await expect(
+    rows.getByRole("columnheader", { name: "title", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+  const table = await boxOf(rows);
+  const frame = await boxOf(preview);
+  expect(table.x).toBeGreaterThan(frame.x);
+  expect(table.x + table.width).toBeLessThan(frame.x + frame.width);
 });
 
 test("a widget on its own database has Build greyed, with the reason", async ({

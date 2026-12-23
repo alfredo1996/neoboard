@@ -54,7 +54,7 @@ export function BuildMap({
   // The offer picked in "Then follow", by what it follows; "" for none.
   const [pending, setPending] = useState("");
   const labelOfNode = useMemo(
-    () => new Map(graph.nodes.map((n) => [n.id, n.label])),
+    () => new Map(graph.nodes.map((n) => [n.id, n.labels[0]])),
     [graph.nodes],
   );
   const labelOfRel = useMemo(
@@ -75,7 +75,7 @@ export function BuildMap({
   const canFollow = !!path && path.steps.length < MAX_FOLLOWED;
   const starts = (
     options?.entities ??
-    graph.nodes.map((n) => ({ entity: n.id, displayName: n.label }))
+    graph.nodes.map((n) => ({ entity: n.id, displayName: n.labels[0] }))
   ).map((e) => ({ value: e.entity, label: e.displayName || e.entity }));
 
   const onNodeSelect = (ids: string[]) => {
