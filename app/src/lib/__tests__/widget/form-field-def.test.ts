@@ -3,6 +3,7 @@ import {
   buildFormParams,
   cascade,
   formInitialValues,
+  seedFormValues,
   formParamNames,
 } from "@/lib/widget/form-field-def";
 import type { FormFieldDef } from "@/lib/widget/form-field-def";
@@ -371,5 +372,109 @@ describe("cascade", () => {
     expect(cascade(fields, before, { country: is, town: "t" }).town).toBe(
       expected,
     );
+  });
+});
+
+describe("seedFormValues (#2779)", () => {
+  const field = (
+    parameterName: string,
+    parentParameterName?: string,
+    parameterType: FormFieldDef["parameterType"] = "cascading-select",
+  ) => ({ parameterName, parentParameterName, parameterType }) as FormFieldDef;
+
+  it.each([
+    ["retyped", [field("note", undefined, "date")]],
+    ["removed and added again", []],
+  ])("follows the dashboard again once a field is %s", (_what, between) => {
+    const fields = [field("note", undefined, "text")];
+    const seed = (f: FormFieldDef[], note: string) => ({
+      fields: f,
+      dashboardValues: { note },
+    });
+    const touched = new Set(["note"]);
+    const step = seedFormValues(
+      { note: "typed" },
+      seed(fields, "a"),
+      seed(between, "a"),
+      touched,
+    );
+    const back = between.length ? between : fields;
+    const added = seedFormValues(
+      step,
+      seed(between, "a"),
+      seed(back, "a"),
+      touched,
+    );
+
+    const after = seedFormValues(
+      added,
+      seed(back, "a"),
+      seed(back, "b"),
+      touched,
+    );
+
+    expect(after.note).toBe("b");
+  });
+
+  // Listed children first: each one settles after its parent.
+  const chain = [field("town", "region", "select"), field("region", "country")];
+  const fields = [...chain, field("country")];
+  const it1 = { country: "IT", region: "IT-r", town: "IT-t" };
+  const picked = { country: "FR" };
+
+  it.each([
+    [
+      "the child alone moves under a picked parent",
+      picked,
+      { ...it1, region: "IT-r2" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the whole chain moves under a picked grandparent",
+      picked,
+      { country: "DE", region: "DE-r", town: "DE-t" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the grandchild alone moves under an emptied parent",
+      picked,
+      { ...it1, town: "IT-t2" },
+      { country: "FR", region: undefined, town: undefined },
+    ],
+    [
+      "the dashboard agrees with the picked parent",
+      picked,
+      { country: "FR", region: "FR-r", town: "FR-t" },
+      { country: "FR", region: "FR-r", town: "FR-t" },
+    ],
+    [
+      "nothing was picked",
+      {},
+      { country: "DE", region: "DE-r", town: "DE-t" },
+      { country: "DE", region: "DE-r", town: "DE-t" },
+    ],
+    [
+      "the viewer picked the children too",
+      { country: "FR", region: "FR-r", town: "FR-t" },
+      { ...it1, region: "IT-r2", town: "IT-t2" },
+      { country: "FR", region: "FR-r", town: "FR-t" },
+    ],
+  ])("seeds a chain right when %s", (_what, pick, dashboard, expected) => {
+    // The viewer picks top down, as the form's own change handler does.
+    const touched = new Set<string>();
+    let prev: Record<string, unknown> = it1;
+    for (const [name, value] of Object.entries(pick)) {
+      touched.add(name);
+      prev = cascade(fields, prev, { ...prev, [name]: value }, touched);
+    }
+
+    const next = seedFormValues(
+      prev,
+      { fields, dashboardValues: it1 },
+      { fields, dashboardValues: dashboard },
+      touched,
+    );
+
+    expect(next).toEqual(expected);
   });
 });

@@ -52,7 +52,8 @@ export function formInitialValues(
   dashboardValues: Record<string, unknown>,
 ): Record<string, unknown> {
   const values = startingValues(fields, dashboardValues);
-  return cascade(fields, {}, values, values);
+  const brought = new Set(Object.keys(values));
+  return cascade(fields, {}, values, undefined, { dashboard: values, brought });
 }
 
 // An object (a date range) compares by its contents; 1 and "1" still match.
@@ -70,11 +71,45 @@ const parentOf = (field: FormFieldDef) =>
   CASCADES.has(field.parameterType) ? field.parentParameterName : undefined;
 
 /**
+ * What a seeding hands the cascade: the fields' starting values from the
+ * dashboard, which of them this change brought, and which fields the editor
+ * gave another parent or type.
+ */
+interface Offer {
+  dashboard: Record<string, unknown>;
+  brought: Set<string>;
+  edited?: Set<string>;
+}
+
+/** The value a child takes under its settled parent; nothing if it keeps its own. */
+function replacement(
+  { parameterName: name, parameterType }: FormFieldDef,
+  parent: string,
+  before: Record<string, unknown>,
+  next: Record<string, unknown>,
+  touched?: Set<string>,
+  offer?: Offer,
+): { value: unknown } | undefined {
+  const orphan =
+    parameterType === "cascading-select" && comparable(next[parent]) === "";
+  const kept =
+    !offer?.edited?.has(name) && sameValue(before[parent], next[parent]);
+  const fits = offer?.brought.has(name)
+    ? sameValue(next[parent], offer.dashboard[parent])
+    : undefined;
+  // Just taken from the dashboard, where it sits under another parent.
+  const stray = fits === false && !touched?.has(name);
+  if (!orphan && kept && !stray) return undefined;
+  return { value: !orphan && fits ? offer?.dashboard[name] : undefined };
+}
+
+/**
  * The one cascade rule, applied to each field after its parent (#2779):
  * - a cascading field under an empty parent holds nothing;
  * - a child whose parent changed from `before` to `after`, or that the editor
- *   `edited` to another parent or type, takes the value `given` with that
- *   change, else nothing.
+ *   `edited` to another parent or type, takes the dashboard value that change
+ *   brought, else nothing;
+ * - a dashboard value for a child holds only under the dashboard's parent.
  * A parent that is not a field of the form is the dashboard's: no rule applies.
  * Either way the value is no longer the viewer's, so the child leaves `touched`.
  */
@@ -82,9 +117,8 @@ export function cascade(
   fields: FormFieldDef[],
   before: Record<string, unknown>,
   after: Record<string, unknown>,
-  given: Record<string, unknown> = {},
   touched?: Set<string>,
-  edited?: Set<string>,
+  offer?: Offer,
 ): Record<string, unknown> {
   const next = { ...after };
   const byName = new Map(fields.map((f) => [f.parameterName, f]));
@@ -98,12 +132,9 @@ export function cascade(
     const above = byName.get(parent);
     if (!above) return;
     settle(above);
-    const orphan =
-      field.parameterType === "cascading-select" &&
-      comparable(next[parent]) === "";
-    const kept = !edited?.has(name) && sameValue(before[parent], next[parent]);
-    if (!orphan && kept) return;
-    next[name] = orphan ? undefined : given[name];
+    const replaced = replacement(field, parent, before, next, touched, offer);
+    if (!replaced) return;
+    next[name] = replaced.value;
     touched?.delete(name);
   };
   for (const field of fields) settle(field);
@@ -144,8 +175,8 @@ export function seedFormValues(
   );
 
   const next: Record<string, unknown> = {};
-  // What this change brought: a moved parameter, or a field new to the form.
-  const given: Record<string, unknown> = {};
+  // The fields this change brought a value: moved, or new to the form.
+  const brought = new Set<string>();
   const edited = new Set<string>();
   for (const field of fields) {
     const { parameterName: name, parentParameterName: parent } = field;
@@ -155,12 +186,15 @@ export function seedFormValues(
     // shape.
     if (retyped || old.parentParameterName !== parent) edited.add(name);
     const isNew = !Object.hasOwn(prev, name);
-    if (moved.has(name) || isNew) given[name] = start[name];
+    if (moved.has(name) || isNew) brought.add(name);
+    // A restarted field holds nothing of the viewer's: it follows again.
+    if (isNew || retyped) touched.delete(name);
     const restarts =
       isNew || retyped || (moved.has(name) && !touched.has(name));
     next[name] = restarts ? start[name] : prev[name];
   }
-  return cascade(fields, prev, next, given, touched, edited);
+  const offer = { dashboard: start, brought, edited };
+  return cascade(fields, prev, next, touched, offer);
 }
 
 /** Build the params object to send to the write-query API. */

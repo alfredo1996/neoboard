@@ -516,7 +516,6 @@ export function FormWidgetRenderer({
           fields,
           values,
           { ...values, [name]: value },
-          {},
           touchedFields.current,
         );
       localValuesRef.current = change(localValuesRef.current);
