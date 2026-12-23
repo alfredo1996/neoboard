@@ -232,6 +232,8 @@ describe.skipIf(SKIP)("CLI Demo Flow — Integration", () => {
     const html = await res.text();
     // Title is in SSR output even when page is client-rendered
     expect(html).toContain("NeoBoard");
+    // On a closed connection, fetch accepts a page that was cut off halfway.
+    expect(html).toContain("</html>");
   });
 
   // -------------------------------------------------------------------
