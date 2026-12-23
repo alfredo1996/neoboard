@@ -37,10 +37,13 @@ async function typeOver(field: string, text: string) {
   return input;
 }
 
-function open(overrides: Partial<StylingRule> & Pick<StylingRule, "operator">) {
+function open(
+  overrides: Partial<StylingRule> & Pick<StylingRule, "operator">,
+  parameterSuggestions = ["region"],
+) {
   useWidgetEditorStore.setState({
     chartType: "single-value",
-    parameterSuggestions: ["region"],
+    parameterSuggestions,
     stylingRules: [{ id: "r1", value: 0, color: "#3b82f6", ...overrides }],
   });
   render(
@@ -61,6 +64,7 @@ describe.each(FIELDS)("$field with parameters (#2794)", (f) => {
     ["1.50", "1.50"],
     ["regio", "regio"],
     ["-", "-"],
+    ["Infinity", "Infinity"],
   ])("keeps %s as typed", async (typed, stored) => {
     open({ operator: f.operator });
     const input = await typeOver(f.field, typed);
@@ -76,5 +80,21 @@ describe.each(FIELDS)("$field with parameters (#2794)", (f) => {
     await typeOver(f.field, "7");
     expect(rule()[f.ref]).toBeUndefined();
     expect(rule()[f.key]).toBe(7);
+  });
+});
+
+// A dashboard without parameters renders a plain number input instead.
+describe("Compare Against without parameters (#2794)", () => {
+  it.each([
+    ["-5", -5],
+    ["", ""],
+  ])("keeps '%s' as typed", async (typed, stored) => {
+    open({ operator: "<=", value: 7 }, []);
+    const user = userEvent.setup();
+    const input = screen.getByRole("spinbutton", { name: "Compare Against" });
+    await user.clear(input);
+    if (typed) await user.type(input, typed);
+    expect(input).toHaveDisplayValue(typed);
+    expect(rule().value).toBe(stored);
   });
 });

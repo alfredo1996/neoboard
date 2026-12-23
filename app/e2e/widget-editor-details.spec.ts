@@ -111,12 +111,46 @@ test.describe("Widget editor details (#2794)", () => {
     const depth = dialog.getByLabel("Initial expand depth");
     await depth.fill("4");
     await depth.press("Tab");
-    await expect(preview.locator(folded)).toHaveCount(0);
+    // both nodes open: an unmounted viewer cannot pass this
+    const open = '[aria-expanded="true"]';
+    await expect(preview.locator(open)).toHaveCount(2);
 
     await dialog
       .getByRole("button", { name: "Save Changes", exact: true })
       .click();
     await expect(dialog).toBeHidden();
-    await expect(card.locator(folded)).toHaveCount(0);
+    await expect(card.locator(open)).toHaveCount(2);
+  });
+
+  // Chrome reads a half-typed number as "", which jsdom does not reproduce.
+  test("a threshold takes a negative and a decimal without parameters", async ({
+    page,
+  }) => {
+    await expect(page.getByTestId("json-viewer")).toBeVisible({
+      timeout: 15_000,
+    });
+    await page
+      .getByRole("button", { name: "Widget actions", exact: true })
+      .nth(1)
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Edit Widget", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Edit Widget",
+      exact: true,
+    });
+    await dialog.getByRole("tab", { name: "Style", exact: true }).click();
+    await dialog.getByLabel("Rule-based styling").click();
+    await dialog
+      .getByRole("button", { name: "Manage Styling Rules", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Add Rule", exact: true }).click();
+    const field = page.getByLabel("Compare Against", { exact: true });
+    for (const typed of ["-5", "1.5", "0.05"]) {
+      await field.selectText();
+      await field.pressSequentially(typed);
+      await expect(field).toHaveValue(typed);
+    }
   });
 });

@@ -18,6 +18,18 @@ interface ValueOrParamInputProps {
 }
 
 /**
+ * Only a number that reads back as typed becomes one. Half a number (a number
+ * input reads "-" as "") or half a parameter name stays text, which numeric
+ * rules ignore; so do NaN and Infinity, which JSON would turn into null (#2794).
+ */
+function toRuleValue(text: string, inputType: "text" | "number") {
+  const n = Number(text);
+  return inputType === "number" && Number.isFinite(n) && String(n) === text
+    ? n
+    : text;
+}
+
+/**
  * Smart input that auto-detects whether the user is entering a literal value
  * or a dashboard parameter reference. Shows parameter suggestions via a
  * combobox; selecting a suggestion sets parameterRef. Typing a literal value
@@ -48,11 +60,8 @@ export function ValueOrParamInput({
             // User selected a known parameter
             onParamRefChange(v);
           } else {
-            // User typed a literal value. Only a number that reads back as
-            // typed becomes one: half a number or half a parameter name stays
-            // text, which numeric rules ignore (#2794).
-            const n = Number(v);
-            onValueChange(inputType === "number" && String(n) === v ? n : v);
+            // User typed a literal value
+            onValueChange(toRuleValue(v, inputType));
           }
         }}
         placeholder={placeholder}
@@ -66,11 +75,7 @@ export function ValueOrParamInput({
       id={id}
       type={inputType}
       value={parameterRef !== undefined ? parameterRef : value}
-      onChange={(e) => {
-        onValueChange(
-          inputType === "number" ? Number(e.target.value) : e.target.value,
-        );
-      }}
+      onChange={(e) => onValueChange(toRuleValue(e.target.value, inputType))}
       placeholder={placeholder}
     />
   );
