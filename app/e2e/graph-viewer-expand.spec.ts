@@ -208,7 +208,7 @@ test.describe("Graph node menu by access level (#1828)", () => {
         await reader.goto(`/${dashboardId}`);
         await Promise.all([connectors, ...loads]);
         await expect(
-          reader.getByRole("cell", { name: "filled-cell" }),
+          reader.getByRole("cell", { name: "filled-cell", exact: true }),
         ).toBeVisible();
         const menu = await openNodeMenu(reader);
         await expect(
@@ -219,9 +219,12 @@ test.describe("Graph node menu by access level (#1828)", () => {
 
         // The owner changes a widget while the reader is away: coming back,
         // the new query too is asked for by name.
-        await reader.getByRole("link", { name: "Dashboards" }).first().click();
+        await reader
+          .getByRole("link", { name: "Dashboards", exact: true })
+          .first()
+          .click();
         await expect(
-          reader.getByRole("heading", { name: "Dashboards" }),
+          reader.getByRole("heading", { name: "Dashboards", exact: true }),
         ).toBeVisible();
         const saved = await alice.request.get(`/api/dashboards/${dashboardId}`);
         const { layoutJson } = (await saved.json()).data;
@@ -235,19 +238,23 @@ test.describe("Graph node menu by access level (#1828)", () => {
         // and refetches it, so the new layout arrives under the open cards.
         await reader.clock.install({ time: Date.now() });
         await reader.clock.fastForward("02:00");
-        await reader.getByText(`graph-reader-${suffix}`).first().click();
+        await reader
+          .getByText(`graph-reader-${suffix}`, { exact: true })
+          .first()
+          .click();
         await expect(
-          reader.getByRole("cell", { name: "changed-cell" }),
+          reader.getByRole("cell", { name: "changed-cell", exact: true }),
         ).toBeVisible();
         expect(sent.filter((r) => r.text || r.status !== 200)).toEqual([]);
 
         await reader.goto("/widget-library");
         await expect(
-          reader.getByText(`reader-template-${suffix}`),
+          reader.getByText(`reader-template-${suffix}`, { exact: true }),
         ).toBeVisible();
         await expect(
           reader.getByRole("button", {
             name: `Template actions for reader-template-${suffix}`,
+            exact: true,
           }),
         ).toHaveCount(0);
 
