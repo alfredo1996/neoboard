@@ -16,10 +16,12 @@ import type { DashboardLayout } from "@/lib/db/schema";
  * the query must travel as text: outside a dashboard page, or when the widget
  * is not saved as it runs. Saved means the stored layout holds the widget on
  * the same connection and database with the same query text; another widget's
- * unsaved edit does not matter. The stored layout is the store's copy or the
- * fetched dashboard: a refetch renders the cards one effect before the store
- * takes it, and a reader may send no text (#1794). `current.query` is the text being run: the
- * widget's query, or with `seed` the seed's text.
+ * unsaved edit does not matter. The stored layout is the store's copy, or,
+ * with no unsaved edits, the fetched dashboard: a refetch renders the cards
+ * one effect before the store takes it, and a reader may send no text (#1794).
+ * With unsaved edits the cache may still hold the pre-save layout.
+ * `current.query` is the text being run: the widget's query, or with `seed` the
+ * seed's text.
  */
 export function useSavedQueryRef(
   widgetId: string | undefined,
@@ -43,14 +45,16 @@ export function useSavedQueryRef(
   // Not `useQueryClient`, which throws where no provider is.
   const queryClient = useContext(QueryClientContext);
   const inStore = useDashboardStore((s) => holds(s.savedLayout));
+  const dirty = useDashboardStore((s) => s._dirty);
   const saved =
     inStore ||
-    holds(
-      queryClient?.getQueryData<{ layoutJson?: DashboardLayout }>([
-        "dashboards",
-        dashboardId,
-      ])?.layoutJson,
-    );
+    (!dirty &&
+      holds(
+        queryClient?.getQueryData<{ layoutJson?: DashboardLayout }>([
+          "dashboards",
+          dashboardId,
+        ])?.layoutJson,
+      ));
   return useMemo(() => {
     if (!saved || !dashboardId || !widgetId) return undefined;
     return isSeed

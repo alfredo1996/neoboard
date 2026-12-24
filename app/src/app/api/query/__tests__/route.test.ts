@@ -639,10 +639,6 @@ describe("POST /api/query", () => {
     expect(res.status).toBe(200);
   });
 
-  // Edit level (#972) lets a dashboard's owner and editors run any read query
-  // on a connection it names. It holds only while the dashboard's owner can use
-  // that connection and the caller may write. Otherwise they are bound to the
-  // dashboard's own queries, like a viewer (#1816).
   // A reader names a saved widget with `ref`; no text of theirs runs, on any
   // connection (#1794). An API key resolves to the
   // same session as a cookie (the E2E suite drives one).
@@ -689,6 +685,10 @@ describe("POST /api/query", () => {
     });
   });
 
+  // Edit level (#972) lets a dashboard's owner and editors run any read query
+  // on a connection it names. It holds only while the dashboard's owner can use
+  // that connection and the caller may write. Otherwise they are bound to the
+  // dashboard's own queries, like a viewer (#1816).
   describe("edit level through a dashboard (#1816)", () => {
     const SAVED = "SELECT category FROM orders";
     const NOVEL = "SELECT something_new FROM t";

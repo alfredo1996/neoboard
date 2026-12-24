@@ -93,10 +93,11 @@ vi.mock("@/hooks/use-widget-templates", () => {
     }),
   };
 });
-let sessionUser: { id: string; role: string; canWrite?: boolean } = {
-  id: "u1",
-  role: "creator",
-};
+let sessionUser: { id: string; role: string; canWrite?: boolean } | undefined =
+  {
+    id: "u1",
+    role: "creator",
+  };
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: { user: sessionUser } }),
 }));
@@ -562,6 +563,13 @@ describe("WidgetLibraryPage — write permission gates (#2313)", () => {
     expect(
       owned().queryByRole("button", { name: /Template actions/ }),
     ).toBeNull();
+  });
+
+  it("offers no Test query before the session names a user (#1794)", () => {
+    sessionUser = undefined;
+    templates = [{ ...BASE_TEMPLATES[0], connectionId: "c1" }];
+    render(<WidgetLibraryPage />);
+    expect(screen.queryByRole("menuitem", { name: "Test query" })).toBeNull();
   });
 
   it("leaves a user without write only Test query, on a template that has a connection", () => {

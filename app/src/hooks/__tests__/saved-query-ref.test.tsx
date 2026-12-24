@@ -107,6 +107,19 @@ describe("useSavedQueryRef", () => {
     });
   });
 
+  // The cache holds the pre-save query until the refetch lands: undo after a
+  // save must not name the widget, or the server runs the newer query.
+  it("sends text after save then undo, while the cache is stale", () => {
+    queryClient.setQueryData(["dashboards", "d1"], {
+      layoutJson: layout(widget()),
+    });
+    const store = useDashboardStore.getState();
+    store.updateWidget("w1", widget({ query: "SELECT 2" }));
+    store.markSaved();
+    store.undo();
+    expect(ref()).toBeUndefined();
+  });
+
   it("is not made dirty by another widget's edit", () => {
     useDashboardStore
       .getState()

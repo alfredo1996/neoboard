@@ -169,8 +169,8 @@ export function DashboardWorkspace({
   });
   const { data: session, status: sessionStatus } = useSession();
   const systemRole = session?.user?.role ?? "creator";
-  // Expand and Test query send query text, which the server refuses a reader
-  // (#1794). Unknown until the session loads, so neither flashes on.
+  // Expand sends query text, which the server refuses a reader (#1794).
+  // Unknown until the session loads, so it does not flash on.
   const mayRunText = !!session?.user && systemRole !== "reader";
   const isAdmin = systemRole === "admin";
 
