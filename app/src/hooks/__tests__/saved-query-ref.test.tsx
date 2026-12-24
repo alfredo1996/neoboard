@@ -95,6 +95,18 @@ describe("useSavedQueryRef", () => {
     expect(ref()).toBeUndefined();
   });
 
+  // The store loads a refetched layout one effect after the cards render it, and
+  // a reader's text is refused (#1794): the fetched dashboard counts at once.
+  it("names a widget the fetched dashboard holds before the store has it", () => {
+    queryClient.setQueryData(["dashboards", "d1"], {
+      layoutJson: layout(widget({ query: "SELECT 2" })),
+    });
+    expect(ref({ query: "SELECT 2" })).toEqual({
+      dashboardId: "d1",
+      widgetId: "w1",
+    });
+  });
+
   it("is not made dirty by another widget's edit", () => {
     useDashboardStore
       .getState()

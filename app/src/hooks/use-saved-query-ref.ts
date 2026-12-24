@@ -1,19 +1,24 @@
 "use client";
 
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { useParams } from "next/navigation";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useDashboardStore } from "@/stores/dashboard-store";
 import {
+  findSavedWidget,
   savedQueryText,
   type SavedQueryRef,
 } from "@/lib/query/saved-query-ref";
+import type { DashboardLayout } from "@/lib/db/schema";
 
 /**
  * The reference that stands for a widget's query (#2477), or undefined when
  * the query must travel as text: outside a dashboard page, or when the widget
  * is not saved as it runs. Saved means the stored layout holds the widget on
  * the same connection and database with the same query text; another widget's
- * unsaved edit does not matter. `current.query` is the text being run: the
+ * unsaved edit does not matter. The stored layout is the store's copy or the
+ * fetched dashboard: a refetch renders the cards one effect before the store
+ * takes it, and a reader may send no text (#1794). `current.query` is the text being run: the
  * widget's query, or with `seed` the seed's text.
  */
 export function useSavedQueryRef(
@@ -26,18 +31,26 @@ export function useSavedQueryRef(
   const { connectionId, database, query } = current;
   const fieldId = seed?.fieldId;
   const isSeed = !!seed;
-  const saved = useDashboardStore((s) => {
-    if (!widgetId || !query) return false;
-    const w = s.savedLayout?.pages
-      .flatMap((p) => p.widgets)
-      .find((x) => x.id === widgetId);
+  const holds = (layout: DashboardLayout | null | undefined) => {
+    if (!widgetId || !query || !connectionId) return false;
+    const w = findSavedWidget(layout, widgetId, connectionId);
     return (
       !!w &&
-      w.connectionId === connectionId &&
       (w.database || undefined) === (database || undefined) &&
       savedQueryText(w, isSeed ? { fieldId } : undefined) === query
     );
-  });
+  };
+  // Not `useQueryClient`, which throws where no provider is.
+  const queryClient = useContext(QueryClientContext);
+  const inStore = useDashboardStore((s) => holds(s.savedLayout));
+  const saved =
+    inStore ||
+    holds(
+      queryClient?.getQueryData<{ layoutJson?: DashboardLayout }>([
+        "dashboards",
+        dashboardId,
+      ])?.layoutJson,
+    );
   return useMemo(() => {
     if (!saved || !dashboardId || !widgetId) return undefined;
     return isSeed

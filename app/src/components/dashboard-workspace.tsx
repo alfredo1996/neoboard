@@ -169,6 +169,9 @@ export function DashboardWorkspace({
   });
   const { data: session, status: sessionStatus } = useSession();
   const systemRole = session?.user?.role ?? "creator";
+  // Expand and Test query send query text, which the server refuses a reader
+  // (#1794). Unknown until the session loads, so neither flashes on.
+  const mayRunText = !!session?.user && systemRole !== "reader";
   const isAdmin = systemRole === "admin";
 
   const layout = useDashboardStore((s) => s.layout);
@@ -751,12 +754,12 @@ export function DashboardWorkspace({
       dashboard?.role === "editor" ||
       dashboard?.role === "admin");
   // Graph Expand is offered where the server accepts it: an editor, or a
-  // connection this user can use directly (#1828).
+  // connection this user can use directly (#1828), and never a reader.
   const unusableConnections = dashboard?.unusableConnectionIds;
   const canExpandGraph = useCallback(
     (connectionId: string) =>
-      canEdit || !unusableConnections?.includes(connectionId),
-    [canEdit, unusableConnections],
+      mayRunText && (canEdit || !unusableConnections?.includes(connectionId)),
+    [mayRunText, canEdit, unusableConnections],
   );
 
   const leaveEditMode = useCallback(() => {

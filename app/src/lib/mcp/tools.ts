@@ -166,7 +166,9 @@ async function findUsableConnection(session: McpSession, id: string) {
 
 /**
  * The five read-only tools, bound to the caller the key resolved to. There is
- * no write tool: a key carries its user's full role (#909 adds scopes).
+ * no write tool: a key carries its user's full role (#909 adds scopes). A
+ * reader gets no `run_query`: unregistered, so a call by name answers "not
+ * found" (#1794).
  */
 export function createMcpServer(
   session: McpSession,
@@ -174,6 +176,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer({ name: "neoboard", version: pkg.version });
   const readOnly = { readOnlyHint: true };
+  const runsText = session.role !== "reader";
 
   server.registerTool(
     "ping",
@@ -253,7 +256,10 @@ export function createMcpServer(
     "get_schema",
     {
       description:
-        "A connection's model: its entities, properties, joins and the concepts that span connections. It describes the connection's default database; run_query's `database` may name another, whose names it does not list.",
+        "A connection's model: its entities, properties, joins and the concepts that span connections. It describes the connection's default database" +
+        (runsText
+          ? "; run_query's `database` may name another, whose names it does not list."
+          : "."),
       inputSchema: { connectionId: connectionIdSchema },
       annotations: readOnly,
     },
@@ -268,39 +274,41 @@ export function createMcpServer(
       }),
   );
 
-  server.registerTool(
-    "run_query",
-    {
-      description:
-        "Run a read-only query on a connection, in the connection's own query language. Writes are refused by the database.",
-      inputSchema: {
-        connectionId: connectionIdSchema,
-        query: z.string().min(1),
-        params: z.record(z.string(), z.unknown()).optional(),
-        database: z.string().optional(),
-        limit: z.number().int().positive().default(DEFAULT_ROW_LIMIT),
+  if (runsText) {
+    server.registerTool(
+      "run_query",
+      {
+        description:
+          "Run a read-only query on a connection, in the connection's own query language. Writes are refused by the database.",
+        inputSchema: {
+          connectionId: connectionIdSchema,
+          query: z.string().min(1),
+          params: z.record(z.string(), z.unknown()).optional(),
+          database: z.string().optional(),
+          limit: z.number().int().positive().default(DEFAULT_ROW_LIMIT),
+        },
+        annotations: readOnly,
       },
-      annotations: readOnly,
-    },
-    ({ connectionId, query, params, database, limit }) =>
-      audited(request, session, "run_query", connectionId, async () => {
-        const connection = await findUsableConnection(session, connectionId);
-        const result = await runReadQuery({
-          connection,
-          userId: session.userId,
-          tenantId: session.tenantId,
-          query,
-          params,
-          database,
-          rowLimit: limit,
-          // Interactive tiers are for people at a screen; an agent loads.
-          priority: 2,
-          requestId: request.headers.get("x-request-id") ?? undefined,
-          signal: request.signal,
-        });
-        return rowsOutcome(result);
-      }),
-  );
+      ({ connectionId, query, params, database, limit }) =>
+        audited(request, session, "run_query", connectionId, async () => {
+          const connection = await findUsableConnection(session, connectionId);
+          const result = await runReadQuery({
+            connection,
+            userId: session.userId,
+            tenantId: session.tenantId,
+            query,
+            params,
+            database,
+            rowLimit: limit,
+            // Interactive tiers are for people at a screen; an agent loads.
+            priority: 2,
+            requestId: request.headers.get("x-request-id") ?? undefined,
+            signal: request.signal,
+          });
+          return rowsOutcome(result);
+        }),
+    );
+  }
 
   return server;
 }

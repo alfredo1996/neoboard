@@ -249,7 +249,7 @@ test.describe("Widgets run on their saved database (#1824)", () => {
           name: `Saved DB viewer ${suffix}`,
           email,
           password,
-          role: "reader",
+          role: "creator",
         },
       });
       expect(userRes.status()).toBe(201);

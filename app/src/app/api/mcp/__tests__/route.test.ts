@@ -301,6 +301,44 @@ describe("/api/mcp", () => {
     });
   });
 
+  // A reader's key runs saved queries only (#1794).
+  describe("a reader's key", () => {
+    beforeEach(() => {
+      mockRequireSession.mockResolvedValue({
+        ...session,
+        role: "reader",
+        canWrite: false,
+      });
+    });
+
+    it("is not offered run_query, nor pointed at it", async () => {
+      const res = await route.POST(post(rpc("tools/list")));
+      const { tools } = (await res.json()).result;
+      expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
+        "get_schema",
+        "list_connections",
+        "list_dashboards",
+        "ping",
+      ]);
+      expect(JSON.stringify(tools)).not.toContain("run_query");
+    });
+
+    it("cannot call run_query by name, and nothing runs", async () => {
+      const res = await route.POST(
+        post(
+          rpc("tools/call", {
+            name: "run_query",
+            arguments: { connectionId: "c1", query: "q" },
+          }),
+        ),
+      );
+      const { result } = await res.json();
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("run_query not found");
+      expect(mockExecuteQuery).not.toHaveBeenCalled();
+    });
+  });
+
   describe("run_query (AC7)", () => {
     it("reaches the pipeline read-only, priority 2, 100 rows, query byte for byte", async () => {
       const query = "  MATCH (n)\n  RETURN n  ;; ";

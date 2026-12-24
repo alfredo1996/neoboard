@@ -133,6 +133,24 @@ describe("saved tools at /api/mcp", () => {
     route = await import("../route");
   });
 
+  it("keeps the saved tools for a reader's key, without run_query (#1794)", async () => {
+    mockRequireSession.mockResolvedValue({
+      ...session,
+      role: "reader",
+      canWrite: false,
+    });
+    const res = await route.POST(post(rpc("tools/list")));
+    const { tools } = (await res.json()).result;
+    const names = tools.map((t: { name: string }) => t.name);
+    expect(names).toContain("saved_actors_per_movie");
+    expect(names).not.toContain("run_query");
+    const { result } = await call("saved_actors_per_movie", {
+      year: 1999,
+      skip: "x",
+    });
+    expect(result.isError).toBeUndefined();
+  });
+
   it("lists the five built-in tools and the saved tool, with one required typed argument per $param_ name plus limit (AC5, AC6)", async () => {
     const res = await route.POST(post(rpc("tools/list")));
     const tools = (await res.json()).result.tools as Array<{

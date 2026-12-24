@@ -314,19 +314,25 @@ test.describe("Dashboard connection binding (#1816)", () => {
     });
   });
 
-  test("a reader holding an editor share runs only the dashboard's queries", async ({
+  test("a reader holding an editor share sends no query text, only the widget's name", async ({
     browser,
   }) => {
     await withPrivateConnectionShared(
       browser,
       "editor",
       async (s) => {
-        expect(
-          (await runOn(s.creator, s.connectionId, ON_DASHBOARD)).status(),
-        ).toBe(200);
-        expect(
-          (await runOn(s.creator, s.connectionId, NOT_ON_DASHBOARD)).status(),
-        ).toBe(403);
+        for (const query of [ON_DASHBOARD, NOT_ON_DASHBOARD]) {
+          expect((await runOn(s.creator, s.connectionId, query)).status()).toBe(
+            403,
+          );
+        }
+        const byName = await s.creator.post("/api/query", {
+          data: {
+            connectionId: s.connectionId,
+            ref: { dashboardId: s.dashboardId, widgetId: "w1" },
+          },
+        });
+        expect(byName.status()).toBe(200);
         const save = await s.creator.put(`/api/dashboards/${s.dashboardId}`, {
           data: { layoutJson: layoutOn(s.connectionId, NOT_ON_DASHBOARD) },
         });
