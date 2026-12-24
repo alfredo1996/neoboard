@@ -17,7 +17,7 @@ Every NeoBoard user is assigned one of three roles. Roles determine what a user 
 | Manage connections | Yes (create, edit and share their own; view and delete any in the tenant) | Own only (create, edit, test, delete; does not depend on write permission) | No |
 | Manage users | Yes | No | No |
 | Access settings | Yes | Profile, API keys (create/revoke needs write permission) | Profile, view API keys |
-| Run read queries | Yes | Yes | Limited (see Reader) |
+| Run read queries | Yes | Yes | Only saved ones: dashboard widgets they can open, and published query tools over MCP |
 | Run write queries | Yes (own connections; submit forms on any dashboard) | Yes (own connections, if enabled; submit forms on dashboards they can open) | Submit forms on dashboards they can open |
 | Add or change forms | Yes (any connection) | Yes (connections they own or that are shared with the tenant, if enabled) | No |
 
@@ -31,7 +31,9 @@ Can build and edit their own dashboards and widgets. Creators can add connection
 
 ## Reader
 
-Readers cannot edit dashboards, run write queries of their own, or add, change or delete connections. Like every user, they can submit the forms on dashboards they can open. They can see and run read-only queries against connections an admin has shared with the tenant, and against any connection they still own. On a dashboard shared with them as Editor, they can run any read-only query against that dashboard's connections. On a Viewer share or a public dashboard, they can only run the queries the dashboard already contains, each on the connection and database its widget uses.
+Readers cannot edit dashboards, run write queries of their own, or add, change or delete connections. Like every user, they can submit the forms on dashboards they can open.
+
+Readers run only saved queries. In the app and through `/api/query`, those are the queries saved on dashboards they can open, each on the connection and database its widget uses. This holds on every share, Editor included, on public dashboards, and for a reader's API key. Query text a reader sends is refused, even on a connection that is shared with the tenant or that they still own, and even when it matches a saved query. So a reader's graph widgets offer no **Expand** (Properties and the inspector stay), and the Widget Library offers no **Test query**. A reader's API key can also call the published [saved query tools](/using/mcp/#saved-queries-as-tools) on connections the reader can use. Readers still see the names and schema of shared connections and the text of widget templates.
 
 Readers can open Settings to edit their profile and see their API keys, but cannot create or revoke keys.
 

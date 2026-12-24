@@ -37,7 +37,7 @@ test.describe("Viewer share runs a saved query on its saved database only", () =
       const email = `db-viewer-${suffix}@example.com`;
       const password = "password123";
       const userRes = await alice.request.post("/api/users", {
-        data: { name: `DB viewer ${suffix}`, email, password, role: "reader" },
+        data: { name: `DB viewer ${suffix}`, email, password, role: "creator" },
       });
       expect(userRes.status()).toBe(201);
       userId = (await userRes.json()).data.id;

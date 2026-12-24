@@ -51,7 +51,9 @@ vi.mock("@/components/dashboard-container", () => ({
     refetchInterval,
     actions,
     page,
+    canExpandGraph,
   }: {
+    canExpandGraph?: (connectionId: string) => boolean;
     editable?: boolean;
     refetchInterval?: number | false;
     actions?: ProbeActions;
@@ -71,6 +73,7 @@ vi.mock("@/components/dashboard-container", () => ({
         data-widget={w.id}
         data-editable={String(!!editable)}
         data-refetch-interval={String(refetchInterval)}
+        data-can-expand={String(canExpandGraph?.("c1"))}
       >
         {/* Action probes — the workspace owns these handlers, so they are only
             reachable through the container's `actions` prop. */}
@@ -1309,6 +1312,27 @@ describe("DashboardWorkspace", () => {
     });
     render(<DashboardWorkspace id="d1" editMode={false} />);
     expect(mockReplace).not.toHaveBeenCalledWith("/d1", { scroll: false });
+  });
+
+  // ── Graph Expand is not offered to a reader (#1794) ─────────────────
+  it.each([
+    ["a reader with an editor share", { role: "reader" }, "false"],
+    [
+      "a creator without write permission",
+      { role: "creator", canWrite: false },
+      "true",
+    ],
+    ["a session still loading", undefined, "false"],
+  ])("offers Expand or not to %s", (_n, user, offered) => {
+    dashboard = makeDashboard(1, "editor");
+    mockUseSession.mockReturnValue(
+      user ? { data: { user } } : { data: null, status: "loading" },
+    );
+    render(<DashboardWorkspace id="d1" editMode={false} />);
+    expect(screen.getByTestId("dashboard-container")).toHaveAttribute(
+      "data-can-expand",
+      offered,
+    );
   });
 
   // ── Write permission gates editing (#2313) ──────────────────────────

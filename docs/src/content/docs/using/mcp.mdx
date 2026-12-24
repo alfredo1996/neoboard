@@ -11,7 +11,7 @@ NeoBoard runs a [Model Context Protocol](https://modelcontextprotocol.io) server
 
 Create a key under **Settings > API keys**. Only a user who can write can create one. Give each assistant its own key and an expiry date, so you can revoke one without touching the others. Revoking a key is done by the user who owns it, under the same page. An admin cannot revoke another user's key; to stop an assistant at once, an admin disables its user, and the key stops working with the sign-in.
 
-The assistant acts as you. A key carries its user's whole role, and the server has no per-key scope yet. If you are an admin, it can read every connection in the workspace.
+The assistant acts as you. A key carries its user's whole role, and the server has no per-key scope yet. If you are an admin, it can read every connection in the workspace. A reader's key (one made before its user became a reader) is not offered `run_query`: it lists dashboards and connections, reads their models and calls the saved query tools.
 
 ## 2. Point your client at NeoBoard
 
@@ -53,6 +53,8 @@ A working key answers `{"ok":true,"version":"..."}` in the tool result.
 | `list_connections` | none | Id, name, type and query language of each connection you can use. No address, no credentials. |
 | `get_schema` | `connectionId` | The connection's model: entities, properties, joins and the concepts that span connections. It describes the default database; `run_query`'s `database` may name another, whose names it does not list |
 | `run_query` | `connectionId`, `query`, `params`, `database`, `limit` (100) | `rows`, `rowCount` and `truncated` |
+
+`run_query` is not offered to a reader's key, and calling it by name fails.
 
 Write the query in the connection's own language, the one `list_connections` reports. For query parameters, write `$param_<name>` in the query and pass `{"param_<name>": value}` in `params`.
 

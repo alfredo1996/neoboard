@@ -1,5 +1,5 @@
 // Coverage: verified at 100% for /api/query routes
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   makeSelectChain,
   sqlColumns,
@@ -548,7 +548,7 @@ describe("POST /api/query", () => {
   it("viewer of a public dashboard CANNOT run arbitrary queries (#972)", async () => {
     mockRequireSession.mockResolvedValue({
       ...defaultSession,
-      role: "reader",
+      role: "creator",
     });
     // 1st call: ownership check -> not found
     // 2nd call: dashboard-access check -> view-level dashboard whose layout
@@ -588,7 +588,7 @@ describe("POST /api/query", () => {
   it("viewer binding accepts param-select seed queries (#972)", async () => {
     mockRequireSession.mockResolvedValue({
       ...defaultSession,
-      role: "reader",
+      role: "creator",
     });
     const conn = {
       id: "c1",
@@ -637,6 +637,52 @@ describe("POST /api/query", () => {
       }),
     );
     expect(res.status).toBe(200);
+  });
+
+  // A reader names a saved widget with `ref`; no text of theirs runs, on any
+  // connection (#1794). An API key resolves to the
+  // same session as a cookie (the E2E suite drives one).
+  describe("a reader sends no query text (#1794)", () => {
+    // The lookup below answers every call, and clearing mocks keeps it.
+    afterEach(() => {
+      mockDb.select.mockReset();
+    });
+
+    it.each([
+      ["a tenant-shared connection", "someone-else"],
+      ["their own connection", "user-1"],
+    ])("refuses text on %s before any lookup", async (_n, ownerId) => {
+      mockRequireSession.mockResolvedValue({
+        ...defaultSession,
+        role: "reader",
+        canWrite: false,
+      });
+      // What today's code would find and run.
+      mockDb.select.mockReturnValue(
+        drizzleSelectChain([
+          {
+            id: "c1",
+            type: "postgresql",
+            configEncrypted: "enc",
+            userId: ownerId,
+            visibility: "shared",
+          },
+        ]),
+      );
+      mockDecryptJson.mockReturnValue({ uri: "postgres://localhost" });
+      mockExecuteQuery.mockResolvedValue({ data: [] });
+
+      const res = await POST(
+        makeRequest({ connectionId: "c1", query: "SELECT 1" }),
+      );
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.message).toBe(
+        "Readers can only run the queries saved on dashboards they can open.",
+      );
+      expect(mockDb.select).not.toHaveBeenCalled();
+      expect(mockExecuteQuery).not.toHaveBeenCalled();
+    });
   });
 
   // Edit level (#972) lets a dashboard's owner and editors run any read query
@@ -719,23 +765,20 @@ describe("POST /api/query", () => {
       expect(mockDb.select).toHaveBeenCalledTimes(5);
     });
 
-    it.each([
-      { role: "reader", canWrite: false },
-      { role: "creator", canWrite: false },
-    ])(
-      "binds a $role with write permission off who holds an editor share",
-      async (session) => {
-        mockRequireSession.mockResolvedValue({ ...defaultSession, ...session });
-        await expectBound({
-          ownerId: "alice",
-          shareRole: "editor",
-          connectionOwnerId: "alice",
-          ownerRole: "admin",
-        });
-        // No connection fetch for the refused query: 2 selects, then 3.
-        expect(mockDb.select).toHaveBeenCalledTimes(5);
-      },
-    );
+    it("binds a creator with write permission off who holds an editor share", async () => {
+      mockRequireSession.mockResolvedValue({
+        ...defaultSession,
+        canWrite: false,
+      });
+      await expectBound({
+        ownerId: "alice",
+        shareRole: "editor",
+        connectionOwnerId: "alice",
+        ownerRole: "admin",
+      });
+      // No connection fetch for the refused query: 2 selects, then 3.
+      expect(mockDb.select).toHaveBeenCalledTimes(5);
+    });
 
     it("keeps edit level for an editor share on an admin's dashboard", async () => {
       mockRequireSession.mockResolvedValue(defaultSession);
@@ -776,7 +819,7 @@ describe("POST /api/query", () => {
     ) {
       mockRequireSession.mockResolvedValue({
         ...defaultSession,
-        role: "reader",
+        role: "creator",
         canWrite: false,
       });
       mockDb.select
@@ -938,7 +981,7 @@ describe("POST /api/query", () => {
       return POST(makeRequest({ connectionId: "c1", query }));
     }
 
-    const viewer = { role: "reader", canWrite: false };
+    const viewer = { role: "creator", canWrite: false };
     /** A viewer share's selects; the connection fetch only when it runs. */
     const viewerShare = (runs: boolean, saved = layoutJson) => [
       drizzleSelectChain([]),
@@ -1045,7 +1088,7 @@ describe("POST /api/query", () => {
       },
       {
         caller: "a user of a tenant-shared connection",
-        session: { role: "reader", canWrite: false },
+        session: { canWrite: false },
         lookups: () => [
           drizzleSelectChain([{ ...connection, visibility: "shared" }]),
         ],

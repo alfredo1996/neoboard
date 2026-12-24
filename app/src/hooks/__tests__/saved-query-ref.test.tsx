@@ -95,6 +95,31 @@ describe("useSavedQueryRef", () => {
     expect(ref()).toBeUndefined();
   });
 
+  // The store loads a refetched layout one effect after the cards render it, and
+  // a reader's text is refused (#1794): the fetched dashboard counts at once.
+  it("names a widget the fetched dashboard holds before the store has it", () => {
+    queryClient.setQueryData(["dashboards", "d1"], {
+      layoutJson: layout(widget({ query: "SELECT 2" })),
+    });
+    expect(ref({ query: "SELECT 2" })).toEqual({
+      dashboardId: "d1",
+      widgetId: "w1",
+    });
+  });
+
+  // The cache holds the pre-save query until the refetch lands: undo after a
+  // save must not name the widget, or the server runs the newer query.
+  it("sends text after save then undo, while the cache is stale", () => {
+    queryClient.setQueryData(["dashboards", "d1"], {
+      layoutJson: layout(widget()),
+    });
+    const store = useDashboardStore.getState();
+    store.updateWidget("w1", widget({ query: "SELECT 2" }));
+    store.markSaved();
+    store.undo();
+    expect(ref()).toBeUndefined();
+  });
+
   it("is not made dirty by another widget's edit", () => {
     useDashboardStore
       .getState()

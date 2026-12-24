@@ -80,6 +80,8 @@ export default function WidgetLibraryPage() {
   const role = session?.user?.role ?? "creator";
   // The server refuses template create, edit and delete without write (#2313).
   const canWrite = effectiveCanWrite(role, session?.user?.canWrite);
+  // Test query sends the text, which the server refuses a reader (#1794).
+  const mayRunText = !!session?.user && role !== "reader";
 
   const canManageTools = useCanManageTools();
   const { toast } = useToast();
@@ -395,6 +397,8 @@ export default function WidgetLibraryPage() {
               {filtered.map((template) => {
                 const canChange = canEditOrDelete(template);
                 const contentOnly = isContentOnlyChartType(template.chartType);
+                const canTest =
+                  mayRunText && !!template.query && !!template.connectionId;
                 return (
                   <ListRow
                     key={template.id}
@@ -431,8 +435,7 @@ export default function WidgetLibraryPage() {
                     menu={
                       // Without write the only item left is Test query: no
                       // item, no menu (#2313).
-                      (canWrite ||
-                        (template.query && template.connectionId)) && (
+                      (canWrite || canTest) && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -464,7 +467,7 @@ export default function WidgetLibraryPage() {
                                 </DropdownMenuItem>
                               </>
                             )}
-                            {template.query && template.connectionId && (
+                            {canTest && (
                               <DropdownMenuItem
                                 disabled={testingTemplateId === template.id}
                                 onClick={() => handleTestQuery(template)}

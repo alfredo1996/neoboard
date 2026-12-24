@@ -104,6 +104,14 @@ async function handleReadQuery(request: Request): Promise<Response> {
       return forbidden("Tenant mismatch");
     }
 
+    // A reader runs saved queries only: they name a widget, and send no text,
+    // not even one that matches a saved query (#1794).
+    if (role === "reader" && !ref) {
+      return forbidden(
+        "Readers can only run the queries saved on dashboards they can open.",
+      );
+    }
+
     // A saved widget's query by reference (#2477): the server loads the text
     // from the saved dashboard, which the caller must be able to open, on the
     // widget's saved connection and database. That is what the view-level

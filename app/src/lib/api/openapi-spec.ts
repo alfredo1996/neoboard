@@ -896,7 +896,9 @@ const SPEC = {
           `else ${DEFAULT_MAX_ROWS} rows; a request's \`rowLimit\` can only lower that. \`meta.rowLimit\` is the cap applied. ` +
           "A query the connector judges at fault, such as a syntax error or a missing column, answers 422 `QUERY_ERROR` with the driver's message. " +
           "A write that read-only execution stopped carries `error.details.blockedWrite: true` on that 422, whatever the connector.\n\n" +
-          "**Who may run what.** An admin, the connection's owner, or anyone in the tenant when the connection is shared, runs any query on it. " +
+          "**Readers send `ref` only.** A reader, by session or API key, who sends `query` answers 403, even text a dashboard saves: " +
+          '"Readers can only run the queries saved on dashboards they can open."\n\n' +
+          "**Who may run what.** For creators and admins: an admin, the connection's owner, or anyone in the tenant when the connection is shared, runs any query on it. " +
           "Anyone else needs a dashboard that uses the connection. Edit access (the dashboard's owner or an editor share) runs any query, " +
           "while the caller may write and the dashboard's owner can use the connection. View access (a viewer share, a public dashboard, " +
           "or an owner or editor share without edit access) runs only a query one of those dashboards saves (a widget's query, or a " +
@@ -920,7 +922,11 @@ const SPEC = {
           }),
           400: R.badRequest,
           401: R.unauthorized,
-          403: R.forbidden,
+          403: {
+            ...R.forbidden,
+            description:
+              "A reader sent `query` instead of `ref`; a view-level caller sent a query or database no dashboard saves; or `tenantId` is not the session's",
+          },
           404: R.notFound,
           413: R.tooLarge,
           422: R.queryError,
@@ -1469,7 +1475,8 @@ const SPEC = {
         security: [{ BearerAuth: [] }],
         description:
           "Model Context Protocol, stateless Streamable HTTP with JSON answers. Five read-only tools: `ping`, `list_dashboards`, " +
-          "`list_connections`, `get_schema`, `run_query`. Key only: send `Authorization: Bearer nb_…`; a session cookie answers 401. " +
+          "`list_connections`, `get_schema`, `run_query`, plus the tenant's saved query tools. A reader's key has no `run_query`. " +
+          "Key only: send `Authorization: Bearer nb_…`; a session cookie answers 401. " +
           "`GET` and `DELETE` answer 405.",
         responses: {
           // A JSON-RPC answer, not the {data, error, meta} envelope: no schema.
@@ -3080,6 +3087,7 @@ const SPEC = {
           connectionId: { type: "string" },
           query: {
             type: "string",
+            description: "Query text. Refused from a reader with a 403.",
             example: "MATCH (n:Movie) RETURN n.title LIMIT 10",
           },
           ref: {

@@ -14,6 +14,10 @@ User input is **never** interpolated into query strings. All parameters use the 
 - **Neo4j**: Cypher parameters (`$param_name`)
 - **PostgreSQL**: Positional parameters (`$1`, `$2`)
 
+## Readers Send No Query Text
+
+A [reader](/security/roles/#reader), signed in or with an API key, runs only saved queries: those on dashboards they can open and, with a key over MCP, the published [saved query tools](/using/mcp/#saved-queries-as-tools) on connections they can use. A dashboard query request names the dashboard and the widget, and the server takes the query text, connection and database from the saved widget. A request that carries query text gets `403`.
+
 ## Read-Only by Default
 
 Non-form widgets execute queries in read-only mode:
