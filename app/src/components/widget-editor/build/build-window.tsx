@@ -11,9 +11,11 @@ import {
 } from "@neoboard/components";
 import { useOntology } from "@/hooks/use-ontology";
 import { useBuilderOptions, useBuiltQuery } from "@/hooks/use-query-builder";
+import { useSettled } from "@/hooks/use-settled";
 import {
   emptyState,
   holdsTypedQuery,
+  isUnfinished,
   modelGraph,
   extendsPath,
   reconcile,
@@ -27,14 +29,17 @@ import { BuildLines } from "./build-lines";
 import { BuildMap } from "./build-map";
 import { BuildPreview } from "./build-preview";
 
+/** How long after the last keystroke the preview runs (#2837). */
+const TYPING_PAUSE_MS = 400;
+
 export interface BuildWindowProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly connectionId: string;
   readonly connectionName: string;
   readonly chartType: string;
-  /** The dashboard's selectors, as filters may name them. */
-  readonly selectors: Selector[];
+  /** The dashboard's selectors, as filters may name them; absent without one. */
+  readonly selectors: Selector[] | undefined;
 }
 
 /**
@@ -73,6 +78,8 @@ function Body({
     () => saved?.state ?? emptyState(),
   );
   const [showText, setShowText] = useState(false);
+  // Was the last change a keystroke? Then the build waits for the typing to end.
+  const [typing, setTyping] = useState(false);
 
   const { data: ontology } = useOntology(connectionId);
   const graph = useMemo(() => modelGraph(ontology?.terms ?? []), [ontology]);
@@ -92,15 +99,29 @@ function Body({
   const cannotDraw =
     !!answer && shapesFor(chartType, answer.steps).length === 0;
   const picks = useMemo(
-    () => (answer && !cannotDraw ? toPicks(state) : null),
-    [answer, cannotDraw, state],
+    () =>
+      answer && !cannotDraw ? toPicks(state, answer.path, selectors) : null,
+    [answer, cannotDraw, state, selectors],
   );
-  const built = useBuiltQuery(connectionId, picks);
+  const settled = useSettled(picks, TYPING_PAUSE_MS);
+  const asked = typing ? settled : picks;
+  const built = useBuiltQuery(connectionId, asked);
   const query = built.data?.query ?? null;
   const replaces = holdsTypedQuery(editorQuery, saved?.query ?? null);
 
-  const change = (patch: Partial<BuildState>) =>
-    setDraft({ ...state, ...patch });
+  // Never save a query while a filter is unfinished, or an older value's.
+  const blocked =
+    query === null ||
+    isUnfinished(state, answer?.path, selectors) ||
+    JSON.stringify(asked) !== JSON.stringify(picks);
+
+  // Only a keystroke waits: every other change builds at once.
+  const update = (next: BuildState, typed = false) => {
+    setTyping(typed);
+    setDraft(next);
+  };
+  const change = (patch: Partial<BuildState>, typed?: boolean) =>
+    update({ ...state, ...patch }, typed);
   const use = () => {
     if (query === null) return;
     writeBuilt(query, state);
@@ -160,7 +181,7 @@ function Body({
             // one is chosen again (by default). Filters name steps by number:
             // they stay only on a path that extends the old one.
             onPath={(path) =>
-              setDraft({
+              update({
                 ...state,
                 path,
                 measure: null,
@@ -198,7 +219,7 @@ function Body({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setDraft(emptyState())}
+                onClick={() => update(emptyState())}
               >
                 Start over
               </Button>
@@ -243,7 +264,7 @@ function Body({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" disabled={query === null} onClick={use}>
+          <Button type="button" disabled={blocked} onClick={use}>
             {replaces ? "Replace my query" : "Use this query"}
           </Button>
         </div>

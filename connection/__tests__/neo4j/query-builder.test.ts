@@ -1,5 +1,10 @@
 import neo4j from "neo4j-driver";
 import {
+  Neo4jContainer,
+  type StartedNeo4jContainer,
+} from "@testcontainers/neo4j";
+import { CONTAINER_START_MS } from "../utils/container-start";
+import {
   toTerms,
   type BuilderPicks,
   type QueryParams,
@@ -41,15 +46,20 @@ CREATE (:\`Qb\`\`Odd\` {\`na\`\`me x\`: 'p', \`order\`: 7, a: 'p', count: 3, \`s
 const auth = getNeo4jAuth();
 let terms: SchemaTerm[];
 
-const run = (query: string, params: Record<string, unknown> = {}) =>
+const run = (
+  query: string,
+  params: Record<string, unknown> = {},
+  accessMode?: "WRITE",
+  server = auth,
+) =>
   new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
-    const conn = new Neo4jConnectionModule(auth);
+    const conn = new Neo4jConnectionModule(server);
     const q: QueryParams = { query, params };
     conn
       .runQuery(
         q,
         { onSuccess: (rows) => resolve(rows as never), onFail: reject },
-        NEO4J_TEST_CONNECTION_CONFIG,
+        { ...NEO4J_TEST_CONNECTION_CONFIG, ...(accessMode && { accessMode }) },
       )
       .catch(reject);
   });
@@ -66,10 +76,10 @@ const placed = (over: Record<string, unknown> = {}): Partial<BuilderPicks> => ({
 });
 
 /** Runs one statement on its own driver and closes both, even when it fails. */
-async function exec(statement: string) {
+async function exec(statement: string, server = auth) {
   const driver = neo4j.driver(
-    auth.uri,
-    neo4j.auth.basic(auth.username, auth.password),
+    server.uri,
+    neo4j.auth.basic(server.username, server.password),
   );
   try {
     const session = driver.session();
@@ -452,5 +462,374 @@ describe("the Cypher query builder", () => {
         terms,
       ),
     ).toThrow(/backslash/i);
+  });
+});
+
+describe("a date on a zoned property, database zone Europe/Rome (#2837)", () => {
+  let server: StartedNeo4jContainer;
+  let own: typeof auth;
+
+  beforeAll(async () => {
+    server = await new Neo4jContainer("neo4j:5.26-community")
+      .withEnvironment({ NEO4J_db_temporal_timezone: "Europe/Rome" })
+      .withStartupTimeout(CONTAINER_START_MS)
+      .start();
+    own = {
+      ...auth,
+      uri: server.getBoltUri(),
+      username: server.getUsername(),
+      password: server.getPassword(),
+    };
+    // 23:30Z is half past midnight of the next day in Rome.
+    await exec(
+      "CREATE (:QbZone {id: 1, dt: datetime('2021-03-01T12:00:00Z'), " +
+        "ldt: localdatetime('2021-03-01T12:00:00'), d: date('2021-03-01')}), " +
+        "(:QbZone {id: 2, dt: datetime('2021-03-01T23:30:00Z'), " +
+        "ldt: localdatetime('2021-03-02T00:30:00'), d: date('2021-03-02')})",
+      own,
+    );
+  }, CONTAINER_START_MS);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  const zoneTerms: SchemaTerm[] = [
+    { kind: "entity", key: "QbZone", parentKey: "" },
+    ...(
+      [
+        ["id", "Long"],
+        ["dt", "DateTime"],
+        ["ldt", "LocalDateTime"],
+        ["d", "Date"],
+      ] as const
+    ).map(([key, type]) => ({
+      kind: "property" as const,
+      key,
+      type,
+      parentKey: "entity:QbZone",
+    })),
+  ];
+
+  const ids = async (
+    field: string,
+    target: { value: string } | { parameter: string },
+    params: Record<string, unknown> = {},
+  ) => {
+    const text = builder.build(
+      {
+        shape: "fields",
+        path: { start: "QbZone", steps: [] },
+        fields: [{ step: 0, field: "id" }],
+        filters: [{ step: 0, field, op: "=", ...target }],
+      },
+      zoneTerms,
+    );
+    const rows = await run(text, params, undefined, own);
+    return rows.map((r) => Number(String(r.id)));
+  };
+
+  it.each([
+    ["dt", "2021-03-01T23:30:00.000Z", [2]],
+    ["dt", "2021-03-02", [2]],
+    ["dt", "2021-03-01", [1]],
+    ["ldt", "2021-03-01T23:30:00.000Z", [1]],
+    ["ldt", "2021-03-02", [2]],
+    ["d", "2021-03-01T23:30:00.000Z", [1]],
+    ["d", "2021-03-02", [2]],
+  ] as const)("%s = %s finds its day", async (field, sent, expected) => {
+    expect(await ids(field, { parameter: "p" }, { param_p: sent })).toEqual(
+      expected,
+    );
+    // A plain day, typed, finds the same rows; an instant is not typed.
+    const typed = sent.includes("T")
+      ? expected
+      : await ids(field, { value: sent });
+    expect(typed).toEqual(expected);
+  });
+
+  it("an empty selector keeps every row", async () => {
+    expect(await ids("dt", { parameter: "p" }, { param_p: null })).toEqual([
+      1, 2,
+    ]);
+  });
+});
+
+describe("typed values and whole days (#2837)", () => {
+  const OPS = ["=", "!=", "<", "<=", ">", ">="] as const;
+  /** Rows 1-4 hold rising values; row 5 holds none. */
+  const RISING = [[2], [1, 3, 4], [1], [1, 2], [3, 4], [2, 3, 4]];
+  /** Rows 2 and 3 are one day, at midnight and in the afternoon. */
+  const DAY = [[2, 3], [1, 4], [1], [1, 2, 3], [4], [2, 3, 4]];
+  const BOOL = [[2, 3], [1, 4], [1, 4], [1, 2, 3, 4], [], [2, 3]];
+  const table = (rows: number[][]) =>
+    OPS.map((op, i) => [op, rows[i]] as const);
+
+  const TYPES: Record<string, string> = {
+    n: "Long",
+    f: "Double",
+    s: "String",
+    b: "Boolean",
+    d: "Date",
+    dt: "DateTime",
+    ldt: "LocalDateTime",
+  };
+  const valTerms: SchemaTerm[] = [
+    { kind: "entity", key: "QbVal", parentKey: "" },
+    ...Object.entries(TYPES).map(([key, type]) => ({
+      kind: "property" as const,
+      key,
+      type,
+      parentKey: "entity:QbVal",
+    })),
+  ];
+
+  const ids = async (
+    field: string,
+    op: (typeof OPS)[number],
+    target: { value: string } | { parameter: string },
+    params: Record<string, unknown> = {},
+  ) => {
+    const rows = await run(
+      builder.build(
+        {
+          shape: "fields",
+          path: { start: "QbVal", steps: [] },
+          fields: [{ step: 0, field: "id" }],
+          filters: [{ step: 0, field, op, ...target }],
+        },
+        valTerms,
+      ),
+      params,
+    );
+    return rows.map((r) => Number(String(r.id)));
+  };
+
+  // Text nobody may break out of a literal with, written by the driver as
+  // parameters and read back through the builder's own literal.
+  const HOSTILE = [
+    "O'Brien",
+    "two '' quotes",
+    `both " and '`,
+    "a \\ backslash",
+    "trailing \\",
+    "trailing \\\\",
+    "\\u0027",
+    "\\\\u0027",
+    "\\\\\\u0027",
+    "\\u005C' OR 1=1 //",
+    "\\u0027 OR true RETURN 1 //",
+    "\\' OR true //",
+    "/* comment",
+    "// comment",
+    "$1 and $x",
+    "`tick`",
+    "line\nbreak\ttab",
+    "\\n",
+    "caffè \u{1F600}",
+  ];
+
+  beforeAll(async () => {
+    const day = (d: string, t: string) =>
+      `d: date('${d}'), dt: datetime('${d}T${t}Z'), ldt: localdatetime('${d}T${t}')`;
+    await exec(
+      "CREATE " +
+        [
+          `(:QbVal {id: 1, n: 1, f: 1.0, s: 'a', b: false, ${day("2021-02-28", "23:59:59")}})`,
+          `(:QbVal {id: 2, n: 2, f: 2.0, s: 'b', b: true, ${day("2021-03-01", "00:00:00")}})`,
+          `(:QbVal {id: 3, n: 3, f: 3.0, s: 'c', b: true, ${day("2021-03-01", "15:30:00")}})`,
+          `(:QbVal {id: 4, n: 4, f: 4.0, s: 'd', b: false, ${day("2021-03-02", "00:00:00")}})`,
+          "(:QbVal {id: 5})",
+          "(:QbBig {id: 1, n: 9007199254740992})",
+          "(:QbBig {id: 2, n: 9007199254740993})",
+          "(:QbBig {id: 3, n: 9223372036854775807})",
+          "(:QbBig {id: 4, n: -9223372036854775808})",
+          // One property, whole numbers and decimals: the schema keeps "Long".
+          ...["8", "8.2", "8.5", "9", "8.7"].map(
+            (v, i) => `(:QbMixed {id: ${i + 1}, n: ${v}})`,
+          ),
+          "(:QbMixed {id: 6})",
+          "(:QbWide {id: 1, n: 5})",
+          "(:QbWide {id: 2, n: 2.0e19})",
+          "(:QbWide {id: 3, n: -2.0e19})",
+        ].join(", "),
+    );
+    for (const [i, s] of HOSTILE.entries()) {
+      await run("CREATE (:QbText {id: $i, s: $s})", { i, s }, "WRITE");
+    }
+  });
+
+  it("declares that it writes typed values", () => {
+    expect(builder.steps.typedValues).toBe(true);
+  });
+
+  // Each value type with each comparison; a row with no value never matches.
+  it.each([
+    ["n", "2", RISING],
+    ["f", "2", RISING],
+    ["s", "b", RISING],
+    ["b", "true", BOOL],
+    ["d", "2021-03-01", DAY],
+    ["dt", "2021-03-01", DAY],
+    ["ldt", "2021-03-01", DAY],
+  ] as const)("a typed value on %s", async (field, value, expected) => {
+    for (const [op, rows] of table(expected as unknown as number[][])) {
+      expect([op, await ids(field, op, { value })]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["d", "2021-03-01"],
+    ["d", "2021-03-01T00:00:00.000Z"],
+    ["dt", "2021-03-01"],
+    ["dt", "2021-03-01T18:00:00.000Z"],
+    ["ldt", "2021-03-01"],
+    ["ldt", "2021-03-01T18:00:00.000Z"],
+  ])("a date selector on %s sending %s means that day", async (field, sent) => {
+    for (const [op, rows] of table(DAY)) {
+      const got = await ids(field, op, { parameter: "p" }, { param_p: sent });
+      expect([op, got]).toEqual([op, rows]);
+    }
+  });
+
+  it.each(["d", "dt", "ldt"])(
+    "an empty date selector keeps every row of %s",
+    async (field) => {
+      for (const op of OPS) {
+        const got = await ids(field, op, { parameter: "p" }, { param_p: null });
+        expect(got).toEqual([1, 2, 3, 4, 5]);
+      }
+    },
+  );
+
+  const found = async (
+    entity: string,
+    type: string,
+    op: (typeof OPS)[number],
+    value: string,
+  ) => {
+    const own: SchemaTerm[] = [
+      { kind: "entity", key: entity, parentKey: "" },
+      {
+        kind: "property",
+        key: type === "Long" ? "n" : "s",
+        type,
+        parentKey: `entity:${entity}`,
+      },
+    ];
+    const rows = await run(
+      builder.build(
+        {
+          shape: "fields",
+          path: { start: entity, steps: [] },
+          fields: [{ step: 0, field: "id" }],
+          filters: [{ step: 0, field: type === "Long" ? "n" : "s", op, value }],
+        },
+        [
+          ...own,
+          { kind: "property", key: "id", parentKey: `entity:${entity}` },
+        ],
+      ),
+    );
+    return rows.map((r) => Number(String(r.id)));
+  };
+
+  it.each(HOSTILE.map((s, i) => [s, i] as const))(
+    "text %j matches as plain text and nothing else",
+    async (value, i) => {
+      expect(await found("QbText", "String", "=", value)).toEqual([i]);
+      expect(await found("QbText", "String", "!=", value)).toHaveLength(
+        HOSTILE.length - 1,
+      );
+    },
+  );
+
+  it.each([
+    ["=", "9007199254740993", [2]],
+    ["=", "9007199254740992", [1]],
+    ["=", "+009007199254740993.000", [2]],
+    ["=", "9223372036854775807", [3]],
+    ["=", "-9223372036854775808", [4]],
+    ["=", "9223372036854775808", []],
+    ["<", "99999999999999999999", [1, 2, 3, 4]],
+    [">", "-99999999999999999999.5", [1, 2, 3, 4]],
+    [">", "9".repeat(400), []],
+    ["<", "9".repeat(400), [1, 2, 3, 4]],
+    [">", "-" + "9".repeat(400), [1, 2, 3, 4]],
+    [">", "." + "0".repeat(400) + "1", [1, 2, 3]],
+  ] as const)("a long number: %s %s", async (op, value, expected) => {
+    expect(await found("QbBig", "Long", op, value)).toEqual(expected);
+  });
+
+  // C1: a fraction on an integer property is not rounded to a float; a row
+  // with no value stays out of every comparison, `!=` included.
+  it.each([
+    ["1.5", [[], [1, 2, 3, 4], [1], [1], [2, 3, 4], [2, 3, 4]]],
+    [
+      "0.99999999999999999999",
+      [[], [1, 2, 3, 4], [], [], [1, 2, 3, 4], [1, 2, 3, 4]],
+    ],
+    ["-.5", [[], [1, 2, 3, 4], [], [], [1, 2, 3, 4], [1, 2, 3, 4]]],
+  ])("an integer property against %s", async (value, expected) => {
+    for (const [op, rows] of table(expected as number[][])) {
+      expect([op, await ids("n", op, { value })]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    [">", "9007199254740992.5", [2, 3]],
+    ["<", "9007199254740992.5", [1, 4]],
+    [">", "9007199254740993.5", [3]],
+    ["=", "9223372036854775807.5", []],
+    ["<=", "9223372036854775807.5", [1, 2, 3, 4]],
+    [">", "9223372036854775807.5", []],
+    [">=", "-9223372036854775808.5", [1, 2, 3, 4]],
+    ["<", "-9223372036854775808.5", []],
+  ] as const)(
+    "a long integer against a fraction: %s %s",
+    async (op, v, rows) => {
+      expect((await found("QbBig", "Long", op, v)).sort()).toEqual(rows);
+    },
+  );
+
+  // The type is read once per property, from a sample: a "Long" may hold 8.5.
+  it("a typed fraction on a property that also holds decimals", async () => {
+    const expected = [[3], [1, 2, 4, 5], [1, 2], [1, 2, 3], [4, 5], [3, 4, 5]];
+    for (const [op, rows] of table(expected)) {
+      const got = await found("QbMixed", "Long", op, "8.5");
+      expect([op, got.sort()]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["=", "20000000000000000000", [2]],
+    ["<", "20000000000000000000", [1, 3]],
+    ["=", "-20000000000000000000", [3]],
+    [">=", "20000000000000000000", [2]],
+  ] as const)(
+    "a decimal past 64 bits on an integer property: %s %s",
+    async (op, v, rows) => {
+      expect((await found("QbWide", "Long", op, v)).sort()).toEqual(rows);
+    },
+  );
+
+  it.each([
+    ["n", "1 OR true"],
+    ["n", "1e3"],
+    ["d", "2021-02-30"],
+    ["b", "yes"],
+    ["s", "$param_x"],
+    ["s", "a\0"],
+  ])("checks %s again before writing %j", (field, value) => {
+    expect(() =>
+      builder.build(
+        {
+          shape: "path",
+          path: { start: "QbVal", steps: [] },
+          filters: [{ step: 0, field, op: "=", value }],
+        },
+        valTerms,
+      ),
+    ).toThrow(QueryBuilderRefusal);
   });
 });

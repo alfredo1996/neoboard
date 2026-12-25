@@ -139,7 +139,7 @@ describe("the SQL query builder", () => {
       'SELECT g AS "country", coalesce(sum(m), 0) AS "total" FROM (' +
         'SELECT DISTINCT a."country" AS g, b."id" AS k1, b."total" AS m ' +
         'FROM "customers" a JOIN "orders" b ON b."customer_id" = a."id" ' +
-        'WHERE ($param_from::text IS NULL OR b."placed_at" >= $param_from::timestamp)) t ' +
+        'WHERE ($param_from::text IS NULL OR b."placed_at" >= $param_from::date)) t ' +
         'GROUP BY g ORDER BY "total" DESC, "country" LIMIT 10',
     );
   });
@@ -641,5 +641,413 @@ describe("the SQL query builder: findings of the review", () => {
     } finally {
       await pool.query('DROP SCHEMA sx CASCADE; DROP TABLE "d.t"');
     }
+  });
+});
+
+describe("typed values and whole days (#2837)", () => {
+  const OPS = ["=", "!=", "<", "<=", ">", ">="] as const;
+  /** Rows 1-4 hold rising values; row 5 holds none. */
+  const RISING = [[2], [1, 3, 4], [1], [1, 2], [3, 4], [2, 3, 4]];
+  /** Rows 2 and 3 are one day, at midnight and in the afternoon. */
+  const DAY = [[2, 3], [1, 4], [1], [1, 2, 3], [4], [2, 3, 4]];
+  const BOOL = [[2, 3], [1, 4], [1, 4], [1, 2, 3, 4], [], [2, 3]];
+  const table = (rows: number[][]) =>
+    OPS.map((op, i) => [op, rows[i]] as const);
+
+  const HOSTILE = [
+    "O'Brien",
+    "two '' quotes",
+    `both " and '`,
+    "a \\ backslash",
+    "trailing \\",
+    "trailing \\\\",
+    "\\u0027",
+    "\\\\u0027",
+    "\\' OR true --",
+    "' OR 1=1 --",
+    "-- comment",
+    "/* comment",
+    "$1 and $x",
+    "; SELECT 1",
+    "line\nbreak\ttab",
+    "caffè \u{1F600}",
+  ];
+
+  let own: SchemaTerm[];
+
+  beforeAll(async () => {
+    const row = (i: number, v: string, b: boolean, d: string, t: string) =>
+      `(${i}, ${i}, ${i}, ${i}, ${i}, '${v}', '${v}', '${v}', ${b}, '${d}', '${d} ${t}', '${d} ${t}+00')`;
+    const client = await conn.getPool()!.connect();
+    try {
+      await client.query(
+        "CREATE TABLE vals (id int PRIMARY KEY, n int, big bigint, x numeric, r real, " +
+          "s text, c citext, ch character(3), b boolean, d date, ts timestamp, tz timestamptz);" +
+          "INSERT INTO vals VALUES " +
+          [
+            row(1, "a", false, "2021-02-28", "23:59:59"),
+            row(2, "b", true, "2021-03-01", "00:00:00"),
+            row(3, "c", true, "2021-03-01", "15:30:00"),
+            row(4, "d", false, "2021-03-02", "00:00:00"),
+          ].join(", ") +
+          ";INSERT INTO vals (id) VALUES (5);" +
+          "CREATE TABLE big (id int PRIMARY KEY, n bigint, u uuid);" +
+          "INSERT INTO big (id, n) VALUES (1, 9007199254740992), (2, 9007199254740993), " +
+          "(3, 9223372036854775807), (4, -9223372036854775808);" +
+          "UPDATE big SET u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 1;" +
+          "CREATE TABLE hostile (id int PRIMARY KEY, s text);" +
+          "CREATE TABLE reals (id int PRIMARY KEY, r real, f double precision);" +
+          "INSERT INTO reals VALUES (1, 0.1, 0.1), (2, 7.7, 7.7), (3, NULL, NULL);" +
+          // The largest number each floating type holds.
+          "CREATE TABLE edges (id int PRIMARY KEY, r real, f double precision);" +
+          "INSERT INTO edges VALUES (1, '3.4028235e38', '1.7976931348623157e308'), (2, 0, 0);" +
+          "CREATE TABLE zoned (id int PRIMARY KEY, tz timestamptz, ts timestamp, d date);",
+      );
+      for (const [i, s] of HOSTILE.entries()) {
+        await client.query("INSERT INTO hostile VALUES ($1, $2)", [i, s]);
+      }
+    } finally {
+      client.release();
+    }
+    const config = {
+      username: container.getUsername(),
+      password: container.getPassword(),
+      authType: AuthType.NATIVE,
+      uri: `postgresql://${container.getHost()}:${container.getPort()}/${container.getDatabase()}`,
+    };
+    own = toTerms(await new PostgresSchemaManager().fetchSchema(config));
+  });
+
+  const textOf = (
+    table: string,
+    field: string,
+    op: (typeof OPS)[number],
+    target: { value: string } | { parameter: string },
+  ) =>
+    builder.build(
+      {
+        shape: "fields",
+        path: { start: table, steps: [] },
+        fields: [{ step: 0, field: "id" }],
+        filters: [{ step: 0, field, op, ...target }],
+      },
+      own,
+    );
+
+  const ids = async (
+    table: string,
+    field: string,
+    op: (typeof OPS)[number],
+    target: { value: string } | { parameter: string },
+    params: Record<string, unknown> = {},
+  ) =>
+    (await run(textOf(table, field, op, target), params)).map((r) => n(r.id));
+
+  it("declares that it writes typed values", () => {
+    expect(builder.steps.typedValues).toBe(true);
+  });
+
+  it("writes a whole day on the bare field, so an index still works", () => {
+    expect(textOf("vals", "ts", "=", { value: "2021-03-01" })).toContain(
+      `WHERE (a."ts" >= '2021-03-01'::date AND a."ts" < ('2021-03-01'::date + 1)) `,
+    );
+  });
+
+  // Each value type with each comparison; a row with no value never matches.
+  it.each([
+    ["n", "2", RISING],
+    ["big", "2", RISING],
+    ["x", "2.0", RISING],
+    ["r", "2", RISING],
+    ["s", "b", RISING],
+    ["c", "B", RISING],
+    ["ch", "b", RISING],
+    ["b", "true", BOOL],
+    ["d", "2021-03-01", DAY],
+    ["ts", "2021-03-01", DAY],
+    ["tz", "2021-03-01", DAY],
+  ])("a typed value on %s", async (field, value, expected) => {
+    for (const [op, rows] of table(expected)) {
+      const got = await ids("vals", field, op, { value });
+      expect([op, got]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["d", "2021-03-01"],
+    ["d", "2021-03-01T00:00:00.000Z"],
+    ["ts", "2021-03-01"],
+    ["ts", "2021-03-01T18:00:00.000Z"],
+    ["tz", "2021-03-01"],
+    ["tz", "2021-03-01T18:00:00.000Z"],
+  ])("a date selector on %s sending %s means that day", async (field, sent) => {
+    for (const [op, rows] of table(DAY)) {
+      const got = await ids(
+        "vals",
+        field,
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect([op, got]).toEqual([op, rows]);
+    }
+  });
+
+  it.each(["d", "ts", "tz"])(
+    "an empty date selector keeps every row of %s",
+    async (field) => {
+      for (const op of OPS) {
+        const got = await ids(
+          "vals",
+          field,
+          op,
+          { parameter: "p" },
+          { param_p: null },
+        );
+        expect(got).toEqual([1, 2, 3, 4, 5]);
+      }
+    },
+  );
+
+  describe.each(["on", "off"])(
+    "with standard_conforming_strings %s",
+    (setting) => {
+      it.each(HOSTILE.map((s, i) => [s, i] as const))(
+        "text %j matches as plain text and nothing else",
+        async (value, i) => {
+          const client = await conn.getPool()!.connect();
+          try {
+            await client.query(`SET standard_conforming_strings = ${setting}`);
+            const equal = await client.query(
+              textOf("hostile", "s", "=", { value }),
+            );
+            expect(equal.rows).toEqual([{ id: i }]);
+            const other = await client.query(
+              textOf("hostile", "s", "!=", { value }),
+            );
+            expect(other.rows).toHaveLength(HOSTILE.length - 1);
+          } finally {
+            await client.query("RESET standard_conforming_strings");
+            client.release();
+          }
+        },
+      );
+    },
+  );
+
+  it.each([
+    ["=", "9007199254740993", [2]],
+    ["=", "9007199254740992", [1]],
+    ["=", "+009007199254740993.000", [2]],
+    ["=", "9223372036854775807", [3]],
+    ["=", "9223372036854775808", []],
+    ["<", "99999999999999999999", [1, 2, 3, 4]],
+    [">", "-99999999999999999999.5", [1, 2, 3, 4]],
+    [">", "9".repeat(400), []],
+    ["<", "9".repeat(400), [1, 2, 3, 4]],
+    [">", "." + "0".repeat(400) + "1", [1, 2, 3]],
+  ] as const)("a long number: %s %s", async (op, value, expected) => {
+    expect(await ids("big", "n", op, { value })).toEqual(expected);
+  });
+
+  it.each([
+    "9".repeat(400),
+    "-" + "9".repeat(400),
+    "." + "0".repeat(400) + "1",
+  ])("refuses a number outside a floating field's range (%s)", (value) => {
+    expect(() => textOf("vals", "r", "<", { value })).toThrow(
+      QueryBuilderRefusal,
+    );
+  });
+
+  // F1: as numeric a real column is compared in double precision, and 0.1 is
+  // then not 0.1.
+  it.each([
+    ["0.1", [[1], [2], [], [1], [2], [1, 2]]],
+    ["7.7", [[2], [1], [1], [1, 2], [], [2]]],
+  ])("compares a real column as real: %s", async (value, expected) => {
+    for (const [op, rows] of table(expected as number[][])) {
+      expect([op, await ids("reals", "r", op, { value })]).toEqual([op, rows]);
+      const picked = await ids(
+        "reals",
+        "r",
+        op,
+        { parameter: "p" },
+        { param_p: value },
+      );
+      expect([op, picked]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["3.5e38", "<", [1, 2]],
+    ["-3.5e38", ">", [1, 2]],
+    ["1e400", "<", [1, 2]],
+    ["3.5e38", "=", []],
+    ["1e-50", ">", [1, 2]],
+    ["1e-50", "<", []],
+    ["-1e-50", "<", []],
+    ["nothing", "!=", []],
+    // Past what PostgreSQL reads as a number at all.
+    ["1e131072", "!=", []],
+    ["1e-16384", "!=", []],
+  ] as const)(
+    "a selector's %s against a real column matches like a number (%s)",
+    async (sent, op, expected) => {
+      const got = await ids(
+        "reals",
+        "r",
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["1e400", "<", [1, 2]],
+    ["-1e400", ">", [1, 2]],
+    ["1e400", "=", []],
+    ["1e-400", ">", [1, 2]],
+    ["1e-400", "<", []],
+    ["-1e-400", "<", []],
+  ] as const)(
+    "a selector's %s against a double column matches like a number (%s)",
+    async (sent, op, expected) => {
+      const got = await ids(
+        "reals",
+        "f",
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  // PostgreSQL rounds up to the halfway point past the largest number to that
+  // number, and raises from there on.
+  it.each([
+    ["r", "3.40282351e38", "=", [1]],
+    ["r", "3.40282357e38", "<", [1, 2]],
+    ["r", "-3.40282357e38", ">", [1, 2]],
+    ["r", "340282356779733661637539395458142568448", "<", [1, 2]],
+    ["f", "1.7976931348623158e308", "=", [1]],
+    ["f", "1.7976931348623159e308", "<", [1, 2]],
+    ["f", "-1.7976931348623159e308", ">", [1, 2]],
+  ] as const)(
+    "a selector at the top of column %s: %s %s",
+    async (field, sent, op, expected) => {
+      const got = await ids(
+        "edges",
+        field,
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  // C2: only what PostgreSQL itself raises on is refused.
+  it.each([
+    ["f", "0." + "0".repeat(307) + "229"],
+    ["r", "0." + "0".repeat(44) + "1"],
+    ["r", "340282346000000000000000000000000000000"],
+  ])("writes a number %s can hold: %s", async (field, value) => {
+    const got = await ids("reals", field, "!=", { value });
+    expect(got).toEqual([1, 2]);
+  });
+
+  it.each([
+    ["f", "0." + "0".repeat(400) + "1"],
+    ["f", "9".repeat(400)],
+    ["r", "0." + "0".repeat(50) + "1"],
+    ["r", "35" + "0".repeat(37)],
+  ])("refuses a number %s cannot hold: %s", (field, value) => {
+    expect(() => textOf("reals", field, "<", { value })).toThrow(
+      QueryBuilderRefusal,
+    );
+  });
+
+  // F6: `'5'::numeric` against an integer column is a sequential scan.
+  it("a whole number on an integer column uses its index", async () => {
+    expect(textOf("vals", "id", "=", { value: "+005.0" })).toContain(
+      `a."id" = '5'::bigint`,
+    );
+    const client = await conn.getPool()!.connect();
+    try {
+      await client.query("BEGIN; SET LOCAL enable_seqscan = off");
+      const plan = await client.query(
+        "EXPLAIN " + textOf("vals", "id", "=", { value: "5" }),
+      );
+      expect(JSON.stringify(plan.rows)).toContain("Index Cond");
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
+  // F2: the day of an instant is the session zone's, on a field with a zone.
+  it.each([
+    ["tz", "2021-03-01T23:30:00.000Z", [2]],
+    ["tz", "2021-03-02", [2]],
+    ["tz", "2021-03-01", [1]],
+    ["ts", "2021-03-01T23:30:00.000Z", [1]],
+    ["ts", "2021-03-02", [2]],
+    ["d", "2021-03-01T23:30:00.000Z", [1]],
+    ["d", "2021-03-02", [2]],
+  ] as const)(
+    "in Europe/Rome %s = %s finds its day",
+    async (field, sent, expected) => {
+      const client = await conn.getPool()!.connect();
+      try {
+        await client.query("BEGIN; SET LOCAL TIME ZONE 'Europe/Rome'");
+        await client.query(
+          "INSERT INTO zoned VALUES " +
+            "(1, '2021-03-01T12:00:00Z', '2021-03-01 12:00', '2021-03-01'), " +
+            "(2, '2021-03-01T23:30:00Z', '2021-03-02 00:30', '2021-03-02')",
+        );
+        const selected = await client.query(
+          textOf("zoned", field, "=", { parameter: "p" }).replaceAll(
+            "$param_p",
+            "$1",
+          ),
+          [sent],
+        );
+        expect(selected.rows.map((r) => r.id)).toEqual(expected);
+        // A plain day, typed, finds the same rows; an instant is not typed.
+        const day = sent.includes("T") ? undefined : sent;
+        const typed = day
+          ? await client.query(textOf("zoned", field, "=", { value: day }))
+          : selected;
+        expect(typed.rows.map((r) => r.id)).toEqual(expected);
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    },
+  );
+
+  it("compares a uuid, and refuses text that is none", async () => {
+    const u = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";
+    expect(await ids("big", "u", "=", { value: u })).toEqual([1]);
+    expect(() => textOf("big", "u", "=", { value: "abc" })).toThrow(
+      QueryBuilderRefusal,
+    );
+  });
+
+  it.each([
+    ["n", "1 OR true"],
+    ["n", "1e3"],
+    ["d", "2021-02-30"],
+    ["b", "yes"],
+    ["s", "$param_x"],
+    ["s", "a\0"],
+  ])("checks %s again before writing %j", (field, value) => {
+    expect(() => textOf("vals", field, "=", { value })).toThrow(
+      QueryBuilderRefusal,
+    );
   });
 });

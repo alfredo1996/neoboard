@@ -7,11 +7,14 @@ import {
   parsePicks,
   QueryBuilderRefusal,
   stepAlias,
+  typedValueProblem,
+  dayRange,
 } from "../src/query-builder";
 import type {
   BuilderPicks,
   QueryBuilder,
   StepOptions,
+  ValueType,
 } from "../src/query-builder";
 import type { SchemaTerm } from "../src/schema/terms";
 import { toDescriptor } from "../src/generalized/descriptor";
@@ -364,5 +367,122 @@ describe("the builder on a plugin", () => {
     expect(() =>
       registry.register({ ...plugin, queryBuilder: builder }),
     ).not.toThrow();
+  });
+});
+
+describe("typed values (#2837)", () => {
+  it.each<[ValueType, string]>([
+    ["number", "0"],
+    ["number", "-12"],
+    ["number", "+7.5"],
+    ["number", "7."],
+    ["number", ".5"],
+    ["number", "9007199254740993"],
+    ["text", ""],
+    ["text", "O'Brien \\ $1 -- $param"],
+    ["text", "x".repeat(500)],
+    ["date", "2021-03-01"],
+    ["date", "2024-02-29"],
+    ["boolean", "true"],
+    ["boolean", "false"],
+  ])("accepts a %s value %j", (type, value) => {
+    expect(typedValueProblem(type, value)).toBeUndefined();
+  });
+
+  it.each<[ValueType, string]>([
+    ["number", ""],
+    ["number", "7,5"],
+    ["number", "1e3"],
+    ["number", " 1"],
+    ["number", "1\n"],
+    ["number", "."],
+    ["number", "--1"],
+    ["number", "Infinity"],
+    ["number", "0x10"],
+    ["number", "1".repeat(501)],
+    ["text", "x".repeat(501)],
+    ["text", "a\0b"],
+    ["text", "a $param_year b"],
+    ["date", "2021-02-29"],
+    ["date", "2021-13-01"],
+    ["date", "0000-01-01"],
+    ["date", "2021-3-1"],
+    ["date", "2021-03-01T00:00:00Z"],
+    ["boolean", "TRUE"],
+    ["boolean", "1"],
+  ])("refuses a %s value %j", (type, value) => {
+    expect(typedValueProblem(type, value)).toEqual(expect.any(String));
+  });
+
+  const filter = { step: 0, field: "released", op: "=" as const };
+  const withFilters = (f: object) => ({ ...byActor, filters: [f] });
+
+  it.each([
+    ["a selector", { ...filter, parameter: "year" }],
+    ["a value", { ...filter, value: "1990" }],
+  ])("parses a filter with %s", (_n, f) => {
+    expect(parsePicks(withFilters(f))).toEqual({
+      ok: true,
+      picks: withFilters(f),
+    });
+  });
+
+  it.each([
+    ["both", { ...filter, parameter: "year", value: "1990" }],
+    ["neither", filter],
+    ["a value that is not text", { ...filter, value: 1990 }],
+  ])("refuses a filter with %s", (_n, f) => {
+    expect(parsePicks(withFilters(f)).ok).toBe(false);
+  });
+
+  const typed = (value: string, typedValues?: boolean) => {
+    const own: QueryBuilder = {
+      ...builder,
+      steps: { ...builder.steps, typedValues },
+      options: (path) =>
+        stepsOf(path).map((s) => ({
+          ...s,
+          fields: s.fields.map((f) => ({
+            ...f,
+            valueType: "number" as const,
+          })),
+        })),
+    };
+    return checkPicks(
+      withFilters({ ...filter, value }) as BuilderPicks,
+      ctx({ builder: own }),
+    );
+  };
+
+  it("takes a value the field's type allows", () => {
+    expect(typed("1990", true)).toBeUndefined();
+  });
+
+  it.each([undefined, false])(
+    "refuses a value when the connector does not declare them (%s)",
+    (flag) => {
+      expect(typed("1990", flag)).toBe(
+        "This connection cannot filter by a typed value",
+      );
+    },
+  );
+
+  it("refuses a value of the wrong type, without repeating it", () => {
+    expect(typed("secret-7,5", true)).toBe(
+      'The value for "released" must be a number, with a point for decimals',
+    );
+  });
+
+  it.each([
+    ["=", "f >= D AND f < N"],
+    ["!=", "(f < D OR f >= N)"],
+    ["<", "f < D"],
+    ["<=", "f < N"],
+    [">", "f >= N"],
+    [">=", "f >= D"],
+  ] as const)("compares a whole day for %s", (op, expected) => {
+    expect(dayRange(op, "f", "D", "N")).toBe(
+      op === "=" ? `(${expected})` : expected,
+    );
   });
 });

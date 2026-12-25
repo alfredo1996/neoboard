@@ -52,7 +52,11 @@ When an admin has saved a model provider under **Settings → Model provider**, 
 3. **Check the chart.** It draws beside your picks as you make them, on up to 25 rows. **Show the query** reveals the text.
 4. Press **Use this query**. The text goes into the editor, and nothing runs there until you press **Run**. **Cancel** changes nothing.
 
-- A filter compares a field with one of the dashboard's selectors, not with a value you type. Only selectors that send a value the field can hold are offered; the line below says which are not, and why. While a selector is empty the chart waits for it, or runs unfiltered if the selector has [Empty means no filter](/using/parameters#empty-means-no-filter) on.
+- A filter compares a field with a value you type or with one of the dashboard's selectors. The button beside the value field switches between the two. Changing the field clears the value.
+- **Typed values.** A number takes a point for decimals (`7.5`, no comma). A text is compared exactly, capitals included, unless the database itself ignores them for that column. A date is picked from a calendar, and true or false from a list. The value is written into the query, so it stays what you typed when the query is saved.
+- **Selectors.** Only selectors that send a value the field can hold are offered; the line below says which are not, and why. While a selector is empty the chart waits for it, or runs unfiltered if the selector has [Empty means no filter](/using/parameters#empty-means-no-filter) on. A date selector by month or by year is not offered, as it sends no day. A filter whose selector is no longer on the dashboard counts as unfinished.
+- **Dates count by whole day,** typed or from a selector: `=` takes every time on that day, `≤` includes all of it and `>` starts the next day. A field that carries a time zone uses the database session's zone. A row with no value matches no filter, `≠` included.
+- **Use this query** waits until every filter is complete or removed; the line under the filter says what is missing. Until then the chart shows the rows without it.
 - If the editor holds a query you typed, the button reads **Replace my query**. **Restore the query from before**, in the note under the editor, puts it back.
 - Your picks are saved with the widget: open **Build…** again to change one.
 - Hidden terms are not on the map. On a SQL connection a relationship is a foreign key, named after its column.

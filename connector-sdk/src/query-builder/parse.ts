@@ -74,14 +74,22 @@ function filterOf(v: unknown, steps: number) {
   if (!isObj(v) || !FILTER_OPS.includes(v.op as never)) {
     return fail("filter: unknown operator");
   }
+  return { ...fieldRef(v, steps, "filter"), op: v.op, ...targetOf(v) };
+}
+
+/** A selector's name or a typed value: exactly one. The value's type is checked with the field. */
+function targetOf(v: Obj) {
+  if ((v.parameter === undefined) === (v.value === undefined)) {
+    return fail("filter: a selector or a value, one of the two");
+  }
+  if (v.value !== undefined) {
+    if (typeof v.value !== "string") return fail("filter: a value is text");
+    return { value: v.value };
+  }
   if (typeof v.parameter !== "string" || !PARAMETER_NAME.test(v.parameter)) {
     return fail("filter: a parameter name is letters, digits and underscores");
   }
-  return {
-    ...fieldRef(v, steps, "filter"),
-    op: v.op,
-    parameter: v.parameter,
-  };
+  return { parameter: v.parameter };
 }
 
 function filtersOf(input: unknown, steps: number) {

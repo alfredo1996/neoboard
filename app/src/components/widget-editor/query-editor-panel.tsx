@@ -166,7 +166,7 @@ export interface QueryEditorPanelProps {
   build?: {
     supported: boolean;
     connectionName: string;
-    selectors: Selector[];
+    selectors: Selector[] | undefined;
   };
   /**
    * #2665 — the database the widget really runs on. The modal passes "" for a

@@ -148,9 +148,12 @@ test("graph demo: a bar chart and a graph are built, saved, reopened and changed
   // A filter offers the dashboard's selector, and says why.
   await button(win, "+ Add a filter").click();
   await pick(page, win, "Filter 1 field", "Movie · released");
+  // Unfinished: the query cannot be used yet.
+  await expect(button(win, "Use this query")).toBeDisabled();
+  await button(win, "Filter 1: follow a selector").click();
   await expect(
     win.getByText(
-      "Movie · released holds numbers, so only selectors that send one number are offered: Year.",
+      "Movie · released holds numbers, so only selectors that send one number are offered: Year. Until you choose one, the chart ignores this filter.",
       { exact: true },
     ),
   ).toBeVisible();
@@ -396,6 +399,7 @@ test("a viewer sees the built chart wait for the selector, then draw once it is 
   const win = await followActedIn(page);
   await button(win, "+ Add a filter").click();
   await pick(page, win, "Filter 1 field", "Movie · released");
+  await button(win, "Filter 1: follow a selector").click();
   await pick(page, win, "Filter 1 selector", "Selector: Year");
   await expect(win.getByTestId("build-waiting-params")).toBeVisible();
   await button(win, "Use this query").click();
@@ -433,4 +437,49 @@ test("a viewer sees the built chart wait for the selector, then draw once it is 
     await authPage.logout();
     await authPage.login(ALICE.email, ALICE.password);
   }
+});
+
+test("with no selector, a typed value filters the saved widget", async ({
+  page,
+  authPage,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await open(page);
+  const title = `Before 1990 ${uid()}`;
+  const dialog = await addWidget(page, /Movies Graph/, "Data Table");
+  await dialog.getByLabel("Widget Title").fill(title);
+  await button(dialog, "Build…").click();
+  const win = windowOf(page);
+  await pick(page, win, "Start entity", "Movie");
+  await button(win, "+ Add a filter").click();
+  await pick(page, win, "Filter 1 field", "Movie · released");
+  await pick(page, win, "Filter 1 comparison", "<");
+  await expect(button(win, "Use this query")).toBeDisabled();
+  await win
+    .getByRole("textbox", { name: "Filter 1 value", exact: true })
+    .fill("1990");
+
+  // Three movies are older than 1990: "Top Gun" is one, "The Matrix" (1999) not.
+  const cell = (where: Locator, name: string) =>
+    where.getByRole("cell", { name, exact: true });
+  const preview = win.getByTestId("build-preview");
+  await expect(preview).toContainText("1–3 of 3", { timeout: 20_000 });
+  await expect(cell(preview, "Top Gun")).toBeVisible();
+  await expect(cell(preview, "The Matrix")).toHaveCount(0);
+  await expect(button(win, "Use this query")).toBeEnabled();
+  await button(win, "Use this query").click();
+  await docHas(dialog, "< 1990");
+  await button(dialog, "Add Widget").click();
+  await expect(dialog).toBeHidden();
+  await saveDashboard(page);
+
+  await page.reload();
+  await expect(editingCrumb(page)).toBeVisible({ timeout: 10_000 });
+  const card = page.locator("[data-widget-id]").filter({ hasText: title });
+  // The saved card is shorter, so it pages: the same three rows, two then one.
+  await expect(card).toContainText("3 rows", { timeout: 20_000 });
+  await expect(cell(card, "Stand By Me")).toBeVisible();
+  await expect(cell(card, "The Matrix")).toHaveCount(0);
+  await button(card, "Next").click();
+  await expect(cell(card, "Top Gun")).toBeVisible();
 });

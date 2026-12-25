@@ -48,7 +48,18 @@ describe("collectSelectors", () => {
       [{ name: "city", title: "city", kind: "select" }],
     );
   });
-  it("has none without a layout", () => {
-    expect(collectSelectors(undefined)).toEqual([]);
+  // F5: these send `2024-03` or `2024`, which is no day.
+  it.each([
+    ["day", "date"],
+    ["month", "date-month"],
+    ["year", "date-year"],
+  ])("reads a date selector by %s as %s", (granularity, kind) => {
+    const w = sel("when", "date");
+    Object.assign(w.settings.chartOptions, { granularity });
+    expect(collectSelectors(layout([w]))?.[0].kind).toBe(kind);
+  });
+  // The Widget Library has no dashboard: unknown, not an empty one.
+  it("does not know them without a layout", () => {
+    expect(collectSelectors(undefined)).toBeUndefined();
   });
 });
