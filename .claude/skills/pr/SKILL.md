@@ -59,11 +59,14 @@ allowed-tools: Bash(gh *), Bash(git *), Bash(npm *), Bash(npx *)
    ```bash
    RUN=$(gh run list --repo alfredo1996/neoboard --branch <branch> --commit "$HEAD_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')
    for j in $(gh run view "$RUN" --repo alfredo1996/neoboard --json jobs --jq '.jobs[] | select(.name|test("E2E \\(shard")) | .databaseId'); do
-     gh api "repos/alfredo1996/neoboard/actions/jobs/$j/logs" | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^\s+✘'
+     LOG=$(gh api --allow-escape-sequences "repos/alfredo1996/neoboard/actions/jobs/$j/logs") || { echo "$j: log not read"; continue; }
+     printf '%s\n' "$LOG" |
+       perl -CSD -pe 's/\e\[[0-?]*[ -\/]*[@-~]//g; s/[^\P{Cc}\n]//g; s/^[0-9TZ:.-]+ //' |
+       awk -v j="$j" '/^ +✘/ {print} /^ +✓/ {n++} END {print j ": " n+0 " passed lines read"}'
    done
    ```
 
-   Any output is a failure: root-cause it, and file it if it isn't this PR's. Never re-run until it goes green.
+   A shard with `log not read` or 0 passed lines proves nothing, so scan it again: `gh` 2.108 refuses to print a log with colour codes unless `--allow-escape-sequences` is passed, and the old form of this scan then looked clean. Any `✘` line is a failure: root-cause it, and file it if it isn't this PR's. Never re-run until it goes green.
 
 4. **The base is green too:** the base branch's latest push run (`gh run list --branch <base> --workflow ci.yml --limit 1`) passed with no first-attempt failures. A red base means every PR inherits it.
 5. **SonarCloud:** the PR comment reads **Quality Gate passed**, with 0 new issues, 0 security hotspots, and coverage on new code of at least 80% wherever there is new code in scope. Sonar scans only the package `src` directories. Read the metrics, not just the check.
