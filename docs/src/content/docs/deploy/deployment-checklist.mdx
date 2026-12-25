@@ -35,6 +35,10 @@ Use this checklist before deploying NeoBoard to production or to a new customer.
 - [ ] No `.env` files committed to version control
 - [ ] Reverse proxy configured (nginx, Caddy, Traefik, or cloud LB)
 - [ ] Database user has minimum required privileges
+- [ ] If people you don't know can sign up: outbound network limited. NeoBoard connects to whatever address a user enters and doesn't check whether it is internal
+  - Block every range your internal network uses: private, link-local (including the cloud metadata address `169.254.169.254`) and shared (`100.64.0.0/10`, which some clouds give to pods), on IPv6 too. Within them, allow only DNS, NeoBoard's own PostgreSQL database and any private databases your users need
+  - On Kubernetes, add a firewall on the nodes too: a [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) can't block a pod from the node it runs on
+  - These rules usually don't cover `localhost`, so run no other sensitive service in NeoBoard's container or pod, or on the same host if you run it without containers
 
 ### First admin
 
