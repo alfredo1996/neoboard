@@ -1,5 +1,10 @@
 import neo4j from "neo4j-driver";
 import {
+  Neo4jContainer,
+  type StartedNeo4jContainer,
+} from "@testcontainers/neo4j";
+import { CONTAINER_START_MS } from "../utils/container-start";
+import {
   toTerms,
   type BuilderPicks,
   type QueryParams,
@@ -45,9 +50,10 @@ const run = (
   query: string,
   params: Record<string, unknown> = {},
   accessMode?: "WRITE",
+  server = auth,
 ) =>
   new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
-    const conn = new Neo4jConnectionModule(auth);
+    const conn = new Neo4jConnectionModule(server);
     const q: QueryParams = { query, params };
     conn
       .runQuery(
@@ -70,10 +76,10 @@ const placed = (over: Record<string, unknown> = {}): Partial<BuilderPicks> => ({
 });
 
 /** Runs one statement on its own driver and closes both, even when it fails. */
-async function exec(statement: string) {
+async function exec(statement: string, server = auth) {
   const driver = neo4j.driver(
-    auth.uri,
-    neo4j.auth.basic(auth.username, auth.password),
+    server.uri,
+    neo4j.auth.basic(server.username, server.password),
   );
   try {
     const session = driver.session();
@@ -459,6 +465,96 @@ describe("the Cypher query builder", () => {
   });
 });
 
+describe("a date on a zoned property, database zone Europe/Rome (#2837)", () => {
+  let server: StartedNeo4jContainer;
+  let own: typeof auth;
+
+  beforeAll(async () => {
+    server = await new Neo4jContainer("neo4j:5.26-community")
+      .withEnvironment({ NEO4J_db_temporal_timezone: "Europe/Rome" })
+      .withStartupTimeout(CONTAINER_START_MS)
+      .start();
+    own = {
+      ...auth,
+      uri: server.getBoltUri(),
+      username: server.getUsername(),
+      password: server.getPassword(),
+    };
+    // 23:30Z is half past midnight of the next day in Rome.
+    await exec(
+      "CREATE (:QbZone {id: 1, dt: datetime('2021-03-01T12:00:00Z'), " +
+        "ldt: localdatetime('2021-03-01T12:00:00'), d: date('2021-03-01')}), " +
+        "(:QbZone {id: 2, dt: datetime('2021-03-01T23:30:00Z'), " +
+        "ldt: localdatetime('2021-03-02T00:30:00'), d: date('2021-03-02')})",
+      own,
+    );
+  }, CONTAINER_START_MS);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  const zoneTerms: SchemaTerm[] = [
+    { kind: "entity", key: "QbZone", parentKey: "" },
+    ...(
+      [
+        ["id", "Long"],
+        ["dt", "DateTime"],
+        ["ldt", "LocalDateTime"],
+        ["d", "Date"],
+      ] as const
+    ).map(([key, type]) => ({
+      kind: "property" as const,
+      key,
+      type,
+      parentKey: "entity:QbZone",
+    })),
+  ];
+
+  const ids = async (
+    field: string,
+    target: { value: string } | { parameter: string },
+    params: Record<string, unknown> = {},
+  ) => {
+    const text = builder.build(
+      {
+        shape: "fields",
+        path: { start: "QbZone", steps: [] },
+        fields: [{ step: 0, field: "id" }],
+        filters: [{ step: 0, field, op: "=", ...target }],
+      },
+      zoneTerms,
+    );
+    const rows = await run(text, params, undefined, own);
+    return rows.map((r) => Number(String(r.id)));
+  };
+
+  it.each([
+    ["dt", "2021-03-01T23:30:00.000Z", [2]],
+    ["dt", "2021-03-02", [2]],
+    ["dt", "2021-03-01", [1]],
+    ["ldt", "2021-03-01T23:30:00.000Z", [1]],
+    ["ldt", "2021-03-02", [2]],
+    ["d", "2021-03-01T23:30:00.000Z", [1]],
+    ["d", "2021-03-02", [2]],
+  ] as const)("%s = %s finds its day", async (field, sent, expected) => {
+    expect(await ids(field, { parameter: "p" }, { param_p: sent })).toEqual(
+      expected,
+    );
+    // A plain day, typed, finds the same rows; an instant is not typed.
+    const typed = sent.includes("T")
+      ? expected
+      : await ids(field, { value: sent });
+    expect(typed).toEqual(expected);
+  });
+
+  it("an empty selector keeps every row", async () => {
+    expect(await ids("dt", { parameter: "p" }, { param_p: null })).toEqual([
+      1, 2,
+    ]);
+  });
+});
+
 describe("typed values and whole days (#2837)", () => {
   const OPS = ["=", "!=", "<", "<=", ">", ">="] as const;
   /** Rows 1-4 hold rising values; row 5 holds none. */
@@ -656,6 +752,37 @@ describe("typed values and whole days (#2837)", () => {
   ] as const)("a long number: %s %s", async (op, value, expected) => {
     expect(await found("QbBig", "Long", op, value)).toEqual(expected);
   });
+
+  // C1: a fraction on an integer property is not rounded to a float; a row
+  // with no value stays out of every comparison, `!=` included.
+  it.each([
+    ["1.5", [[], [1, 2, 3, 4], [1], [1], [2, 3, 4], [2, 3, 4]]],
+    [
+      "0.99999999999999999999",
+      [[], [1, 2, 3, 4], [], [], [1, 2, 3, 4], [1, 2, 3, 4]],
+    ],
+    ["-.5", [[], [1, 2, 3, 4], [], [], [1, 2, 3, 4], [1, 2, 3, 4]]],
+  ])("an integer property against %s", async (value, expected) => {
+    for (const [op, rows] of table(expected as number[][])) {
+      expect([op, await ids("n", op, { value })]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    [">", "9007199254740992.5", [2, 3]],
+    ["<", "9007199254740992.5", [1, 4]],
+    [">", "9007199254740993.5", [3]],
+    ["=", "9223372036854775807.5", []],
+    ["<=", "9223372036854775807.5", [1, 2, 3, 4]],
+    [">", "9223372036854775807.5", []],
+    [">=", "-9223372036854775808.5", [1, 2, 3, 4]],
+    ["<", "-9223372036854775808.5", []],
+  ] as const)(
+    "a long integer against a fraction: %s %s",
+    async (op, v, rows) => {
+      expect((await found("QbBig", "Long", op, v)).sort()).toEqual(rows);
+    },
+  );
 
   it.each([
     ["n", "1 OR true"],

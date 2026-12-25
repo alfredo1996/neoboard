@@ -99,8 +99,9 @@ function Body({
   const cannotDraw =
     !!answer && shapesFor(chartType, answer.steps).length === 0;
   const picks = useMemo(
-    () => (answer && !cannotDraw ? toPicks(state, answer.path) : null),
-    [answer, cannotDraw, state],
+    () =>
+      answer && !cannotDraw ? toPicks(state, answer.path, selectors) : null,
+    [answer, cannotDraw, state, selectors],
   );
   const settled = useSettled(picks, TYPING_PAUSE_MS);
   const asked = typing ? settled : picks;
@@ -111,7 +112,7 @@ function Body({
   // Never save a query while a filter is unfinished, or an older value's.
   const blocked =
     query === null ||
-    isUnfinished(state, answer?.path) ||
+    isUnfinished(state, answer?.path, selectors) ||
     JSON.stringify(asked) !== JSON.stringify(picks);
 
   // Only a keystroke waits: every other change builds at once.

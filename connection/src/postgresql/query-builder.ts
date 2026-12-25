@@ -5,7 +5,8 @@
  * read as the column's type (positional-params.ts turns the token into `$n`)
  * and holds when the selector is empty (null). A typed value (#2837) is checked
  * here again and written by `literal`, quoted by pg's `escapeLiteral`, nowhere
- * else. A date compares by whole day, typed or selected. A sum or average
+ * else. A date compares by whole day, typed or selected, in the session's zone
+ * on a column with a time zone. A sum or average
  * counts each entity once per group: the entity's primary key goes into a
  * DISTINCT inner select, under generated names, and the outer select
  * aggregates that. A table with no primary key therefore offers a count of
@@ -62,7 +63,8 @@ const NUMBER_TEXT =
 function castOf(type: string | undefined): string | undefined {
   const t = (type ?? "").toLowerCase();
   if (isArray(t)) return undefined;
-  if (isNumber(t)) return "numeric";
+  // real against numeric is compared in double precision, and 0.1 is not 0.1.
+  if (isNumber(t)) return t === "real" ? "real" : "numeric";
   if (/^(boolean|date|uuid)$/.test(t)) return t;
   if (/^timestamp(\(\d\))?( with(out)? time zone)?$/.test(t)) return "date";
   // citext and fixed-width character keep their own comparison (case, blanks).
@@ -73,25 +75,65 @@ function castOf(type: string | undefined): string | undefined {
     : undefined;
 }
 
+/** The largest and, rounded up, the smallest numbers a `real` holds. */
+const REAL_MAX = "3.4028235e38";
+const REAL_MIN = "1e-45";
+
+/**
+ * A selector's number as a `real`, without the "out of range" the cast raises:
+ * past the type it is infinity, nearer to zero than it holds the smallest real.
+ */
+function realText(token: string): string {
+  const n = `${token}::numeric`;
+  return [
+    "CASE",
+    `WHEN ${n} > ${REAL_MAX} THEN 'Infinity'`,
+    `WHEN ${n} < -${REAL_MAX} THEN '-Infinity'`,
+    `WHEN ${n} <> 0 AND abs(${n}) < ${REAL_MIN} THEN (sign(${n}) * ${REAL_MIN})::text`,
+    `ELSE ${token}::text END`,
+  ].join(" ");
+}
+
 /**
  * A selector's parameter read as `cast`. A number is read as `numeric`, which
- * compares with every integer and decimal type by value, and text that is no
- * number reads as null, so it matches no row (the graph connector does the
- * same) instead of raising.
+ * compares with every integer and decimal type by value (a `real` column as
+ * `real`), and text that is no number reads as null, so it matches no row (the
+ * graph connector does the same) instead of raising. An instant on a `zoned`
+ * column is the day it is in the session's zone; a plain day stays that day.
  */
-function readParam(cast: string, token: string): string {
-  if (cast === "numeric") {
-    return `CASE WHEN ${token}::text ~ '${NUMBER_TEXT}' THEN ${token}::numeric END`;
+function readParam(cast: string, token: string, zoned: boolean): string {
+  if (cast === "numeric" || cast === "real") {
+    const number = cast === "real" ? `(${realText(token)})` : token;
+    return `CASE WHEN ${token}::text ~ '${NUMBER_TEXT}' THEN ${number}::${cast} END`;
   }
+  if (cast === "date" && zoned) return `${token}::timestamptz::date`;
   return `${token}::${cast}`;
 }
 
 const UUID = /^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$/i;
 
-/** Would a floating column's comparison raise "out of range" for this number? */
-function outOfFloatRange(value: string): boolean {
-  const n = Math.abs(Number(value));
-  return !Number.isFinite(n) || (n < 2.3e-308 && /[1-9]/.test(value));
+/**
+ * Would PostgreSQL raise "out of range" for this number on a floating column?
+ * Only past the type's largest, or when a number that is not zero reads as zero.
+ */
+function outOfFloatRange(cast: string, value: string): boolean {
+  const n = Number(value);
+  const held = cast === "real" ? Math.fround(n) : n;
+  return !Number.isFinite(held) || (held === 0 && /[1-9]/.test(value));
+}
+
+const INT64_MIN = BigInt("-9223372036854775808");
+const INT64_MAX = BigInt("9223372036854775807");
+
+/**
+ * A whole number that fits 64 bits, else undefined. An integer column is
+ * compared with it as `bigint`: as `numeric` its index is not used.
+ */
+function wholeNumber(value: string): string | undefined {
+  const whole = value.replace(/\.0*$/, "");
+  if (!/^[+-]?\d+$/.test(whole)) return undefined;
+  const n = BigInt(whole);
+  return n >= INT64_MIN && n <= INT64_MAX ? n.toString() : undefined;
 }
 
 /**
@@ -112,10 +154,15 @@ function literal(
   if (problem) refuse(problem);
   if (cast === "boolean") return value === "true" ? "TRUE" : "FALSE";
   if (cast === "uuid" && !UUID.test(value)) refuse("must be a UUID");
-  if (/^(real|double)/i.test(type) && outOfFloatRange(value)) {
+  if (/^(real|double)/i.test(type) && outOfFloatRange(cast, value)) {
     refuse("is too large or too small for this field");
   }
-  return `${escapeLiteral(value)}::${cast}`;
+  const whole = /^(smallint|integer|bigint)$/i.test(type)
+    ? wholeNumber(value)
+    : undefined;
+  return whole
+    ? `${escapeLiteral(whole)}::bigint`
+    : `${escapeLiteral(value)}::${cast}`;
 }
 
 /** A name as a quoted identifier. */
@@ -215,7 +262,9 @@ function filterTest(f: BuilderFilter, type: string): string {
     return comparison(column, f.op, cast, value);
   }
   const param = parameterToken(f.parameter);
-  const test = comparison(column, f.op, cast, readParam(cast, param));
+  const zoned = /with time zone$/i.test(type);
+  const read = readParam(cast, param, zoned);
+  const test = comparison(column, f.op, cast, read);
   // Cast in the null test too: a bare `$n IS NULL` leaves the type unknown.
   return `(${param}::text IS NULL OR ${test})`;
 }
@@ -305,7 +354,7 @@ function build(picks: BuilderPicks, terms: SchemaTerm[]): string {
 
 /** What the creator types for a column compared as `cast`. */
 function valueTypeOf(cast: string): ValueType {
-  if (cast === "numeric") return "number";
+  if (cast === "numeric" || cast === "real") return "number";
   if (cast === "date" || cast === "boolean") return cast;
   return "text";
 }

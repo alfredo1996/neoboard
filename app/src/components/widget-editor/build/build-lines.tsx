@@ -263,11 +263,15 @@ function selectorHint(
   parameter: string,
   selectors: Selector[],
 ): string {
-  if (fittingSelectors(valueType, selectors).fits.length === 0) {
+  if (parameter && !selectors.some((s) => s.name === parameter)) {
+    return `The selector “${parameter}” is no longer on this dashboard. Until you choose another or remove this filter, the chart ignores it.`;
+  }
+  const { fits } = fittingSelectors(valueType, selectors);
+  if (fits.length === 0) {
     return `No selector on this dashboard sends a value ${label} can be compared with.`;
   }
   const reason = selectorReason(label, valueType, selectors);
-  return parameter
+  return fits.some((s) => s.name === parameter)
     ? reason
     : `${reason} Until you choose one, the chart ignores this filter.`;
 }
@@ -388,7 +392,9 @@ function WhereLine({
     );
 
   let body;
-  if (selectors.length === 0 && !options.steps.typedValues) {
+  // A saved filter is still shown, so that it can be removed.
+  const nothingToAdd = selectors.length === 0 && !options.steps.typedValues;
+  if (nothingToAdd && state.filters.length === 0) {
     body = (
       <p className="text-sm text-muted-foreground">
         This dashboard has no selector to filter with. Add a selector widget

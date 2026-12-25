@@ -695,7 +695,10 @@ describe("typed values and whole days (#2837)", () => {
           "INSERT INTO big (id, n) VALUES (1, 9007199254740992), (2, 9007199254740993), " +
           "(3, 9223372036854775807), (4, -9223372036854775808);" +
           "UPDATE big SET u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 1;" +
-          "CREATE TABLE hostile (id int PRIMARY KEY, s text);",
+          "CREATE TABLE hostile (id int PRIMARY KEY, s text);" +
+          "CREATE TABLE reals (id int PRIMARY KEY, r real, f double precision);" +
+          "INSERT INTO reals VALUES (1, 0.1, 0.1), (2, 7.7, 7.7), (3, NULL, NULL);" +
+          "CREATE TABLE zoned (id int PRIMARY KEY, tz timestamptz, ts timestamp, d date);",
       );
       for (const [i, s] of HOSTILE.entries()) {
         await client.query("INSERT INTO hostile VALUES ($1, $2)", [i, s]);
@@ -853,6 +856,128 @@ describe("typed values and whole days (#2837)", () => {
       QueryBuilderRefusal,
     );
   });
+
+  // F1: as numeric a real column is compared in double precision, and 0.1 is
+  // then not 0.1.
+  it.each([
+    ["0.1", [[1], [2], [], [1], [2], [1, 2]]],
+    ["7.7", [[2], [1], [1], [1, 2], [], [2]]],
+  ])("compares a real column as real: %s", async (value, expected) => {
+    for (const [op, rows] of table(expected as number[][])) {
+      expect([op, await ids("reals", "r", op, { value })]).toEqual([op, rows]);
+      const picked = await ids(
+        "reals",
+        "r",
+        op,
+        { parameter: "p" },
+        { param_p: value },
+      );
+      expect([op, picked]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["3.5e38", "<", [1, 2]],
+    ["-3.5e38", ">", [1, 2]],
+    ["1e400", "<", [1, 2]],
+    ["3.5e38", "=", []],
+    ["1e-50", ">", [1, 2]],
+    ["1e-50", "<", []],
+    ["-1e-50", "<", []],
+    ["nothing", "!=", []],
+  ] as const)(
+    "a selector's %s against a real column matches like a number (%s)",
+    async (sent, op, expected) => {
+      const got = await ids(
+        "reals",
+        "r",
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  // C2: only what PostgreSQL itself raises on is refused.
+  it.each([
+    ["f", "0." + "0".repeat(307) + "229"],
+    ["r", "0." + "0".repeat(44) + "1"],
+    ["r", "340282346000000000000000000000000000000"],
+  ])("writes a number %s can hold: %s", async (field, value) => {
+    const got = await ids("reals", field, "!=", { value });
+    expect(got).toEqual([1, 2]);
+  });
+
+  it.each([
+    ["f", "0." + "0".repeat(400) + "1"],
+    ["f", "9".repeat(400)],
+    ["r", "0." + "0".repeat(50) + "1"],
+    ["r", "35" + "0".repeat(37)],
+  ])("refuses a number %s cannot hold: %s", (field, value) => {
+    expect(() => textOf("reals", field, "<", { value })).toThrow(
+      QueryBuilderRefusal,
+    );
+  });
+
+  // F6: `'5'::numeric` against an integer column is a sequential scan.
+  it("a whole number on an integer column uses its index", async () => {
+    expect(textOf("vals", "id", "=", { value: "+005.0" })).toContain(
+      `a."id" = '5'::bigint`,
+    );
+    const client = await conn.getPool()!.connect();
+    try {
+      await client.query("BEGIN; SET LOCAL enable_seqscan = off");
+      const plan = await client.query(
+        "EXPLAIN " + textOf("vals", "id", "=", { value: "5" }),
+      );
+      expect(JSON.stringify(plan.rows)).toContain("Index Cond");
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
+  // F2: the day of an instant is the session zone's, on a field with a zone.
+  it.each([
+    ["tz", "2021-03-01T23:30:00.000Z", [2]],
+    ["tz", "2021-03-02", [2]],
+    ["tz", "2021-03-01", [1]],
+    ["ts", "2021-03-01T23:30:00.000Z", [1]],
+    ["ts", "2021-03-02", [2]],
+    ["d", "2021-03-01T23:30:00.000Z", [1]],
+    ["d", "2021-03-02", [2]],
+  ] as const)(
+    "in Europe/Rome %s = %s finds its day",
+    async (field, sent, expected) => {
+      const client = await conn.getPool()!.connect();
+      try {
+        await client.query("BEGIN; SET LOCAL TIME ZONE 'Europe/Rome'");
+        await client.query(
+          "INSERT INTO zoned VALUES " +
+            "(1, '2021-03-01T12:00:00Z', '2021-03-01 12:00', '2021-03-01'), " +
+            "(2, '2021-03-01T23:30:00Z', '2021-03-02 00:30', '2021-03-02')",
+        );
+        const selected = await client.query(
+          textOf("zoned", field, "=", { parameter: "p" }).replaceAll(
+            "$param_p",
+            "$1",
+          ),
+          [sent],
+        );
+        expect(selected.rows.map((r) => r.id)).toEqual(expected);
+        // A plain day, typed, finds the same rows; an instant is not typed.
+        const day = sent.includes("T") ? undefined : sent;
+        const typed = day
+          ? await client.query(textOf("zoned", field, "=", { value: day }))
+          : selected;
+        expect(typed.rows.map((r) => r.id)).toEqual(expected);
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    },
+  );
 
   it("compares a uuid, and refuses text that is none", async () => {
     const u = "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11";

@@ -7,7 +7,7 @@
  * so a date or text selector aimed at a number property would otherwise
  * compare as a string and silently match nothing. A typed value (#2837) is
  * checked here again and written by `literal`, nowhere else. A date compares
- * by whole day, typed or selected.
+ * by whole day, typed or selected, in the database's zone on a zoned property.
  */
 
 import {
@@ -35,6 +35,11 @@ import {
  * reads both, where date() refuses the instant. */
 const dayOf = (p: string) => `date(datetime(${p}))`;
 
+/** On a zoned property an instant is the day it is in the database's zone; a
+ * plain day, read in that zone, stays that day. */
+const zonedDayOf = (p: string) =>
+  `date(datetime({datetime: datetime(${p}), timezone: datetime().timezone}))`;
+
 /** A day as the value a property of this date type is compared with. */
 const DAY_AS: Record<string, (day: string) => string> = {
   Date: (day) => day,
@@ -57,11 +62,12 @@ const CAST: Record<string, (p: string) => string> = {
   String: (p) => `toString(${p})`,
   Boolean: (p) => `toBoolean(${p})`,
   Date: dayOf,
-  DateTime: dayOf,
+  DateTime: zonedDayOf,
   LocalDateTime: dayOf,
 };
 const NUMERIC = new Set(["Long", "Integer", "Double", "Float"]);
 const DATES = new Set(Object.keys(DAY_AS));
+const INTEGERS = new Set(["Long", "Integer"]);
 
 function valueTypeOf(type: string | undefined): ValueType | undefined {
   if (type === undefined || !(type in CAST)) return undefined;
@@ -128,11 +134,35 @@ function literal(field: string, type: string, value: string): string {
     throw new QueryBuilderRefusal(`The value for "${field}" ${problem}`);
   }
   if (valueType === "number") {
-    return numberLiteral(value, type === "Long" || type === "Integer");
+    return numberLiteral(value, INTEGERS.has(type));
   }
   if (valueType === "boolean") return value === "true" ? "true" : "false";
   if (valueType === "date") return `date(${textLiteral(value)})`;
   return textLiteral(value);
+}
+
+/**
+ * An integer property against a number with a real fraction, which Cypher
+ * would round to a float: compared with the whole number below it instead. A
+ * row with no value matches none of them, `!=` included.
+ */
+function fractionTest(
+  field: string,
+  op: BuilderFilter["op"],
+  value: string,
+): string {
+  const whole = BigInt(value.replace(/^[+-]/, "").split(".")[0] || "0");
+  const floor = value.startsWith("-") ? -whole - BigInt(1) : whole;
+  const below = numberLiteral(floor.toString(), true);
+  const tests: Record<BuilderFilter["op"], string> = {
+    "=": "false",
+    "!=": `${field} IS NOT NULL`,
+    "<": `${field} <= ${below}`,
+    "<=": `${field} <= ${below}`,
+    ">": `${field} > ${below}`,
+    ">=": `${field} > ${below}`,
+  };
+  return tests[op];
 }
 
 const propertyType = (terms: SchemaTerm[], entity: string, field: string) =>
@@ -202,6 +232,9 @@ function filterTest(f: BuilderFilter, type: string): string {
   const field = `${stepAlias(f.step)}.${q(f.field)}`;
   if (f.value !== undefined) {
     const value = literal(f.field, type, f.value);
+    if (INTEGERS.has(type) && /\.\d*[1-9]/.test(f.value)) {
+      return fractionTest(field, f.op, f.value);
+    }
     return comparison(field, f.op, type, value);
   }
   const param = parameterToken(f.parameter);

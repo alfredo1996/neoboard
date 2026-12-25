@@ -150,7 +150,7 @@ const selectors = [
   { name: "win", title: "Release window", kind: "date-range" },
 ];
 
-function setup(open = true, chartType = "bar") {
+function setup(open = true, chartType = "bar", own = selectors) {
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider
@@ -164,7 +164,7 @@ function setup(open = true, chartType = "bar") {
         connectionId="c1"
         connectionName="Movies Graph"
         chartType={chartType}
-        selectors={selectors}
+        selectors={own}
       />
     </QueryClientProvider>,
   );
@@ -772,6 +772,41 @@ describe("the Build window: typed values (#2837)", () => {
     expect(await box()).toHaveValue("");
     expect(await use()).toBeDisabled();
   });
+
+  // F3: the 0.4 s the preview waits must not let the older value be used.
+  it("disables Use at once on a keystroke, until the new value is built", async () => {
+    withFilter({ value: "19" });
+    const user = userEvent.setup();
+    setup();
+    // One keystroke first: from here the last settled picks are complete.
+    await user.type(await box(), "9");
+    await waitFor(async () => expect(await use()).toBeEnabled());
+    await user.type(await box(), "0");
+    expect(await use()).toBeDisabled();
+    await waitFor(async () => expect(await use()).toBeEnabled());
+  });
+
+  // F4: with the selector gone the filter would be saved and never set.
+  it.each([
+    ["a connector that writes values", true, selectors],
+    ["a dashboard with no selector at all", false, []],
+  ])(
+    "a filter on a missing selector blocks Use and can be removed: %s",
+    async (_n, writes, own) => {
+      withFilter({ parameter: "gone" });
+      typed = writes;
+      const user = userEvent.setup();
+      setup(true, "bar", own);
+      expect(
+        await screen.findByText(
+          "The selector “gone” is no longer on this dashboard. Until you choose another or remove this filter, the chart ignores it.",
+        ),
+      ).toBeInTheDocument();
+      expect(await use()).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
+      await waitFor(async () => expect(await use()).toBeEnabled());
+    },
+  );
 
   it("switching to a selector and back never sends both", async () => {
     withFilter({ value: "1990" });

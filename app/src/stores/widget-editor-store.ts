@@ -99,7 +99,14 @@ function parseSavedBuild(raw: unknown): SavedBuild | null {
     merged.fields.every(isObject) &&
     Array.isArray(merged.filters) &&
     merged.filters.every(isObject);
-  return ok ? { state: merged, query } : null;
+  if (!ok) return null;
+  // What is not text is not a pick: the filter reads as unfinished.
+  const filters = merged.filters.map(({ value, parameter, ...f }) => ({
+    ...f,
+    parameter: typeof parameter === "string" ? parameter : "",
+    ...(typeof value === "string" ? { value } : {}),
+  }));
+  return { state: { ...merged, filters }, query };
 }
 
 export interface QueryHistoryEntry {

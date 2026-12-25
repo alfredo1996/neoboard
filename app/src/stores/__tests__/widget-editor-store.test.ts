@@ -983,6 +983,18 @@ describe("card options (#2394)", () => {
       },
     );
 
+    // F7: the window calls `value.trim()` on it.
+    it("drops a stored filter value or selector name that is not text", () => {
+      const f = { step: 0, field: "released", op: "<" };
+      load({
+        state: { ...picks, filters: [{ ...f, value: 1990, parameter: 7 }] },
+        query: "built",
+      });
+      expect(getState().builder?.state.filters).toEqual([
+        { ...f, parameter: "" },
+      ]);
+    });
+
     it("fills a save made before a field existed from the empty state", () => {
       const { sort: _sort, ...old } = picks;
       load({ state: old, query: "built" });

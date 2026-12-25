@@ -368,13 +368,33 @@ describe("toPicks", () => {
   });
   it("sends a filter only once it names a field and a selector", () => {
     const f = { step: 0, field: "released", op: ">=" as const };
-    const picks = toPicks({
-      ...ready,
-      filters: [
-        { ...f, parameter: "year" },
-        { ...f, parameter: "" },
+    const year = { field: "released", valueType: "number" as const };
+    const picks = toPicks(
+      {
+        ...ready,
+        filters: [
+          { ...f, parameter: "year" },
+          { ...f, parameter: "" },
+        ],
+      },
+      [
+        {
+          entity: "Movie",
+          displayName: "Movie",
+          count: true,
+          fields: [
+            {
+              ...year,
+              displayName: "released",
+              group: true,
+              filter: true,
+              measures: [],
+            },
+          ],
+        },
       ],
-    });
+      [{ name: "year", title: "Year", kind: "text" }],
+    );
     expect(picks?.filters).toEqual([{ ...f, parameter: "year" }]);
   });
   it("returns the path itself with 50 rows", () => {
@@ -480,6 +500,22 @@ describe("extendsPath (filters survive only an extended path)", () => {
   });
 });
 
+describe("a date field's selectors (#2837)", () => {
+  it("leaves out a month and a year selector, and says why", () => {
+    const all = [
+      { name: "d", title: "Day", kind: "date" },
+      { name: "m", title: "By month", kind: "date-month" },
+      { name: "y", title: "By year", kind: "date-year" },
+    ];
+    expect(fittingSelectors("date", all).fits.map((s) => s.name)).toEqual([
+      "d",
+    ]);
+    expect(selectorReason("Born", "date", all)).toContain(
+      "“By month” (a month) is not; “By year” (a year) is not.",
+    );
+  });
+});
+
 describe("toPicks and reconcile with typed values (#2837)", () => {
   const path = { start: "Movie", steps: [] };
   const steps = [
@@ -500,6 +536,10 @@ describe("toPicks and reconcile with typed values (#2837)", () => {
     },
   ];
   const draft = { step: 0, op: "=" as const, parameter: "" };
+  const selectors = [
+    { name: "p", title: "P", kind: "text" },
+    { name: "m", title: "M", kind: "date-month" },
+  ];
   const state = (over: object) => ({
     ...emptyState(),
     path,
@@ -512,7 +552,7 @@ describe("toPicks and reconcile with typed values (#2837)", () => {
     ["text, spaces kept", { field: "s", value: " a " }, { value: " a " }],
     ["a selector, without the value", { parameter: "p" }, { parameter: "p" }],
   ])("sends %s", (_n, over, target) => {
-    const filters = toPicks(state(over), steps)?.filters;
+    const filters = toPicks(state(over), steps, selectors)?.filters;
     expect(filters).toEqual([
       {
         step: 0,
@@ -529,9 +569,11 @@ describe("toPicks and reconcile with typed values (#2837)", () => {
     ["a comma for the point", { value: "7,5" }],
     ["a parameter token", { field: "s", value: "$param_a" }],
     ["no selector chosen", { selector: true }],
+    ["a selector the dashboard no longer has", { parameter: "gone" }],
+    ["a selector that does not fit its field", { parameter: "m" }],
   ])("leaves out a filter with %s, and calls it unfinished", (_n, over) => {
-    expect(toPicks(state(over), steps)?.filters).toBeUndefined();
-    expect(isUnfinished(state(over), steps)).toBe(true);
+    expect(toPicks(state(over), steps, selectors)?.filters).toBeUndefined();
+    expect(isUnfinished(state(over), steps, selectors)).toBe(true);
   });
 
   it("drops typed values for a connector that cannot write them", () => {

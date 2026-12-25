@@ -3,9 +3,15 @@ import type { Selector } from "./build-state";
 
 const NAME = /^\w+$/;
 
-/** A cascading select sends one value, as a select does. */
-const selectorKind = (type: unknown) => {
+/**
+ * A cascading select sends one value, as a select does. A date selector by
+ * month or by year sends no day, so it is a kind of its own.
+ */
+const selectorKind = (type: unknown, granularity: unknown) => {
   if (typeof type !== "string") return "select";
+  if (type === "date" && (granularity === "month" || granularity === "year")) {
+    return `date-${granularity}`;
+  }
   return type === "cascading-select" ? "select" : type;
 };
 
@@ -13,7 +19,7 @@ const selectorKind = (type: unknown) => {
 function selectorOf(w: DashboardWidget): Selector | undefined {
   if (w.chartType !== "parameter-select") return undefined;
   const opts = (w.settings?.chartOptions ?? {}) as Record<string, unknown>;
-  const { parameterName, parameterType } = opts;
+  const { parameterName, parameterType, granularity } = opts;
   if (typeof parameterName !== "string" || !NAME.test(parameterName)) {
     return undefined;
   }
@@ -21,7 +27,7 @@ function selectorOf(w: DashboardWidget): Selector | undefined {
   return {
     name: parameterName,
     title: typeof title === "string" && title ? title : parameterName,
-    kind: selectorKind(parameterType),
+    kind: selectorKind(parameterType, granularity),
   };
 }
 

@@ -443,6 +443,7 @@ const FITS: Record<ValueType, readonly string[]> = {
   number: ["select", "text"],
   text: ["select", "text"],
   boolean: ["select", "text"],
+  // A month or a year date selector sends `2024-03` or `2024`, no day.
   date: ["date"],
 };
 
@@ -461,6 +462,8 @@ const SENDS_WORD: Record<ValueType, string> = {
 const KIND_WORD: Record<string, string> = {
   "multi-select": "a multi-select",
   "date-range": "a date range",
+  "date-month": "a month",
+  "date-year": "a year",
   "number-range": "a number range",
   "date-relative": "a relative date",
 };
@@ -568,22 +571,32 @@ export const sentValue = (type: ValueType, value: string) =>
 
 /**
  * The filter as the picks carry it, or null while it is unfinished: no
- * selector chosen, or a value that is empty or not one of the field's type.
+ * selector chosen, one that is gone from the dashboard or does not fit the
+ * field, or a value that is empty or not one of the field's type.
  */
 function filterPick(
   { step, field, op, parameter, value }: FilterDraft,
   path: StepAnswer[],
+  selectors: Selector[],
 ): BuilderFilter | null {
-  if (parameter) return { step, field, op, parameter };
   const type = fieldAt(path, { step, field })?.valueType;
+  if (parameter) {
+    const { fits } = fittingSelectors(type, selectors);
+    return fits.some((s) => s.name === parameter)
+      ? { step, field, op, parameter }
+      : null;
+  }
   const sent = type && value ? sentValue(type, value) : "";
   if (!type || !sent || typedValueProblem(type, sent)) return null;
   return { step, field, op, value: sent };
 }
 
 /** Is a filter still to be completed or removed? */
-export const isUnfinished = (state: BuildState, path: StepAnswer[] = []) =>
-  state.filters.some((f) => !filterPick(f, path));
+export const isUnfinished = (
+  state: BuildState,
+  path: StepAnswer[] = [],
+  selectors: Selector[] = [],
+) => state.filters.some((f) => !filterPick(f, path, selectors));
 
 const SORTS: Record<SortKey, BuilderSort> = {
   largest: { by: "measure", direction: "desc" },
@@ -595,16 +608,18 @@ const SORTS: Record<SortKey, BuilderSort> = {
 /**
  * The picks for the state, or null while something is still to choose. An
  * unfinished filter is left out, so the preview shows the unfiltered rows;
- * "Use this query" waits for it. `steps` gives each typed value its type.
+ * "Use this query" waits for it. `steps` gives each field its type, and
+ * `selectors` are the dashboard's.
  */
 export function toPicks(
   state: BuildState,
   steps: StepAnswer[] = [],
+  selectors: Selector[] = [],
 ): BuilderPicks | null {
   const { path } = state;
   if (!path) return null;
   const filters = state.filters
-    .map((f) => filterPick(f, steps))
+    .map((f) => filterPick(f, steps, selectors))
     .filter((f) => f !== null);
   const rows = state.rows ?? defaultRows(state.shape);
   const common = {
