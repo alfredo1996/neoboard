@@ -152,8 +152,8 @@ function literal(field: string, type: string, value: string): string {
  * them, `!=` included. Any other fraction is compared as a float, as the
  * property may hold decimals too: its type is read from a sample.
  * ponytail: with such a value (17 digits or so) a decimal between it and that
- * whole number is on the wrong side; comparing with the rounded float instead
- * would be right below 2^53 and wrong above.
+ * whole number is on the wrong side. Below 2^53, comparing with the rounded
+ * number and choosing the operator by which way it rounded would be right.
  */
 function fractionTest(
   field: string,
