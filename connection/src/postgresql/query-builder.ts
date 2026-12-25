@@ -1,9 +1,11 @@
 /**
  * The table connector's query builder (#1696): picks in, SQL text out.
  *
- * Every name is a double-quoted identifier. A filter is `$param_<name>` read
- * as the column's type (positional-params.ts turns the token into `$n`),
- * never a value, and holds when the selector is empty (null). A sum or average
+ * Every name is a double-quoted identifier. A selector filter is `$param_<name>`
+ * read as the column's type (positional-params.ts turns the token into `$n`)
+ * and holds when the selector is empty (null). A typed value (#2837) is checked
+ * here again and written by `literal`, quoted by pg's `escapeLiteral`, nowhere
+ * else. A date compares by whole day, typed or selected. A sum or average
  * counts each entity once per group: the entity's primary key goes into a
  * DISTINCT inner select, under generated names, and the outer select
  * aggregates that. A table with no primary key therefore offers a count of
@@ -16,7 +18,9 @@
  * quiet without weakening it.
  */
 
+import { escapeLiteral } from "pg";
 import {
+  dayRange,
   FILTER_OPERATORS,
   fieldsClauses,
   freshName,
@@ -26,6 +30,8 @@ import {
   parameterToken,
   QueryBuilderRefusal,
   stepAlias,
+  typedValueProblem,
+  type BuilderFilter,
   type BuilderPicks,
   type FieldOptions,
   type PathStep,
@@ -48,32 +54,68 @@ const NUMBER_TEXT =
   "^[[:space:]]*[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$";
 
 /**
- * The expression that reads a parameter as a column of this catalog type, from
- * a closed list: nothing the catalog says is ever written into the text. A
- * number is read as `numeric`, which compares with every integer and decimal
- * type by value, and text that is no number reads as null, so it matches no
- * row (the graph connector does the same) instead of raising.
+ * The type a filter compares a column of this catalog type as, from a closed
+ * list: nothing the catalog says is ever written into the text. A timestamp is
+ * compared as a `date`, the whole day; `timestamptz` then takes the session's
+ * zone.
  */
-function readParam(
-  type: string | undefined,
-  token: string,
-): string | undefined {
+function castOf(type: string | undefined): string | undefined {
   const t = (type ?? "").toLowerCase();
   if (isArray(t)) return undefined;
-  if (isNumber(t)) {
+  if (isNumber(t)) return "numeric";
+  if (/^(boolean|date|uuid)$/.test(t)) return t;
+  if (/^timestamp(\(\d\))?( with(out)? time zone)?$/.test(t)) return "date";
+  // citext and fixed-width character keep their own comparison (case, blanks).
+  if (t === "citext") return t;
+  if (/^character(\(\d+\))?$/.test(t)) return "bpchar";
+  return /^(text|name|character varying(\(\d+\))?)$/.test(t)
+    ? "text"
+    : undefined;
+}
+
+/**
+ * A selector's parameter read as `cast`. A number is read as `numeric`, which
+ * compares with every integer and decimal type by value, and text that is no
+ * number reads as null, so it matches no row (the graph connector does the
+ * same) instead of raising.
+ */
+function readParam(cast: string, token: string): string {
+  if (cast === "numeric") {
     return `CASE WHEN ${token}::text ~ '${NUMBER_TEXT}' THEN ${token}::numeric END`;
   }
-  if (/^(boolean|date|uuid)$/.test(t)) return `${token}::${t}`;
-  if (/^timestamp(\(\d\))?( with(out)? time zone)?$/.test(t)) {
-    return `${token}::${t.includes("with time zone") ? "timestamptz" : "timestamp"}`;
+  return `${token}::${cast}`;
+}
+
+const UUID = /^[0-9a-f]{8}(-?[0-9a-f]{4}){3}-?[0-9a-f]{12}$/i;
+
+/** Would a floating column's comparison raise "out of range" for this number? */
+function outOfFloatRange(value: string): boolean {
+  const n = Math.abs(Number(value));
+  return !Number.isFinite(n) || (n < 2.3e-308 && /[1-9]/.test(value));
+}
+
+/**
+ * A typed value as SQL, the one place a value becomes query text (#2837). It
+ * is checked again right before it is written, and refused where the database
+ * would raise on it.
+ */
+function literal(
+  field: string,
+  type: string,
+  cast: string,
+  value: string,
+): string {
+  const refuse = (why: string) => {
+    throw new QueryBuilderRefusal(`The value for "${field}" ${why}`);
+  };
+  const problem = typedValueProblem(valueTypeOf(cast), value);
+  if (problem) refuse(problem);
+  if (cast === "boolean") return value === "true" ? "TRUE" : "FALSE";
+  if (cast === "uuid" && !UUID.test(value)) refuse("must be a UUID");
+  if (/^(real|double)/i.test(type) && outOfFloatRange(value)) {
+    refuse("is too large or too small for this field");
   }
-  // citext and fixed-width character keep their own comparison (case, blanks).
-  if (t === "citext") return `${token}::citext`;
-  if (/^character(\(\d+\))?$/.test(t)) return `${token}::bpchar`;
-  if (/^(text|name|character varying(\(\d+\))?)$/.test(t)) {
-    return `${token}::text`;
-  }
-  return undefined;
+  return `${escapeLiteral(value)}::${cast}`;
 }
 
 /** A name as a quoted identifier. */
@@ -146,25 +188,45 @@ function fromOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
   return parts.join(" ");
 }
 
+/** `column op expr`; for a date column the whole day `expr` counts. */
+function comparison(
+  column: string,
+  op: BuilderFilter["op"],
+  cast: string,
+  expr: string,
+): string {
+  if (cast !== "date") return `${column} ${FILTER_OPERATORS[op]} ${expr}`;
+  return dayRange(op, column, expr, `(${expr} + 1)`);
+}
+
 /**
- * Each filter holds when its selector is empty (null) or the comparison does,
- * as a selector set to "empty means no filter" binds null (#2628).
+ * A selector's filter holds when it is empty (null) or the comparison does, as
+ * a selector set to "empty means no filter" binds null (#2628). A typed value
+ * is always compared.
  */
+function filterTest(f: BuilderFilter, type: string): string {
+  const cast = castOf(type);
+  if (!cast) {
+    throw new QueryBuilderRefusal(`"${f.field}" has no type a filter can use`);
+  }
+  const column = `${stepAlias(f.step)}.${q(f.field)}`;
+  if (f.value !== undefined) {
+    const value = literal(f.field, type, cast, f.value);
+    return comparison(column, f.op, cast, value);
+  }
+  const param = parameterToken(f.parameter);
+  const test = comparison(column, f.op, cast, readParam(cast, param));
+  // Cast in the null test too: a bare `$n IS NULL` leaves the type unknown.
+  return `(${param}::text IS NULL OR ${test})`;
+}
+
 function whereOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
   const entities = entitiesOf(picks);
   const tests = (picks.filters ?? []).map((f) => {
-    const type = columnsOf(terms, entities[f.step]).find(
+    const column = columnsOf(terms, entities[f.step]).find(
       (t) => t.key === f.field,
-    )?.type;
-    const param = parameterToken(f.parameter);
-    const read = readParam(type, param);
-    if (!read) {
-      throw new QueryBuilderRefusal(
-        `"${f.field}" has no type a filter can use`,
-      );
-    }
-    // Cast in the null test too: a bare `$n IS NULL` leaves the type unknown.
-    return `(${param}::text IS NULL OR ${stepAlias(f.step)}.${q(f.field)} ${FILTER_OPERATORS[f.op]} ${read})`;
+    );
+    return filterTest(f, column?.type ?? "");
   });
   return tests.length > 0 ? " WHERE " + tests.join(" AND ") : "";
 }
@@ -241,11 +303,11 @@ function build(picks: BuilderPicks, terms: SchemaTerm[]): string {
   return measureQuery(from, picks, terms);
 }
 
-function valueTypeOf(type: string): ValueType | undefined {
-  if (readParam(type, "$x") === undefined) return undefined;
-  if (isNumber(type)) return "number";
-  if (/^(date|timestamp)/.test(type)) return "date";
-  return type === "boolean" ? "boolean" : "text";
+/** What the creator types for a column compared as `cast`. */
+function valueTypeOf(cast: string): ValueType {
+  if (cast === "numeric") return "number";
+  if (cast === "date" || cast === "boolean") return cast;
+  return "text";
 }
 
 function fieldOptions(
@@ -256,12 +318,13 @@ function fieldOptions(
   return columnsOf(terms, entity).flatMap((t) => {
     const type = (t.type ?? "").toLowerCase();
     if (NO_EQUALITY.test(type)) return [];
+    const cast = castOf(type);
     return [
       {
         field: t.key,
         group: true,
-        filter: readParam(type, "$x") !== undefined,
-        valueType: valueTypeOf(type),
+        filter: cast !== undefined,
+        valueType: cast ? valueTypeOf(cast) : undefined,
         measures:
           isNumber(type) && measurable
             ? (["sum", "avg", "min", "max"] as const).slice()
@@ -275,6 +338,7 @@ export const postgresQueryBuilder: QueryBuilder = {
   steps: {
     follow: true,
     filter: true,
+    typedValues: true,
     measures: ["count", "sum", "avg", "min", "max"],
     path: false,
     sort: true,

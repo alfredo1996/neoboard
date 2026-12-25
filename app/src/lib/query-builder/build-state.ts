@@ -5,7 +5,8 @@
  * connector's own options offered.
  *
  * Browser code: type imports only from `@neoboard/connection`, whose runtime
- * barrel pulls the database drivers.
+ * barrel pulls the database drivers. The typed-value check comes from the
+ * SDK's `values` subpath, which imports nothing.
  */
 import type {
   BuilderFilter,
@@ -21,6 +22,7 @@ import type {
   StepOptions,
   ValueType,
 } from "@neoboard/connection";
+import { typedValueProblem } from "@neoboard/connector-sdk/values";
 
 // Mirrors of the SDK's limits; the route enforces the real ones.
 export const MAX_FOLLOWED = 3;
@@ -67,6 +69,10 @@ export interface FilterDraft {
   op: FilterOp;
   /** A selector's parameter name; "" until chosen. */
   parameter: string;
+  /** What the creator typed, as typed (#2837). Never set with a selector. */
+  value?: string;
+  /** The field was switched to the dashboard's selectors. */
+  selector?: boolean;
 }
 
 export interface MeasureDraft {
@@ -530,6 +536,10 @@ export function reconcile(
   const steps = options.path;
   const last = steps.length - 1;
   const next: BuildState = { ...state, shape };
+  // A connector that writes no typed values offers the selectors only.
+  if (!options.steps.typedValues) {
+    next.filters = state.filters.map(({ value: _value, ...f }) => f);
+  }
 
   if (!state.path) return next;
   if (shape === "path") return next;
@@ -544,13 +554,36 @@ export function reconcile(
     next.group = f ? { step: last, field: f.field } : null;
   }
   if (shape === "fields") next.fields = keptFields(steps, state.fields);
-  next.filters = state.filters.filter(
+  next.filters = next.filters.filter(
     (f) => !f.field || fieldAt(steps, f)?.filter,
   );
   return next;
 }
 
 // ── The picks the route takes ───────────────────────────────────────
+
+/** A typed value as it is sent: spaces around a number are not part of it. */
+export const sentValue = (type: ValueType, value: string) =>
+  type === "number" ? value.trim() : value;
+
+/**
+ * The filter as the picks carry it, or null while it is unfinished: no
+ * selector chosen, or a value that is empty or not one of the field's type.
+ */
+function filterPick(
+  { step, field, op, parameter, value }: FilterDraft,
+  path: StepAnswer[],
+): BuilderFilter | null {
+  if (parameter) return { step, field, op, parameter };
+  const type = fieldAt(path, { step, field })?.valueType;
+  const sent = type && value ? sentValue(type, value) : "";
+  if (!type || !sent || typedValueProblem(type, sent)) return null;
+  return { step, field, op, value: sent };
+}
+
+/** Is a filter still to be completed or removed? */
+export const isUnfinished = (state: BuildState, path: StepAnswer[] = []) =>
+  state.filters.some((f) => !filterPick(f, path));
 
 const SORTS: Record<SortKey, BuilderSort> = {
   largest: { by: "measure", direction: "desc" },
@@ -559,13 +592,20 @@ const SORTS: Record<SortKey, BuilderSort> = {
   za: { by: "group", direction: "desc" },
 };
 
-/** The picks for the state, or null while something is still to choose. */
-export function toPicks(state: BuildState): BuilderPicks | null {
+/**
+ * The picks for the state, or null while something is still to choose. An
+ * unfinished filter is left out, so the preview shows the unfiltered rows;
+ * "Use this query" waits for it. `steps` gives each typed value its type.
+ */
+export function toPicks(
+  state: BuildState,
+  steps: StepAnswer[] = [],
+): BuilderPicks | null {
   const { path } = state;
   if (!path) return null;
-  const filters: BuilderFilter[] = state.filters
-    .filter((f) => f.field && f.parameter)
-    .map(({ step, field, op, parameter }) => ({ step, field, op, parameter }));
+  const filters = state.filters
+    .map((f) => filterPick(f, steps))
+    .filter((f) => f !== null);
   const rows = state.rows ?? defaultRows(state.shape);
   const common = {
     path,

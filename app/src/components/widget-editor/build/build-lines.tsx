@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { Button, Input } from "@neoboard/components";
-import type { FilterOp, MeasureFn } from "@neoboard/connection";
+import type { FilterOp, MeasureFn, ValueType } from "@neoboard/connection";
+import { typedValueProblem } from "@neoboard/connector-sdk/values";
 import {
   defaultRows,
   FILTER_OP_LABELS,
   MAX_FILTER_LINES,
   fittingSelectors,
   selectorReason,
+  sentValue,
   shapesFor,
   type BuildState,
   type FilterDraft,
@@ -19,13 +21,15 @@ import {
   type StepAnswer,
 } from "@/lib/query-builder/build-state";
 import { Choice, type ChoiceOption } from "./choice";
+import { ValueBox } from "./value-box";
 
 export interface BuildLinesProps {
   readonly state: BuildState;
   readonly options: OptionsAnswer;
   readonly chartType: string;
   readonly selectors: Selector[];
-  readonly onChange: (patch: Partial<BuildState>) => void;
+  /** `typing`: a keystroke, which the preview waits out before it runs. */
+  readonly onChange: (patch: Partial<BuildState>, typing?: boolean) => void;
 }
 
 const FN_WORD: Record<MeasureFn, string> = {
@@ -230,6 +234,44 @@ function FieldsPick({
   );
 }
 
+const WANTS: Record<ValueType, string> = {
+  number: "Type a number, with a point for decimals: 7.5",
+  text: "Type a text",
+  date: "Pick a date",
+  boolean: "Pick true or false",
+};
+const HOW: Partial<Record<ValueType, string>> = {
+  text: "Compared exactly, capitals included.",
+  date: "Compared by day: the time of day does not count.",
+};
+const IGNORED = "Until then the chart ignores this filter.";
+
+/** The line under a typed filter: what is missing, or how it is compared. */
+function valueHint(type: ValueType, value: string): string {
+  const sent = sentValue(type, value);
+  const problem = sent ? typedValueProblem(type, sent) : undefined;
+  if (sent && !problem) return HOW[type] ?? "";
+  // A text is refused for a reason worth saying; the rest say what to type.
+  const wants = problem && type === "text" ? `A text ${problem}` : WANTS[type];
+  return `${wants}. ${IGNORED}`;
+}
+
+/** The line under a selector filter: which selectors fit, and if one is due. */
+function selectorHint(
+  label: string,
+  valueType: ValueType | undefined,
+  parameter: string,
+  selectors: Selector[],
+): string {
+  if (fittingSelectors(valueType, selectors).fits.length === 0) {
+    return `No selector on this dashboard sends a value ${label} can be compared with.`;
+  }
+  const reason = selectorReason(label, valueType, selectors);
+  return parameter
+    ? reason
+    : `${reason} Until you choose one, the chart ignores this filter.`;
+}
+
 function FilterRow({
   index,
   filter,
@@ -242,13 +284,26 @@ function FilterRow({
   filter: FilterDraft;
   options: OptionsAnswer;
   selectors: Selector[];
-  onSet: (next: FilterDraft) => void;
+  onSet: (next: FilterDraft, typing?: boolean) => void;
   onRemove: () => void;
 }>) {
   const { path } = options;
   const field = path[filter.step]?.fields.find((f) => f.field === filter.field);
   const { fits } = fittingSelectors(field?.valueType, selectors);
   const n = index + 1;
+  // No value can be typed unless the connector says it can write one.
+  const typedType = options.steps.typedValues ? field?.valueType : undefined;
+  const selecting = !typedType || !!filter.selector || !!filter.parameter;
+  const hint = () =>
+    selecting
+      ? selectorHint(
+          fieldLabel(path, filter.step, filter.field),
+          field?.valueType,
+          filter.parameter,
+          selectors,
+        )
+      : valueHint(typedType, filter.value ?? "");
+  const line = filter.field ? hint() : "";
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -272,29 +327,25 @@ function FilterRow({
               ...filter,
               ...ref,
               parameter: keep ? filter.parameter : "",
+              value: undefined,
             });
           }}
         />
         <Choice
           label={`Filter ${n} comparison`}
-          className="w-20"
+          className="w-16"
           value={filter.op}
           options={FILTER_OP_LABELS.map(([value, label]) => ({ value, label }))}
           onChange={(v) => onSet({ ...filter, op: v as FilterOp })}
         />
-        {/* The selector and its remove wrap together, never the X alone. */}
-        <div className="flex min-w-44 flex-1 items-center gap-2">
-          <Choice
-            label={`Filter ${n} selector`}
-            className="min-w-0 flex-1"
-            value={filter.parameter}
-            placeholder="A selector"
-            disabled={!filter.field}
-            options={fits.map((s) => ({
-              value: s.name,
-              label: `Selector: ${s.title}`,
-            }))}
-            onChange={(v) => onSet({ ...filter, parameter: v })}
+        {/* The value and its remove wrap together, never the X alone. */}
+        <div className="flex min-w-56 flex-[2] items-center gap-1">
+          <ValueBox
+            n={n}
+            valueType={typedType}
+            filter={filter}
+            fits={fits}
+            onSet={onSet}
           />
           <Button
             type="button"
@@ -308,17 +359,7 @@ function FilterRow({
           </Button>
         </div>
       </div>
-      {filter.field && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          {fits.length === 0
-            ? `No selector on this dashboard sends a value ${fieldLabel(path, filter.step, filter.field)} can be compared with.`
-            : selectorReason(
-                fieldLabel(path, filter.step, filter.field),
-                field?.valueType,
-                selectors,
-              )}
-        </p>
-      )}
+      {line && <p className="mt-1 text-xs text-muted-foreground">{line}</p>}
     </div>
   );
 }
@@ -340,11 +381,14 @@ function WhereLine({
     onChange({
       filters: [...state.filters, { ...first, op: "=", parameter: "" }],
     });
-  const set = (i: number, next: FilterDraft) =>
-    onChange({ filters: state.filters.map((f, j) => (j === i ? next : f)) });
+  const set = (i: number, next: FilterDraft, typing?: boolean) =>
+    onChange(
+      { filters: state.filters.map((f, j) => (j === i ? next : f)) },
+      typing,
+    );
 
   let body;
-  if (selectors.length === 0) {
+  if (selectors.length === 0 && !options.steps.typedValues) {
     body = (
       <p className="text-sm text-muted-foreground">
         This dashboard has no selector to filter with. Add a selector widget
@@ -368,12 +412,12 @@ function WhereLine({
       <div className="w-full space-y-2">
         {state.filters.map((f, i) => (
           <FilterRow
-            key={`${i}-${f.field}`}
+            key={`${i}-${f.step}-${f.field}`}
             index={i}
             filter={f}
             options={options}
             selectors={selectors}
-            onSet={(next) => set(i, next)}
+            onSet={(next, typing) => set(i, next, typing)}
             onRemove={() =>
               onChange({ filters: state.filters.filter((_, j) => j !== i) })
             }

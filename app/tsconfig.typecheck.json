@@ -19,7 +19,10 @@
     "paths": {
       "@/*": ["./src/*", "../component/src/*"],
       "@neoboard/connection": ["../connection/src/index.ts"],
-      "@neoboard/connector-sdk": ["../connector-sdk/src/index.ts"]
+      "@neoboard/connector-sdk": ["../connector-sdk/src/index.ts"],
+      "@neoboard/connector-sdk/values": [
+        "../connector-sdk/src/query-builder/values.ts"
+      ]
     }
   }
 }

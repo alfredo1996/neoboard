@@ -7,6 +7,7 @@ import type {
   QueryBuilder,
   StepOptions,
 } from "./types";
+import { typedValueProblem } from "./values";
 
 /** A name holding this would be rewritten as a parameter inside query text. */
 const RESERVED = "$param_";
@@ -138,6 +139,9 @@ function declaredProblem(picks: BuilderPicks, builder: QueryBuilder) {
   if (picks.filters?.length && !s.filter) {
     return "This connection cannot filter";
   }
+  if (picks.filters?.some((f) => f.value !== undefined) && !s.typedValues) {
+    return "This connection cannot filter by a typed value";
+  }
   if (picks.shape === "path" && !s.path) {
     return "This connection cannot return a path";
   }
@@ -150,6 +154,21 @@ function declaredProblem(picks: BuilderPicks, builder: QueryBuilder) {
     !s.measures.includes(picks.measure.fn)
   ) {
     return `This connection cannot ${picks.measure.fn}`;
+  }
+  return undefined;
+}
+
+/** Each typed value against its field's own value type (#2837). */
+function valueProblem(picks: BuilderPicks, options: StepOptions[]) {
+  for (const f of picks.filters ?? []) {
+    if (f.value === undefined) continue;
+    const type = options[f.step]?.fields.find(
+      (x) => x.field === f.field,
+    )?.valueType;
+    const problem = type
+      ? typedValueProblem(type, f.value)
+      : "cannot be typed for this field";
+    if (problem) return `The value for "${f.field}" ${problem}`;
   }
   return undefined;
 }
@@ -230,5 +249,8 @@ export function checkPicks(
       if (problem) return problem;
     }
   }
-  return measureProblem(picks, entities, options, ctx.visible);
+  return (
+    valueProblem(picks, options) ??
+    measureProblem(picks, entities, options, ctx.visible)
+  );
 }

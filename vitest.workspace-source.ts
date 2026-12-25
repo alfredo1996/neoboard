@@ -18,4 +18,8 @@ export const workspaceSourceAliases = [
     find: /^@neoboard\/connector-sdk(?![\w/-])/,
     replacement: src("./connector-sdk/src/index.ts"),
   },
+  {
+    find: /^@neoboard\/connector-sdk\/values$/,
+    replacement: src("./connector-sdk/src/query-builder/values.ts"),
+  },
 ];

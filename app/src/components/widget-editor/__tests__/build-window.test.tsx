@@ -91,6 +91,17 @@ const movie = {
   count: true,
   fields: [field("released", "number")],
 };
+/** Whether the connector says it can write typed values (#2837). */
+let typed = false;
+const typedMovie = {
+  ...movie,
+  fields: [
+    field("released", "number"),
+    field("title", "text"),
+    field("day", "date"),
+    field("ok", "boolean"),
+  ],
+};
 const person = {
   entity: "Person",
   displayName: "Person",
@@ -124,6 +135,10 @@ function route(init?: RequestInit) {
   const body = JSON.parse(String(init?.body)) as Call;
   calls.push(body);
   if (body.action === "build") return ok({ query: "BUILT QUERY" });
+  if (typed && body.path) {
+    const own = { ...steps, typedValues: true };
+    return ok({ steps: own, entities, follow: [], path: [typedMovie] });
+  }
   const n = body.path?.steps?.length ?? -1;
   if (n === -1) return ok({ steps, entities, follow: [], path: [] });
   if (n === 0) return ok({ steps, entities, follow: [offer], path: [movie] });
@@ -180,6 +195,7 @@ const path2 = {
 
 beforeEach(() => {
   calls.length = 0;
+  typed = false;
   mutate.mockReset();
   store().resetForAdd();
   vi.stubGlobal(
@@ -284,7 +300,7 @@ describe("the Build window", () => {
     setup();
     expect(
       await screen.findByText(
-        "Movie · released holds numbers, so only selectors that send one number are offered: Year. “Release window” (a date range) is not.",
+        "Movie · released holds numbers, so only selectors that send one number are offered: Year. “Release window” (a date range) is not. Until you choose one, the chart ignores this filter.",
       ),
     ).toBeInTheDocument();
   });
@@ -670,5 +686,196 @@ describe("the Build window, review round (#2664)", () => {
     await user.clear(rows);
     await user.type(rows, "25");
     await waitFor(() => expect(lastPicks()?.rows).toBe(25));
+  });
+});
+
+describe("the Build window: typed values (#2837)", () => {
+  type Filter = { field: string; value?: string; parameter?: string };
+  const sent = () =>
+    calls
+      .filter((c) => c.action === "build")
+      .map((c) => (c.picks as { filters?: Filter[] }).filters ?? []);
+  const withFilter = (over: Record<string, unknown> = {}) => {
+    typed = true;
+    store().writeBuilt("BUILT QUERY", {
+      ...emptyState(),
+      path: { start: "Movie", steps: [] },
+      measure: { fn: "count", step: 0, field: "" },
+      group: { step: 0, field: "released" },
+      filters: [
+        { step: 0, field: "released", op: "<", parameter: "", ...over },
+      ],
+    });
+  };
+  const use = () => screen.findByRole("button", { name: "Use this query" });
+  const box = () => screen.findByRole("textbox", { name: "Filter 1 value" });
+  const toggle = () =>
+    screen.getByRole("button", { name: "Filter 1: follow a selector" });
+
+  it("an unfinished filter disables Use and says what is missing; a value enables it", async () => {
+    withFilter();
+    const user = userEvent.setup();
+    setup();
+    const input = await box();
+    expect(
+      screen.getByText(
+        "Type a number, with a point for decimals: 7.5. Until then the chart ignores this filter.",
+      ),
+    ).toBeInTheDocument();
+    // The preview keeps showing the unfiltered rows.
+    await waitFor(() => expect(sent()).toEqual([[]]));
+    expect(await use()).toBeDisabled();
+
+    await user.type(input, "7,5");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(await use()).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "1990");
+    await waitFor(async () => expect(await use()).toBeEnabled());
+    expect(sent().at(-1)).toEqual([
+      { step: 0, field: "released", op: "<", value: "1990" },
+    ]);
+    await user.click(await use());
+    expect(store().builder?.state.filters[0].value).toBe("1990");
+  });
+
+  it("removing the unfinished filter enables Use", async () => {
+    withFilter();
+    const user = userEvent.setup();
+    setup();
+    await box();
+    expect(await use()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
+    await waitFor(async () => expect(await use()).toBeEnabled());
+  });
+
+  it("typing fast builds once", async () => {
+    withFilter();
+    const user = userEvent.setup();
+    setup();
+    const input = await box();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await user.type(input, "1990");
+    await waitFor(async () => expect(await use()).toBeEnabled());
+    expect(sent().slice(1)).toEqual([
+      [{ step: 0, field: "released", op: "<", value: "1990" }],
+    ]);
+  });
+
+  it("changing the field clears the value", async () => {
+    withFilter({ value: "1990" });
+    const user = userEvent.setup();
+    setup();
+    expect(await box()).toHaveValue("1990");
+    await pick(user, "Filter 1 field", "Movie · title");
+    expect(await box()).toHaveValue("");
+    expect(await use()).toBeDisabled();
+  });
+
+  it("switching to a selector and back never sends both", async () => {
+    withFilter({ value: "1990" });
+    const user = userEvent.setup();
+    setup();
+    await box();
+    await user.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.queryByRole("textbox", { name: "Filter 1 value" }),
+    ).toBeNull();
+    expect(await use()).toBeDisabled();
+    await pick(user, "Filter 1 selector", "Selector: Year");
+    await waitFor(() =>
+      expect(sent().at(-1)).toMatchObject([{ parameter: "year" }]),
+    );
+    await user.click(toggle());
+    expect(await box()).toHaveValue("");
+    await user.type(await box(), "2000");
+    await waitFor(() =>
+      expect(sent().at(-1)).toMatchObject([{ value: "2000" }]),
+    );
+    for (const f of sent().flat()) {
+      expect(Object.keys(f)).not.toEqual(
+        expect.arrayContaining(["value", "parameter"]),
+      );
+    }
+  });
+
+  it.each([
+    ["text", "title", "O'Brien", "Compared exactly, capitals included."],
+    [
+      "date",
+      "day",
+      "2021-03-01",
+      "Compared by day: the time of day does not count.",
+    ],
+  ])("says how a %s value is compared", async (_t, name, value, line) => {
+    withFilter({ field: name, value });
+    setup();
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    await waitFor(async () => expect(await use()).toBeEnabled());
+  });
+
+  it("picks true or false from a list", async () => {
+    withFilter({ field: "ok" });
+    const user = userEvent.setup();
+    setup();
+    await pick(user, "Filter 1 value", "True");
+    await waitFor(() =>
+      expect(sent().at(-1)).toMatchObject([{ field: "ok", value: "true" }]),
+    );
+  });
+
+  it("offers a date picker for a date field", async () => {
+    withFilter({ field: "day" });
+    setup();
+    expect(
+      await screen.findByRole("button", { name: "Filter 1 value" }),
+    ).toHaveTextContent("Pick a date");
+  });
+
+  it("filters a dashboard with no selector", async () => {
+    typed = true;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildWindow
+          open
+          onOpenChange={vi.fn()}
+          connectionId="c1"
+          connectionName="x"
+          chartType="bar"
+          selectors={[]}
+        />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("map: Movie"));
+    await user.click(
+      await screen.findByRole("button", { name: "+ Add a filter" }),
+    );
+    expect(await box()).toBeInTheDocument();
+    expect(toggle()).toBeDisabled();
+    expect(await use()).toBeDisabled();
+  });
+
+  it("shows only selectors for a connector that cannot write values", async () => {
+    store().writeBuilt("BUILT QUERY", {
+      ...emptyState(),
+      path: { start: "Movie", steps: [] },
+      measure: { fn: "count", step: 0, field: "" },
+      group: { step: 0, field: "released" },
+      filters: [{ step: 0, field: "released", op: "<", parameter: "" }],
+    });
+    setup();
+    expect(
+      await screen.findByRole("combobox", { name: "Filter 1 selector" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Filter 1 value" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Filter 1: follow a selector" }),
+    ).toBeNull();
+    expect(await use()).toBeDisabled();
   });
 });

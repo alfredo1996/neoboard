@@ -12,6 +12,7 @@ import {
   shapesFor,
   stepForEdge,
   toPicks,
+  isUnfinished,
   type FollowOption,
   type ModelTerm,
   type OptionsAnswer,
@@ -476,5 +477,84 @@ describe("extendsPath (filters survive only an extended path)", () => {
     ["cleared", { start: "A", steps: [] }, null, false],
   ])("%s", (_n, prev, next, expected) => {
     expect(extendsPath(prev, next)).toBe(expected);
+  });
+});
+
+describe("toPicks and reconcile with typed values (#2837)", () => {
+  const path = { start: "Movie", steps: [] };
+  const steps = [
+    {
+      entity: "Movie",
+      displayName: "Movie",
+      count: true,
+      fields: [
+        { field: "n", valueType: "number" as const },
+        { field: "s", valueType: "text" as const },
+      ].map((f) => ({
+        ...f,
+        displayName: f.field,
+        group: true,
+        filter: true,
+        measures: [],
+      })),
+    },
+  ];
+  const draft = { step: 0, op: "=" as const, parameter: "" };
+  const state = (over: object) => ({
+    ...emptyState(),
+    path,
+    shape: "path" as const,
+    filters: [{ ...draft, field: "n", ...over }],
+  });
+
+  it.each([
+    ["a number, trimmed", { value: " 7.5 " }, { value: "7.5" }],
+    ["text, spaces kept", { field: "s", value: " a " }, { value: " a " }],
+    ["a selector, without the value", { parameter: "p" }, { parameter: "p" }],
+  ])("sends %s", (_n, over, target) => {
+    const filters = toPicks(state(over), steps)?.filters;
+    expect(filters).toEqual([
+      {
+        step: 0,
+        field: (over as { field?: string }).field ?? "n",
+        op: "=",
+        ...target,
+      },
+    ]);
+  });
+
+  it.each([
+    ["no value", {}],
+    ["an empty text", { field: "s", value: "" }],
+    ["a comma for the point", { value: "7,5" }],
+    ["a parameter token", { field: "s", value: "$param_a" }],
+    ["no selector chosen", { selector: true }],
+  ])("leaves out a filter with %s, and calls it unfinished", (_n, over) => {
+    expect(toPicks(state(over), steps)?.filters).toBeUndefined();
+    expect(isUnfinished(state(over), steps)).toBe(true);
+  });
+
+  it("drops typed values for a connector that cannot write them", () => {
+    const options = {
+      steps: {
+        follow: true,
+        filter: true,
+        measures: [],
+        path: true,
+        sort: true,
+        rows: true,
+      },
+      entities: [],
+      follow: [],
+      path: steps,
+    };
+    const kept = (typedValues?: boolean) =>
+      reconcile(
+        state({ value: "1" }),
+        { ...options, steps: { ...options.steps, typedValues } },
+        "graph",
+      ).filters[0].value;
+    expect(kept(true)).toBe("1");
+    expect(kept()).toBeUndefined();
   });
 });

@@ -1,14 +1,17 @@
 /**
  * The graph connector's query builder (#1696): picks in, Cypher text out.
  *
- * Every name is quoted with backticks, doubled inside. A filter is a
- * `$param_<name>` token cast to the property's type, never a value: the
- * driver binds it when the query runs, and `coerce-params.ts` turns only JS
- * numbers into Integers, so a date or text selector aimed at a number
- * property would otherwise compare as a string and silently match nothing.
+ * Every name is quoted with backticks, doubled inside. A selector filter is a
+ * `$param_<name>` token cast to the property's type: the driver binds it when
+ * the query runs, and `coerce-params.ts` turns only JS numbers into Integers,
+ * so a date or text selector aimed at a number property would otherwise
+ * compare as a string and silently match nothing. A typed value (#2837) is
+ * checked here again and written by `literal`, nowhere else. A date compares
+ * by whole day, typed or selected.
  */
 
 import {
+  dayRange,
   FILTER_OPERATORS,
   fieldsClauses,
   freshName,
@@ -18,6 +21,8 @@ import {
   parameterToken,
   QueryBuilderRefusal,
   stepAlias,
+  typedValueProblem,
+  type BuilderFilter,
   type BuilderPicks,
   type FieldOptions,
   type QueryBuilder,
@@ -25,6 +30,17 @@ import {
   type StepOptions,
   type ValueType,
 } from "@neoboard/connector-sdk";
+
+/** A date selector may send a bare day or a full ISO instant; datetime()
+ * reads both, where date() refuses the instant. */
+const dayOf = (p: string) => `date(datetime(${p}))`;
+
+/** A day as the value a property of this date type is compared with. */
+const DAY_AS: Record<string, (day: string) => string> = {
+  Date: (day) => day,
+  DateTime: (day) => `datetime({date: ${day}})`,
+  LocalDateTime: (day) => `localdatetime({date: ${day}})`,
+};
 
 /**
  * The Cypher that reads a parameter as a property of this type. A number is
@@ -40,14 +56,12 @@ const CAST: Record<string, (p: string) => string> = {
   Float: (p) => `toFloat(${p})`,
   String: (p) => `toString(${p})`,
   Boolean: (p) => `toBoolean(${p})`,
-  // A date selector may send a bare day or a full ISO instant; datetime()
-  // reads both, where date() refuses the instant.
-  Date: (p) => `date(datetime(${p}))`,
-  DateTime: (p) => `datetime(${p})`,
-  LocalDateTime: (p) => `localdatetime(datetime(${p}))`,
+  Date: dayOf,
+  DateTime: dayOf,
+  LocalDateTime: dayOf,
 };
 const NUMERIC = new Set(["Long", "Integer", "Double", "Float"]);
-const DATES = new Set(["Date", "DateTime", "LocalDateTime"]);
+const DATES = new Set(Object.keys(DAY_AS));
 
 function valueTypeOf(type: string | undefined): ValueType | undefined {
   if (type === undefined || !(type in CAST)) return undefined;
@@ -74,6 +88,51 @@ function q(name: string): string {
     );
   }
   return "`" + name.replaceAll("`", "``") + "`";
+}
+
+const INT64_MIN = BigInt("-9223372036854775808");
+const INT64_MAX = BigInt("9223372036854775807");
+
+/**
+ * A checked number with every digit it was typed with. Cypher refuses an
+ * integer past 64 bits, so there it goes as a float, and past a float as
+ * infinity. On a property that only holds integers it goes as infinity at
+ * once: Cypher rounds the largest integer up to that float and calls them equal.
+ */
+function numberLiteral(value: string, integers: boolean): string {
+  const sign = value.startsWith("-") ? "-" : "";
+  const [int, fraction = ""] = value.replace(/^[+-]/, "").split(".");
+  // A leading zero would read as another base, or not at all.
+  const whole = int.replace(/^0+(?=\d)/, "") || "0";
+  const infinity = `(${sign}1.0 / 0.0)`;
+  const n = BigInt(sign + whole);
+  const fits = n >= INT64_MIN && n <= INT64_MAX;
+  if (integers && !fits) return infinity;
+  if (fits && /^0*$/.test(fraction)) return sign + whole;
+  const float = `${sign}${whole}.${fraction || "0"}`;
+  return Number.isFinite(Number(float)) ? float : infinity;
+}
+
+/** Text as a quoted Cypher string: the only two characters that end or escape it. */
+const textLiteral = (value: string): string =>
+  "'" + value.replaceAll("\\", "\\\\").replaceAll("'", "\\'") + "'";
+
+/**
+ * A typed value as Cypher, the one place a value becomes query text (#2837).
+ * It is checked again right before it is written.
+ */
+function literal(field: string, type: string, value: string): string {
+  const valueType = valueTypeOf(type)!;
+  const problem = typedValueProblem(valueType, value);
+  if (problem) {
+    throw new QueryBuilderRefusal(`The value for "${field}" ${problem}`);
+  }
+  if (valueType === "number") {
+    return numberLiteral(value, type === "Long" || type === "Integer");
+  }
+  if (valueType === "boolean") return value === "true" ? "true" : "false";
+  if (valueType === "date") return `date(${textLiteral(value)})`;
+  return textLiteral(value);
 }
 
 const propertyType = (terms: SchemaTerm[], entity: string, field: string) =>
@@ -118,23 +177,42 @@ function matchOf(picks: BuilderPicks): string {
   return `MATCH ${bind}(a:${q(start)})${hops.join("")}`;
 }
 
+/** `field op expr`; on a date property `expr` is a Date and the whole day counts. */
+function comparison(
+  field: string,
+  op: BuilderFilter["op"],
+  type: string,
+  expr: string,
+): string {
+  const day = DAY_AS[type];
+  if (!day) return `${field} ${FILTER_OPERATORS[op]} ${expr}`;
+  return dayRange(op, field, day(expr), day(`${expr} + duration('P1D')`));
+}
+
 /**
- * Each filter holds when its selector is empty (null) or the comparison does,
- * as a selector set to "empty means no filter" binds null (#2628).
+ * A selector's filter holds when it is empty (null) or the comparison does, as
+ * a selector set to "empty means no filter" binds null (#2628). A typed value
+ * is always compared.
  */
+function filterTest(f: BuilderFilter, type: string): string {
+  const cast = CAST[type];
+  if (!cast) {
+    throw new QueryBuilderRefusal(`"${f.field}" has no type a filter can use`);
+  }
+  const field = `${stepAlias(f.step)}.${q(f.field)}`;
+  if (f.value !== undefined) {
+    const value = literal(f.field, type, f.value);
+    return comparison(field, f.op, type, value);
+  }
+  const param = parameterToken(f.parameter);
+  return `(${param} IS NULL OR ${comparison(field, f.op, type, cast(param))})`;
+}
+
 function whereOf(picks: BuilderPicks, terms: SchemaTerm[]): string {
   const entities = [picks.path.start, ...picks.path.steps.map((s) => s.entity)];
-  const tests = (picks.filters ?? []).map((f) => {
-    const type = propertyType(terms, entities[f.step], f.field) ?? "";
-    const cast = CAST[type];
-    if (!cast) {
-      throw new QueryBuilderRefusal(
-        `"${f.field}" has no type a filter can use`,
-      );
-    }
-    const param = parameterToken(f.parameter);
-    return `(${param} IS NULL OR ${stepAlias(f.step)}.${q(f.field)} ${FILTER_OPERATORS[f.op]} ${cast(param)})`;
-  });
+  const tests = (picks.filters ?? []).map((f) =>
+    filterTest(f, propertyType(terms, entities[f.step], f.field) ?? ""),
+  );
   return tests.length > 0 ? ` WHERE ${tests.join(" AND ")}` : "";
 }
 
@@ -203,6 +281,7 @@ export const neo4jQueryBuilder: QueryBuilder = {
   steps: {
     follow: true,
     filter: true,
+    typedValues: true,
     measures: ["count", "sum", "avg", "min", "max"],
     path: true,
     sort: true,
