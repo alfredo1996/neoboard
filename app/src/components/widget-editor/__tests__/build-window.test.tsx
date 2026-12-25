@@ -309,7 +309,19 @@ describe("the Build window", () => {
     ).toBeInTheDocument();
   });
 
-  it("says there is no selector, and offers no filter", async () => {
+  it.each([
+    [
+      "a dashboard with none",
+      [],
+      "This dashboard has no selector to filter with. Add a selector widget first.",
+    ],
+    // The Widget Library (#2837).
+    [
+      "no dashboard",
+      undefined,
+      "Filters on this connection follow a dashboard's selector, and there is no dashboard here.",
+    ],
+  ])("says there is no selector: %s", async (_name, selectors, text) => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <BuildWindow
@@ -318,15 +330,13 @@ describe("the Build window", () => {
           connectionId="c1"
           connectionName="x"
           chartType="bar"
-          selectors={[]}
+          selectors={selectors}
         />
       </QueryClientProvider>,
     );
     const user = userEvent.setup();
     await user.click(await screen.findByText("map: Movie"));
-    expect(
-      await screen.findByText(/no selector to filter with/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "+ Add a filter" })).toBeNull();
   });
 

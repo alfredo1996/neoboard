@@ -104,6 +104,8 @@ const INT64_MAX = BigInt("9223372036854775807");
  * integer past 64 bits, so there it goes as a float, and past a float as
  * infinity. On an integer property one whose float is the 64-bit limit goes as
  * infinity too: Cypher rounds the largest integer up to it and calls them equal.
+ * ponytail: so a decimal past 64 bits on that property is on the wrong side of
+ * such a number; a comparison per operator would tell them apart.
  */
 function numberLiteral(value: string, integers: boolean): string {
   const sign = value.startsWith("-") ? "-" : "";
@@ -149,6 +151,9 @@ function literal(field: string, type: string, value: string): string {
  * with the whole number below it instead. A row with no value matches none of
  * them, `!=` included. Any other fraction is compared as a float, as the
  * property may hold decimals too: its type is read from a sample.
+ * ponytail: with such a value (17 digits or so) a decimal between it and that
+ * whole number is on the wrong side; comparing with the rounded float instead
+ * would be right below 2^53 and wrong above.
  */
 function fractionTest(
   field: string,

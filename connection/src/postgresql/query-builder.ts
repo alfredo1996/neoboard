@@ -50,9 +50,12 @@ const isNumber = (type: string) =>
 const NO_EQUALITY =
   /^(json|xml|point|line|lseg|box|path|polygon|circle)(\[\])*$/;
 
-/** A number as text: what `::numeric` takes, minus NaN and Infinity. */
+/**
+ * A number as text: what `::numeric` takes, minus NaN and Infinity. Four digits
+ * of exponent at most: from 1e131072 and 1e-16384 on, the cast raises.
+ */
 const NUMBER_TEXT =
-  "^[[:space:]]*[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$";
+  "^[[:space:]]*[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]{1,4})?[[:space:]]*$";
 
 /**
  * The type a filter compares a column of this catalog type as, from a closed

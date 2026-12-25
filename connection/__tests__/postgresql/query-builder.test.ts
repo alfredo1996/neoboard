@@ -888,6 +888,9 @@ describe("typed values and whole days (#2837)", () => {
     ["1e-50", "<", []],
     ["-1e-50", "<", []],
     ["nothing", "!=", []],
+    // Past what PostgreSQL reads as a number at all.
+    ["1e131072", "!=", []],
+    ["1e-16384", "!=", []],
   ] as const)(
     "a selector's %s against a real column matches like a number (%s)",
     async (sent, op, expected) => {

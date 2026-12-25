@@ -412,8 +412,9 @@ function WhereLine({
   if (nothingToAdd && state.filters.length === 0) {
     body = (
       <p className="text-sm text-muted-foreground">
-        This dashboard has no selector to filter with. Add a selector widget
-        first.
+        {selectors
+          ? "This dashboard has no selector to filter with. Add a selector widget first."
+          : "Filters on this connection follow a dashboard's selector, and there is no dashboard here."}
       </p>
     );
   } else if (state.filters.length === 0) {
