@@ -23,6 +23,9 @@ describe("getCachedSsoProviders", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv("NEOBOARD_EDITION", "enterprise");
+    delete (globalThis as { __ssoProviderCache?: unknown }).__ssoProviderCache;
     mockLoadEnvSsoProvider.mockReturnValue(null); // default: no env provider
     vi.doMock("../provider-loader", () => ({
       loadSsoProviders: (...args: unknown[]) => mockLoadSsoProviders(...args),
@@ -30,6 +33,29 @@ describe("getCachedSsoProviders", () => {
     vi.doMock("../env-provider", () => ({
       loadEnvSsoProvider: () => mockLoadEnvSsoProvider(),
     }));
+  });
+
+  it("has no SSO in the community edition, stored providers or not (#2690)", async () => {
+    vi.stubEnv("NEOBOARD_EDITION", "");
+    mockLoadSsoProviders.mockResolvedValue([{ id: "sso-1", name: "Test" }]);
+
+    const { getCachedSsoProviders } = await import("../provider-cache");
+
+    expect(await getCachedSsoProviders("default")).toEqual([]);
+    expect(mockLoadSsoProviders).not.toHaveBeenCalled();
+  });
+
+  it("is invalidated from another server bundle's copy of the module (#2690)", async () => {
+    mockLoadSsoProviders.mockResolvedValue([]);
+    const first = await import("../provider-cache");
+    await first.getCachedSsoProviders("default");
+    vi.resetModules();
+    const second = await import("../provider-cache");
+    second.invalidateProviderCache("default");
+
+    await first.getCachedSsoProviders("default");
+
+    expect(mockLoadSsoProviders).toHaveBeenCalledTimes(2);
   });
 
   it("calls loadSsoProviders on first call (cache miss)", async () => {

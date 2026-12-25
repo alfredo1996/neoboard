@@ -335,7 +335,10 @@ describe("AuthenticationPage", () => {
         "Auto-provision new users",
         "Automatically create accounts for new SSO users.",
       ],
-      ["Enforce SSO", "Disable password login for non-admin users."],
+      [
+        "Enforce SSO",
+        "Only the bootstrap admin can still sign in with a password. Sign-up is off.",
+      ],
     ]) {
       expect(screen.getByRole("switch", { name })).toHaveAccessibleDescription(
         help,

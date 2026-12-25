@@ -159,6 +159,14 @@ An admin can change seven of these live, under **Settings → System**, with no 
 - **Several replicas.** The replica that handles the save applies it at once. The others read the change within 30 seconds.
 - A change to a scheduler cap applies from the next scheduling decision. Queries already running or waiting are left alone.
 
+### Enterprise
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `NEOBOARD_EDITION` | `enterprise` turns on the [enterprise edition](/start-here/enterprise) features. | community |
+
+Single sign-on adds its own `OIDC_*` variables: see [Single sign-on](/security/sso).
+
 ## Project config file
 
 `neoboard.config.json` in the repo root configures the **CLI's local and Docker workflow** — ports, dev database credentials, and seed script paths. It does *not* configure the running app; that's env vars only.

@@ -119,6 +119,80 @@ async function updateConnectionConfigs(
   }
 }
 
+/** `next start` on the build in app/, its pid saved for global teardown. */
+async function startServer(
+  port: number,
+  env: NodeJS.ProcessEnv,
+  nodeArgs: string[] = [],
+) {
+  const appDir = path.resolve(__dirname, "..");
+  console.log(`⏳ Starting Next.js production server on port ${port}...`);
+  // Spawned as `node --inspect <next bin>` rather than `npx next`: passing
+  // --inspect through NODE_OPTIONS lets the npx wrapper inherit it and bind
+  // the port first, after which the real server logs "address already in use"
+  // and nextcov finds nothing to connect to (#1606).
+  const nextBin = require.resolve("next/dist/bin/next");
+  const args = [
+    ...nodeArgs,
+    nextBin,
+    "start",
+    "--port",
+    String(port),
+    // `page.request` pools keep-alive sockets with no idle timeout, so only the
+    // server ever retires one. At Node's 5 s default it does so on its own
+    // clock, and a request written in that instant fails with `read
+    // ECONNRESET`, which Node's agent, unlike Chromium, never retries (#1760).
+    // A day outlasts any run; past ~24.8 days Node's timer overflows to 1 ms.
+    "--keepAliveTimeout",
+    String(24 * 60 * 60 * 1000),
+  ];
+  // Re-check right before the spawn: the containers and the build took minutes.
+  assertServerPortsFree(port);
+  const server = spawn(process.execPath, args, {
+    cwd: appDir,
+    stdio: "pipe",
+    env,
+    detached: true,
+  });
+  server.unref();
+
+  // Kept for the failure message when the server dies during startup.
+  let stderrTail = "";
+  server.stderr?.on("data", (d: Buffer) => {
+    stderrTail = (stderrTail + d).slice(-2000);
+  });
+
+  // `next start` prints "Ready in" only once its own listen succeeded.
+  let bound = false;
+  let stdoutTail = "";
+  server.stdout?.on("data", (d: Buffer) => {
+    stdoutTail = (stdoutTail + d).slice(-200);
+    if (stdoutTail.includes("Ready in")) bound = true;
+  });
+
+  // Forward server output to the console for debugging.
+  server.stdout?.on("data", (d: Buffer) =>
+    process.stdout.write(`[NextServer] ${d}`),
+  );
+  server.stderr?.on("data", (d: Buffer) =>
+    process.stderr.write(`[NextServer] ${d}`),
+  );
+
+  // Save PID so globalTeardown can kill it.
+  fs.appendFileSync(SERVER_PID_FILE, `${server.pid}\n`);
+
+  // Wait for OUR server to accept connections (up to 60 s); fails at once if
+  // it exits first instead of polling someone else's server on the port.
+  await waitForServer(
+    port,
+    server,
+    () => stderrTail,
+    60_000,
+    () => bound,
+  );
+  console.log(`✅ Next.js server ready on port ${port}`);
+}
+
 export default async function globalSetup() {
   const dockerRoot = path.resolve(__dirname, "..", "..", "docker");
   const pgInitSql = path.join(dockerRoot, "postgres", "init.sql");
@@ -132,6 +206,8 @@ export default async function globalSetup() {
   assertServerPortsFree(serverPort);
 
   console.log("\n⏳ Starting test containers...\n");
+  // A run killed before teardown leaves its pids behind.
+  fs.rmSync(SERVER_PID_FILE, { force: true });
 
   // Start both containers in parallel to minimise total startup time.
   const [pgContainer, neo4jContainer] = await Promise.all([
@@ -344,71 +420,25 @@ export default async function globalSetup() {
     console.log("✅ Next.js build complete");
   }
 
-  console.log(`⏳ Starting Next.js production server on port ${serverPort}...`);
-  // Spawned as `node --inspect <next bin>` rather than `npx next`: passing
-  // --inspect through NODE_OPTIONS lets the npx wrapper inherit it and bind
-  // the port first, after which the real server logs "address already in use"
-  // and nextcov finds nothing to connect to (#1606).
-  const nextBin = require.resolve("next/dist/bin/next");
-  const args = [
-    `--inspect=${cdpPort}`,
-    nextBin,
-    "start",
-    "--port",
-    String(serverPort),
-    // `page.request` pools keep-alive sockets with no idle timeout, so only the
-    // server ever retires one. At Node's 5 s default it does so on its own
-    // clock, and a request written in that instant fails with `read
-    // ECONNRESET`, which Node's agent, unlike Chromium, never retries (#1760).
-    // A day outlasts any run; past ~24.8 days Node's timer overflows to 1 ms.
-    "--keepAliveTimeout",
-    String(24 * 60 * 60 * 1000),
-  ];
-  // Re-check right before the spawn: the containers and the build took minutes.
-  assertServerPortsFree(serverPort);
-  const server = spawn(process.execPath, args, {
-    cwd: appDir,
-    stdio: "pipe",
-    env: serverEnv,
-    detached: true,
-  });
-  server.unref();
+  await startServer(serverPort, serverEnv, [`--inspect=${cdpPort}`]);
 
-  // Kept for the failure message when the server dies during startup.
-  let stderrTail = "";
-  server.stderr?.on("data", (d: Buffer) => {
-    stderrTail = (stderrTail + d).slice(-2000);
-  });
-
-  // `next start` prints "Ready in" only once its own listen succeeded.
-  let bound = false;
-  let stdoutTail = "";
-  server.stdout?.on("data", (d: Buffer) => {
-    stdoutTail = (stdoutTail + d).slice(-200);
-    if (stdoutTail.includes("Ready in")) bound = true;
-  });
-
-  // Forward server output to the console for debugging.
-  server.stdout?.on("data", (d: Buffer) =>
-    process.stdout.write(`[NextServer] ${d}`),
-  );
-  server.stderr?.on("data", (d: Buffer) =>
-    process.stderr.write(`[NextServer] ${d}`),
-  );
-
-  // Save PID so globalTeardown can kill it.
-  fs.writeFileSync(SERVER_PID_FILE, String(server.pid));
-
-  // Wait for OUR server to accept connections (up to 60 s); fails at once if
-  // it exits first instead of polling someone else's server on the port.
-  await waitForServer(
-    serverPort,
-    server,
-    () => stderrTail,
-    60_000,
-    () => bound,
-  );
-  console.log(`✅ Next.js server ready on port ${serverPort}`);
+  // The enterprise project's server (#933): same build and database, its own
+  // port, and an identity provider the specs start on E2E_OIDC_PORT.
+  const enterprisePort = Number(process.env.E2E_ENTERPRISE_PORT);
+  if (enterprisePort) {
+    await startServer(enterprisePort, {
+      ...serverEnv,
+      NODE_V8_COVERAGE: undefined,
+      NEXTAUTH_URL: `http://localhost:${enterprisePort}`,
+      NEOBOARD_EDITION: "enterprise",
+      OIDC_ISSUER: `http://localhost:${process.env.E2E_OIDC_PORT}`,
+      OIDC_CLIENT_ID: "neoboard",
+      OIDC_CLIENT_SECRET: "e2e-client-secret",
+      OIDC_CLAIM_KEY: "groups",
+      OIDC_READER_VALUE: "readers",
+      BOOTSTRAP_ADMIN_EMAIL: "alice@example.com",
+    });
+  }
 
   // ── Initialize E2E coverage collection (nextcov) ────────────────────────
   if (process.env.E2E_COVERAGE) {

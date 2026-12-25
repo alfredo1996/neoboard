@@ -23,6 +23,8 @@ const {
   loggedEvents,
   captured,
   originalTenantId,
+  sso,
+  mockUpdateSet,
 } = vi.hoisted(() => {
   const orig = process.env.TENANT_ID;
   process.env.TENANT_ID = "test-tenant";
@@ -65,6 +67,15 @@ const {
     mockDeleteWhere,
     loggedEvents,
     captured: { adapter: null as unknown },
+    mockUpdateSet: vi.fn(),
+    sso: {
+      claimMappings: null as null | { claimKey: string },
+      role: "creator",
+      autoProvision: true,
+      linkedUser: vi.fn(),
+      enforced: vi.fn(),
+      breakGlass: vi.fn(),
+    },
     originalTenantId: orig,
   };
 });
@@ -110,14 +121,18 @@ vi.mock("next-auth/providers/credentials", () => ({
 }));
 
 vi.mock("@/lib/auth/tenant-adapter", () => ({
-  tenantScopedAdapter: (tenantId: string) => ({ scopedTo: tenantId }),
+  tenantScopedAdapter: (tenantId: string) => ({
+    scopedTo: tenantId,
+    getUserByAccount: (key: unknown) => sso.linkedUser(key),
+  }),
 }));
 
 vi.mock("@/lib/db", () => ({
   db: {
     select: (...args: unknown[]) => mockDbSelect(...args),
     update: () => ({
-      set: () => ({
+      set: (v: unknown) => ({
+        ...(mockUpdateSet(v) as object),
         where: () => ({
           then: (
             successCb: (value: unknown) => void,
@@ -179,8 +194,12 @@ vi.mock("@/lib/auth/sso/provider-cache", () => ({
     {
       id: "sso-p1",
       metadata: {
-        claimMappings: [],
-        autoProvision: true,
+        get claimMappings() {
+          return sso.claimMappings;
+        },
+        get autoProvision() {
+          return sso.autoProvision;
+        },
         defaultRole: "creator",
       },
     },
@@ -188,13 +207,15 @@ vi.mock("@/lib/auth/sso/provider-cache", () => ({
 }));
 
 vi.mock("@/lib/auth/sso/claim-mapping", () => ({
-  resolveRoleFromClaims: vi.fn(() => "creator"),
+  resolveRoleFromClaims: vi.fn(() => sso.role),
 }));
 
-vi.mock("@/lib/auth/sso/provision", () => ({
-  provisionOrLinkSsoUser: vi.fn(async () => null),
+vi.mock("@/lib/auth/sso/policy", () => ({
+  isSsoEnforced: (tenantId: string) => sso.enforced(tenantId),
+  isBreakGlassEmail: (email: string) => sso.breakGlass(email),
 }));
 
+import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 // Import triggers NextAuth() which captures callbacks via the async resolve()
 import "../config";
@@ -214,6 +235,14 @@ afterAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(sso, {
+    claimMappings: null,
+    role: "creator",
+    autoProvision: true,
+  });
+  sso.linkedUser.mockResolvedValue(null);
+  sso.enforced.mockResolvedValue(false);
+  sso.breakGlass.mockReturnValue(false);
 });
 
 // ---------------------------------------------------------------------------
@@ -422,8 +451,99 @@ describe("email case (#2001)", () => {
 // The bare Drizzle adapter finds and creates users with no tenant (#2018).
 describe("adapter", () => {
   it("is the one scoped to this deployment's tenant", () => {
-    expect(captured.adapter).toEqual({ scopedTo: "test-tenant" });
+    expect(captured.adapter).toMatchObject({ scopedTo: "test-tenant" });
   });
+});
+
+describe("SSO role at sign-in (#2690)", () => {
+  const signInAs = (user: Record<string, unknown>) =>
+    callbacks.signIn({
+      user,
+      account: { provider: "sso-p1", providerAccountId: "sub-1" },
+      profile: {},
+    });
+
+  it.each([
+    ["reader", false],
+    ["creator", true],
+    ["admin", true],
+  ])(
+    "a first sign-in mapped to %s hands that role to createUser",
+    async (role, canWrite) => {
+      sso.claimMappings = { claimKey: "groups" };
+      sso.role = role;
+      mockDbRows([]);
+      const user: Record<string, unknown> = { email: "new@example.com" };
+
+      expect(await signInAs(user)).toBe(true);
+      expect(user).toMatchObject({ role, canWrite });
+    },
+  );
+
+  it.each([
+    [{ claimKey: "groups" }, { role: "reader", canWrite: false }],
+    [null, {}],
+  ])(
+    "claim mapping %j sets an existing user's role to %j",
+    async (mapping, set) => {
+      sso.claimMappings = mapping;
+      sso.role = "reader";
+      mockDbRows([{ id: "u1", disabledAt: null }]);
+
+      await signInAs({ email: "old@example.com" });
+
+      expect(mockUpdateSet).toHaveBeenCalledWith({
+        ...set,
+        lastLoginAt: expect.any(Date),
+      });
+    },
+  );
+
+  it("finds a linked user by account when the IdP email changed", async () => {
+    sso.claimMappings = { claimKey: "groups" };
+    sso.autoProvision = false;
+    sso.linkedUser.mockResolvedValue({ id: "u1", disabledAt: null });
+    mockDbRows([]);
+
+    expect(await signInAs({ email: "renamed@example.com" })).toBe(true);
+    expect(sso.linkedUser).toHaveBeenCalledWith({
+      provider: "sso-p1",
+      providerAccountId: "sub-1",
+    });
+    expect(eq).toHaveBeenCalledWith("id", "u1");
+  });
+
+  it("refuses an unknown user when auto-provisioning is off", async () => {
+    sso.autoProvision = false;
+    mockDbRows([]);
+
+    expect(await signInAs({ email: "new@example.com" })).toBe(false);
+  });
+});
+
+describe("password sign-in under Enforce SSO (#2690)", () => {
+  const attempt = () =>
+    authorize.fn(
+      { email: "bob@example.com", password: "abcdef" },
+      { headers: { get: () => null } },
+    );
+  const bob = { id: "u2", email: "bob@example.com", passwordHash: "h" };
+
+  it.each([
+    [true, false, null],
+    [true, true, "u2"],
+    [false, false, "u2"],
+  ])(
+    "enforced=%j break-glass=%j signs in %j",
+    async (enforced, breakGlass, id) => {
+      sso.enforced.mockResolvedValue(enforced);
+      sso.breakGlass.mockReturnValue(breakGlass);
+      vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
+      mockDbRows([bob]);
+
+      expect((await attempt())?.id ?? null).toBe(id);
+    },
+  );
 });
 
 // signIn runs before the jwt callback refuses a disabled user, so anything it

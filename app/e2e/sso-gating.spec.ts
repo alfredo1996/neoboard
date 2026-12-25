@@ -4,9 +4,7 @@ import { test, expect, ALICE } from "./fixtures";
  * Verifies SSO gating on community edition (the default global-setup state —
  * NEOBOARD_EDITION is not set).
  *
- * The inverse (enterprise mode exposing the SSO management UI) is tracked
- * in #933 — it requires a second Next.js server with NEOBOARD_EDITION=enterprise,
- * which is a substantial global-setup overhaul.
+ * The inverse runs on the enterprise project's server: e2e/enterprise/ (#933).
  */
 test.describe("SSO gating — community edition", () => {
   test.beforeEach(async ({ authPage, sidebarPage }) => {

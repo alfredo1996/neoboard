@@ -379,6 +379,26 @@ jobs:
           path: app/blob-report-serial/
           if-no-files-found: warn
 
+      # The specs in e2e/enterprise/ need a server in enterprise mode (#933),
+      # which global setup starts for this project alone. Once, as serial is.
+      - name: Run enterprise E2E tests
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        working-directory: app
+        run: npx playwright test --project=enterprise
+        env:
+          CI: 'true'
+          E2E_SKIP_BUILD: '1'
+          E2E_BLOB_DIR: blob-report-enterprise
+
+      - name: Upload enterprise blob report
+        uses: actions/upload-artifact@v7
+        if: ${{ matrix.shard == 1 && !cancelled() }}
+        with:
+          name: blob-report-enterprise
+          retention-days: 1
+          path: app/blob-report-enterprise/
+          if-no-files-found: warn
+
       - name: Upload blob report
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

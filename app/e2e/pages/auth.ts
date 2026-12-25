@@ -38,7 +38,9 @@ export class AuthPage {
         .waitFor({ state: "attached", timeout: 10_000 });
       await this.page.getByLabel("Email").fill(email);
       await this.page.getByLabel("Password", { exact: true }).fill(password);
-      await this.page.getByRole("button", { name: "Sign in" }).click();
+      await this.page
+        .getByRole("button", { name: "Sign in", exact: true })
+        .click();
       try {
         await this.page.waitForURL("/", { timeout: 10_000 });
         break;

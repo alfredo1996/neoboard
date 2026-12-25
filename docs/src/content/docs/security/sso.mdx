@@ -1,0 +1,101 @@
+---
+title: Single sign-on (SSO)
+description: Sign in through your organization's OIDC identity provider, map its groups to NeoBoard roles, and turn off password sign-in.
+sidebar:
+  order: 2
+  badge:
+    text: Enterprise
+    variant: tip
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Single sign-on lets users sign in through your organization's OIDC identity provider. It is part of the [enterprise edition](/start-here/enterprise) and needs `NEOBOARD_EDITION=enterprise`. The community edition shows no sign-in button and ignores every setting on this page.
+
+## Register NeoBoard with your identity provider
+
+Create a confidential (web) client and allow this redirect URI:
+
+```text
+https://your-neoboard-domain/api/auth/callback/sso-env-oidc
+```
+
+`sso-env-oidc` is the id of the provider set by environment variables. A provider added in Settings has its own id: after adding it, open `https://your-neoboard-domain/api/auth/sso-providers` and use the `id` listed there.
+
+<Aside type="caution" title="Register a single-tenant app">
+  An SSO sign-in joins the existing NeoBoard account with the same email
+  address. Anyone your identity provider lets through with that address gets
+  that account. Register the client for your own organization only (in Microsoft
+  Entra, "Accounts in this organizational directory only"), and use a provider
+  that verifies email addresses. Do not point NeoBoard at a multi-tenant or
+  public sign-up identity provider.
+</Aside>
+
+## Configure with environment variables
+
+```bash
+NEOBOARD_EDITION=enterprise
+NEXTAUTH_URL=https://your-neoboard-domain
+OIDC_ISSUER=https://login.example.com
+OIDC_CLIENT_ID=neoboard
+OIDC_CLIENT_SECRET=your-client-secret
+```
+
+Restart NeoBoard. The sign-in page shows a **Sign in with SSO** button above the email and password form.
+
+| Variable              | Default                | What it does                                                                            |
+| --------------------- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `OIDC_ISSUER`         | none, required         | The issuer URL of your identity provider.                                               |
+| `OIDC_CLIENT_ID`      | none, required         | The client id.                                                                          |
+| `OIDC_CLIENT_SECRET`  | none, required         | The client secret.                                                                      |
+| `OIDC_DISPLAY_NAME`   | `SSO`                  | The name on the button.                                                                 |
+| `OIDC_SCOPES`         | `openid profile email` | The scopes to request.                                                                  |
+| `OIDC_CLAIM_KEY`      | none                   | The token claim that carries groups or roles, such as `groups` or `realm_access.roles`. |
+| `OIDC_ADMIN_VALUE`    | none                   | Claim values that give Admin, comma-separated.                                          |
+| `OIDC_CREATOR_VALUE`  | none                   | Claim values that give Creator, comma-separated.                                        |
+| `OIDC_READER_VALUE`   | none                   | Claim values that give Reader, comma-separated.                                         |
+| `OIDC_DEFAULT_ROLE`   | `creator`              | The role when no value matches: `admin`, `creator` or `reader`.                         |
+| `OIDC_AUTO_PROVISION` | `true`                 | `false` lets in only people who already have an account.                                |
+| `OIDC_ENFORCE_SSO`    | `false`                | `true` turns off password sign-in, see [Enforce SSO](#enforce-sso).                     |
+
+## Add providers in Settings
+
+An admin can add up to five more providers under **Settings → Authentication**, with the same choices: issuer, client id and secret, claim mapping, default role, auto-provision and Enforce SSO. The client secret is stored encrypted. Each enabled provider gets its own button, after the environment one. A change can take up to a minute to reach the sign-in page.
+
+## Roles
+
+Admin wins over Creator, and Creator over Reader, when a user matches more than one. Reader cannot write.
+
+- **With a claim mapping** (`OIDC_CLAIM_KEY`, or the claim key in Settings), the identity provider sets the role on every sign-in, from the first one. A role changed on the Users page is replaced at the next sign-in. A user who matches no value gets the default role.
+- **Without a claim mapping**, a new user gets the default role at the first sign-in, and you manage it on the Users page afterwards.
+
+The claim must be in the ID token.
+
+## Enforce SSO
+
+Password sign-in is off when `OIDC_ENFORCE_SSO=true`, or when **Enforce SSO** is on for any enabled provider. Sign-up is off too, including the first admin's. The sign-in page shows the provider buttons and a small **Sign in with a password** link.
+
+One account can still use that link: the one whose email is `BOOTSTRAP_ADMIN_EMAIL`. It is your way in when the identity provider is down.
+
+<Aside type="caution" title="Set BOOTSTRAP_ADMIN_EMAIL before you enforce">
+  Without it, nobody can sign in with a password. On an empty database, set
+  `BOOTSTRAP_ADMIN_PASSWORD` too and NeoBoard creates that admin at startup. On
+  an instance that already has users, set it to the email of an admin who has a
+  password.
+</Aside>
+
+Sessions that started with a password stay valid until they expire (see `SESSION_MAX_AGE` in [Configuration](/deploy/configuration)). API keys are not password sign-in and keep working.
+
+## Signing out
+
+Signing out ends the NeoBoard session only. The session at your identity provider stays open. To stop someone using NeoBoard, remove them from the client at the identity provider and disable their account on the Users page.
+
+## When a sign-in is refused
+
+The sign-in page says why.
+
+| Message                                 | Cause                                                                                                |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Your account is not allowed to sign in  | Auto-provision is off and the user has no account, or the account is disabled.                       |
+| The identity provider reported an error | The provider refused the request, or the user cancelled.                                             |
+| Single sign-on failed                   | Anything else, such as a wrong client secret, issuer or redirect URI. The server log has the detail. |

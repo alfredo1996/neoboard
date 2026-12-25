@@ -273,7 +273,8 @@ function AddProviderDialog({
                   id="sso-enforce-help"
                   className="text-xs text-muted-foreground"
                 >
-                  Disable password login for non-admin users.
+                  Only the bootstrap admin can still sign in with a password.
+                  Sign-up is off.
                 </p>
               </div>
               <Switch

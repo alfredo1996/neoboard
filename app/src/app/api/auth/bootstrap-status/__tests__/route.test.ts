@@ -9,6 +9,8 @@ const mockAreUsersEmpty = vi.fn<() => Promise<boolean>>();
 
 vi.mock("@/lib/auth/signup", () => ({ areUsersEmpty: mockAreUsersEmpty }));
 vi.mock("next/server", () => nextResponseMockFactory());
+const mockEnforced = vi.fn(async () => false);
+vi.mock("@/lib/auth/sso/policy", () => ({ isSsoEnforced: mockEnforced }));
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -109,6 +111,20 @@ describe("GET /api/auth/bootstrap-status", () => {
     const body = await res.json();
     expect(body.data.bootstrapRequired).toBe(true);
     expect(body.data.registrationEnabled).toBe(false);
+    delete process.env.REGISTRATION_ENABLED;
+  });
+
+  it("offers no sign-up, the first admin's included, under Enforce SSO (#2690)", async () => {
+    process.env.REGISTRATION_ENABLED = "true";
+    mockAreUsersEmpty.mockResolvedValue(true);
+    mockEnforced.mockResolvedValueOnce(true);
+
+    const body = await (await GET(authReq())).json();
+
+    expect(body.data).toEqual({
+      bootstrapRequired: false,
+      registrationEnabled: false,
+    });
     delete process.env.REGISTRATION_ENABLED;
   });
 });

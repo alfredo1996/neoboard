@@ -9,6 +9,7 @@ import { revokedSessions, users } from "@/lib/db/schema";
 import { loginRateLimiter } from "@/lib/crypto/rate-limiter";
 import { getCachedSsoProviders } from "@/lib/auth/sso/provider-cache";
 import { resolveRoleFromClaims } from "@/lib/auth/sso/claim-mapping";
+import { isBreakGlassEmail, isSsoEnforced } from "@/lib/auth/sso/policy";
 import type { LoadedSsoProvider } from "@/lib/auth/sso/provider-loader";
 import { authLogger, logger } from "@/lib/logger";
 import { isTenantIdSet, resolveTenantId } from "@/lib/auth/tenant-id";
@@ -23,7 +24,8 @@ type SignInFailureReason =
   | "rate_limited"
   | "user_not_found"
   | "user_disabled"
-  | "bad_password";
+  | "bad_password"
+  | "sso_enforced";
 
 /**
  * Log a failed sign-in attempt. Never includes the password. Email is
@@ -95,15 +97,19 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
   async () => {
     const ssoProviders = await getCachedSsoProviders(tenantId);
 
+    const adapter = tenantScopedAdapter(tenantId);
+
     return {
       trustHost: true,
-      adapter: tenantScopedAdapter(tenantId),
+      adapter,
       session: {
         strategy: "jwt",
         maxAge: sessionMaxAge,
       },
       pages: {
         signIn: "/login",
+        // A refused or failed SSO sign-in lands on /login with its reason.
+        error: "/login",
       },
       providers: [
         Credentials({
@@ -134,6 +140,14 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
             const rateResult = loginRateLimiter.check(ip);
             if (!rateResult.allowed) {
               logSignInFailed(parsed.data.email, "rate_limited", requestId);
+              return null;
+            }
+
+            if (
+              !isBreakGlassEmail(parsed.data.email) &&
+              (await isSsoEnforced(tenantId))
+            ) {
+              logSignInFailed(parsed.data.email, "sso_enforced", requestId);
               return null;
             }
 
@@ -234,50 +248,57 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
           const email = normalizeEmail(user.email ?? "");
           if (user.email) user.email = email;
 
-          // Check if user already exists in the DB
-          const existingUsers = await db
-            .select({ id: users.id, disabledAt: users.disabledAt })
-            .from(users)
-            .where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
-            .limit(1);
+          // A user already linked to this account first, as @auth/core finds
+          // them: the IdP email may have changed since (#2690).
+          const linked = await adapter.getUserByAccount!({
+            provider: account.provider,
+            providerAccountId: account.providerAccountId,
+          });
+          const existing =
+            (linked as { id: string; disabledAt: Date | null } | null) ??
+            (
+              await db
+                .select({ id: users.id, disabledAt: users.disabledAt })
+                .from(users)
+                .where(
+                  and(eq(users.email, email), eq(users.tenantId, tenantId)),
+                )
+                .limit(1)
+            )[0];
 
           // Refused before the role sync below writes anything, as
           // authorize() refuses one; the jwt callback's refusal comes after
           // the write is committed (#2005).
-          if (existingUsers[0]?.disabledAt) return false;
+          if (existing?.disabledAt) return false;
 
-          if (existingUsers.length === 0 && !autoProvision) {
-            // Auto-provision is off and user doesn't exist — reject login
-            return false;
-          }
+          // Auto-provision is off and user doesn't exist — reject login
+          if (!existing && !autoProvision) return false;
 
-          // Resolve role from IdP claims and sync to DB
-          const resolvedRole = resolveRoleFromClaims(
+          const role = resolveRoleFromClaims(
             (profile ?? {}) as Record<string, unknown>,
             claimMappings,
             defaultRole,
           );
+          const access = { role, canWrite: role !== "reader" };
 
-          if (existingUsers.length > 0) {
-            // Existing user: sync role from IdP claims on every login
-            await db
-              .update(users)
-              .set({
-                role: resolvedRole,
-                canWrite: resolvedRole !== "reader",
-                lastLoginAt: new Date(),
-              })
-              .where(
-                and(
-                  eq(users.id, existingUsers[0].id),
-                  eq(users.tenantId, tenantId),
-                ),
-              );
+          if (!existing) {
+            // The adapter's createUser receives this object, so a new user has
+            // the mapped role from the first sign-in (#2690).
+            Object.assign(user, access);
+            return true;
           }
 
-          // For new users: the adapter creates the user record in this
-          // tenant (tenant-adapter.ts, #2018). The JWT callback will pick up
-          // the role from DB on next refresh.
+          // With a claim mapping the identity provider sets the role on every
+          // sign-in. Without one it was set once, and Users manages it.
+          await db
+            .update(users)
+            .set({
+              ...(claimMappings?.claimKey ? access : {}),
+              lastLoginAt: new Date(),
+            })
+            .where(
+              and(eq(users.id, existing.id), eq(users.tenantId, tenantId)),
+            );
 
           return true;
         },

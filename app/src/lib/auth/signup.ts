@@ -12,6 +12,7 @@ import { newPasswordSchema } from "@/lib/auth/password-schema";
 import { emailSchema } from "@/lib/auth/email-schema";
 import { resolveTenantId } from "@/lib/auth/tenant-id";
 import { isRegistrationEnabled } from "@/lib/auth/registration";
+import { isSsoEnforced } from "@/lib/auth/sso/policy";
 
 const signupSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -50,6 +51,15 @@ export async function signup(formData: FormData): Promise<SignupResult> {
   }
 
   const { name, email, password } = parsed.data;
+
+  // Under Enforce SSO no password account is created, the first admin included:
+  // BOOTSTRAP_ADMIN_EMAIL is the one that keeps a password (#2690).
+  if (await isSsoEnforced(resolveTenantId())) {
+    return {
+      success: false,
+      error: "Sign-up is off: this instance uses single sign-on.",
+    };
+  }
 
   // Allow bootstrap (first admin) even when registration is disabled.
   const isEmpty = await areUsersEmpty();
