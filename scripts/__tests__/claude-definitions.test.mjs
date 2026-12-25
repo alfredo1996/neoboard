@@ -89,7 +89,10 @@ describe("the skills describe how we work now (#2196)", () => {
     expect(pr).toContain("--match-head-commit"); // the head CI tested
     // #2184: retries: 1 hides a test that failed its first attempt.
     expect(pr).toMatch(/awk[^\n]*✘[^\n]*passed lines read/); // an unread log shows as 0
-    expect(pr).toContain("gh api --allow-escape-sequences"); // else gh 2.108 prints no log
+    // Without the flag gh 2.108 prints no log; a download that broke off is not a clean one.
+    expect(pr).toMatch(
+      /LOG=\$\(gh api --allow-escape-sequences [^\n]*\|\| \{ echo "\$j: log not read"/,
+    );
     expect(pr).toContain("Quality Gate");
   });
 
