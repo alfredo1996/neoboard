@@ -151,7 +151,7 @@ export function LoginForm({
       {ssoProviders.length > 0 && showPassword && (
         <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
           <span className="h-px flex-1 bg-border" />
-          or with email
+          <span>or with email</span>
           <span className="h-px flex-1 bg-border" />
         </div>
       )}

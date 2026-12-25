@@ -27,7 +27,7 @@ export function tenantScopedAdapter(tenantId: string): Adapter {
     // @auth/core asks this for the user of any session cookie on a callback,
     // skipping the jwt callback's revocation check, and links the new identity
     // to the answer. Its only other caller is WebAuthn, which we do not use.
-    getUser: async () => null,
+    getUser: () => null,
     async getUserByEmail(email) {
       const [user] = await db
         .select()
