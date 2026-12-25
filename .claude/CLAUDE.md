@@ -143,7 +143,7 @@ Gated by the `NEOBOARD_EDITION` env var, not code branches. Must fall back grace
 
 `app/src/lib/features/registry.ts` lists only features that exist, which today is **SSO alone**. Custom roles, user groups, connector labels and aliases, the environment selector, bulk import, dashboard sharing links, impersonation, session management and AST completion were ids in that list with no code behind them; they came out in #1845. Add an id back in the release its feature ships in.
 
-**1.5 ships without the enterprise edition** (#1845): the switch and the `OIDC_*` variables are out of both example env files and both production compose files, and the docs no longer document SSO. The SSO code stays and is dormant — it runs only for an operator who sets the variable by hand, and it is unfinished (no sign-in button, Enforce SSO never enforced, a first sign-in that ignores claim role mapping). Enterprise resumes in v1.11, the Security release (numbered v1.8 until 2026-12-02).
+**SSO ships in v1.11** (#2690): one sign-in button per provider, the mapped role from the first sign-in, and Enforce SSO (`OIDC_ENFORCE_SSO` or any enabled provider's switch; `BOOTSTRAP_ADMIN_EMAIL` keeps a password). The edition key and `OIDC_*` are in both production compose files and documented on the SSO docs page. The rest of the Enterprise edition resumes in later releases.
 
 ## Migrations
 
