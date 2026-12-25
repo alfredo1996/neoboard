@@ -56,9 +56,10 @@ describe("collectSelectors", () => {
   ])("reads a date selector by %s as %s", (granularity, kind) => {
     const w = sel("when", "date");
     Object.assign(w.settings.chartOptions, { granularity });
-    expect(collectSelectors(layout([w]))[0].kind).toBe(kind);
+    expect(collectSelectors(layout([w]))?.[0].kind).toBe(kind);
   });
-  it("has none without a layout", () => {
-    expect(collectSelectors(undefined)).toEqual([]);
+  // The Widget Library has no dashboard: unknown, not an empty one.
+  it("does not know them without a layout", () => {
+    expect(collectSelectors(undefined)).toBeUndefined();
   });
 });

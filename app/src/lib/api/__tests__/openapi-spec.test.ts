@@ -2232,12 +2232,12 @@ describe("POST /api/query-builder (#1696)", () => {
     >
   )["/api/query-builder"].post;
 
-  it("says it reads no rows, only the structure through the schema cache, writes no audit entry and carries no value", () => {
+  it("says it reads no rows, only the structure through the schema cache, writes no audit entry and never logs the picks or the text", () => {
     expect(post.description).toContain("Reads no rows");
     expect(post.description).toContain("schema cache");
     expect(post.description).not.toContain("sends nothing outside");
     expect(post.description).toContain("no audit entry");
-    expect(post.description).toContain("never carries a value");
+    expect(post.description).toContain("never logs the picks or the text");
   });
 
   it.each(["400", "401", "403", "404", "502"])("documents status %s", (s) => {

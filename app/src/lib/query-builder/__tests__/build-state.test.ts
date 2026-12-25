@@ -416,7 +416,7 @@ describe("reconcile", () => {
     expect(out.measure).toEqual({ fn: "count", step: 0, field: "" });
     expect(out.group).toEqual({ step: 1, field: "name" });
   });
-  it("drops a pick the shorter path no longer has", () => {
+  it("drops a pick the shorter path no longer has, never a filter", () => {
     const out = reconcile(
       {
         ...emptyState(),
@@ -432,9 +432,9 @@ describe("reconcile", () => {
       "bar",
     );
     expect(out.group).toEqual({ step: 0, field: "title" });
-    expect(out.filters).toEqual([
-      { step: 0, field: "", op: "=", parameter: "" },
-    ]);
+    // A filter on a field that left is kept and unfinished, never silent.
+    expect(out.filters).toHaveLength(2);
+    expect(isUnfinished(out, [step("Movie", [field("title")])])).toBe(true);
   });
   it("takes the shape the chart needs", () => {
     const out = reconcile(
@@ -574,6 +574,16 @@ describe("toPicks and reconcile with typed values (#2837)", () => {
   ])("leaves out a filter with %s, and calls it unfinished", (_n, over) => {
     expect(toPicks(state(over), steps, selectors)?.filters).toBeUndefined();
     expect(isUnfinished(state(over), steps, selectors)).toBe(true);
+  });
+
+  it("keeps a saved selector filter where there is no dashboard to ask", () => {
+    const saved = state({ parameter: "gone" });
+    expect(toPicks(saved, steps)?.filters).toEqual([
+      { step: 0, field: "n", op: "=", parameter: "gone" },
+    ]);
+    expect(isUnfinished(saved, steps)).toBe(false);
+    // A dashboard with no selectors is not that: the selector is gone.
+    expect(isUnfinished(saved, steps, [])).toBe(true);
   });
 
   it("drops typed values for a connector that cannot write them", () => {

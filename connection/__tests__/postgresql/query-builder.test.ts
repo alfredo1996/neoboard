@@ -698,6 +698,9 @@ describe("typed values and whole days (#2837)", () => {
           "CREATE TABLE hostile (id int PRIMARY KEY, s text);" +
           "CREATE TABLE reals (id int PRIMARY KEY, r real, f double precision);" +
           "INSERT INTO reals VALUES (1, 0.1, 0.1), (2, 7.7, 7.7), (3, NULL, NULL);" +
+          // The largest number each floating type holds.
+          "CREATE TABLE edges (id int PRIMARY KEY, r real, f double precision);" +
+          "INSERT INTO edges VALUES (1, '3.4028235e38', '1.7976931348623157e308'), (2, 0, 0);" +
           "CREATE TABLE zoned (id int PRIMARY KEY, tz timestamptz, ts timestamp, d date);",
       );
       for (const [i, s] of HOSTILE.entries()) {
@@ -891,6 +894,51 @@ describe("typed values and whole days (#2837)", () => {
       const got = await ids(
         "reals",
         "r",
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["1e400", "<", [1, 2]],
+    ["-1e400", ">", [1, 2]],
+    ["1e400", "=", []],
+    ["1e-400", ">", [1, 2]],
+    ["1e-400", "<", []],
+    ["-1e-400", "<", []],
+  ] as const)(
+    "a selector's %s against a double column matches like a number (%s)",
+    async (sent, op, expected) => {
+      const got = await ids(
+        "reals",
+        "f",
+        op,
+        { parameter: "p" },
+        { param_p: sent },
+      );
+      expect(got).toEqual(expected);
+    },
+  );
+
+  // PostgreSQL rounds up to the halfway point past the largest number to that
+  // number, and raises from there on.
+  it.each([
+    ["r", "3.40282351e38", "=", [1]],
+    ["r", "3.40282357e38", "<", [1, 2]],
+    ["r", "-3.40282357e38", ">", [1, 2]],
+    ["r", "340282356779733661637539395458142568448", "<", [1, 2]],
+    ["f", "1.7976931348623158e308", "=", [1]],
+    ["f", "1.7976931348623159e308", "<", [1, 2]],
+    ["f", "-1.7976931348623159e308", ">", [1, 2]],
+  ] as const)(
+    "a selector at the top of column %s: %s %s",
+    async (field, sent, op, expected) => {
+      const got = await ids(
+        "edges",
+        field,
         op,
         { parameter: "p" },
         { param_p: sent },

@@ -38,8 +38,8 @@ export interface BuildWindowProps {
   readonly connectionId: string;
   readonly connectionName: string;
   readonly chartType: string;
-  /** The dashboard's selectors, as filters may name them. */
-  readonly selectors: Selector[];
+  /** The dashboard's selectors, as filters may name them; absent without one. */
+  readonly selectors: Selector[] | undefined;
 }
 
 /**

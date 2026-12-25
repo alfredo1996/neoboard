@@ -455,7 +455,9 @@ test("with no selector, a typed value filters the saved widget", async ({
   await pick(page, win, "Filter 1 field", "Movie · released");
   await pick(page, win, "Filter 1 comparison", "<");
   await expect(button(win, "Use this query")).toBeDisabled();
-  await win.getByRole("textbox", { name: "Filter 1 value" }).fill("1990");
+  await win
+    .getByRole("textbox", { name: "Filter 1 value", exact: true })
+    .fill("1990");
 
   // Three movies are older than 1990: "Top Gun" is one, "The Matrix" (1999) not.
   const cell = (where: Locator, name: string) =>

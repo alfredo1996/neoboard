@@ -644,6 +644,14 @@ describe("typed values and whole days (#2837)", () => {
           "(:QbBig {id: 2, n: 9007199254740993})",
           "(:QbBig {id: 3, n: 9223372036854775807})",
           "(:QbBig {id: 4, n: -9223372036854775808})",
+          // One property, whole numbers and decimals: the schema keeps "Long".
+          ...["8", "8.2", "8.5", "9", "8.7"].map(
+            (v, i) => `(:QbMixed {id: ${i + 1}, n: ${v}})`,
+          ),
+          "(:QbMixed {id: 6})",
+          "(:QbWide {id: 1, n: 5})",
+          "(:QbWide {id: 2, n: 2.0e19})",
+          "(:QbWide {id: 3, n: -2.0e19})",
         ].join(", "),
     );
     for (const [i, s] of HOSTILE.entries()) {
@@ -781,6 +789,27 @@ describe("typed values and whole days (#2837)", () => {
     "a long integer against a fraction: %s %s",
     async (op, v, rows) => {
       expect((await found("QbBig", "Long", op, v)).sort()).toEqual(rows);
+    },
+  );
+
+  // The type is read once per property, from a sample: a "Long" may hold 8.5.
+  it("a typed fraction on a property that also holds decimals", async () => {
+    const expected = [[3], [1, 2, 4, 5], [1, 2], [1, 2, 3], [4, 5], [3, 4, 5]];
+    for (const [op, rows] of table(expected)) {
+      const got = await found("QbMixed", "Long", op, "8.5");
+      expect([op, got.sort()]).toEqual([op, rows]);
+    }
+  });
+
+  it.each([
+    ["=", "20000000000000000000", [2]],
+    ["<", "20000000000000000000", [1, 3]],
+    ["=", "-20000000000000000000", [3]],
+    [">=", "20000000000000000000", [2]],
+  ] as const)(
+    "a decimal past 64 bits on an integer property: %s %s",
+    async (op, v, rows) => {
+      expect((await found("QbWide", "Long", op, v)).sort()).toEqual(rows);
     },
   );
 

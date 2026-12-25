@@ -102,8 +102,8 @@ const INT64_MAX = BigInt("9223372036854775807");
 /**
  * A checked number with every digit it was typed with. Cypher refuses an
  * integer past 64 bits, so there it goes as a float, and past a float as
- * infinity. On a property that only holds integers it goes as infinity at
- * once: Cypher rounds the largest integer up to that float and calls them equal.
+ * infinity. On an integer property one whose float is the 64-bit limit goes as
+ * infinity too: Cypher rounds the largest integer up to it and calls them equal.
  */
 function numberLiteral(value: string, integers: boolean): string {
   const sign = value.startsWith("-") ? "-" : "";
@@ -113,15 +113,18 @@ function numberLiteral(value: string, integers: boolean): string {
   const infinity = `(${sign}1.0 / 0.0)`;
   const n = BigInt(sign + whole);
   const fits = n >= INT64_MIN && n <= INT64_MAX;
-  if (integers && !fits) return infinity;
   if (fits && /^0*$/.test(fraction)) return sign + whole;
   const float = `${sign}${whole}.${fraction || "0"}`;
-  return Number.isFinite(Number(float)) ? float : infinity;
+  const rounded = Number(float);
+  const collides = integers && !fits && Math.abs(rounded) === 2 ** 63;
+  return Number.isFinite(rounded) && !collides ? float : infinity;
 }
 
 /** Text as a quoted Cypher string: the only two characters that end or escape it. */
 const textLiteral = (value: string): string =>
-  "'" + value.replaceAll("\\", "\\\\").replaceAll("'", "\\'") + "'";
+  "'" +
+  value.replaceAll("\\", String.raw`\\`).replaceAll("'", String.raw`\'`) +
+  "'";
 
 /**
  * A typed value as Cypher, the one place a value becomes query text (#2837).
@@ -142,9 +145,10 @@ function literal(field: string, type: string, value: string): string {
 }
 
 /**
- * An integer property against a number with a real fraction, which Cypher
- * would round to a float: compared with the whole number below it instead. A
- * row with no value matches none of them, `!=` included.
+ * An integer property against a number whose fraction a float loses: compared
+ * with the whole number below it instead. A row with no value matches none of
+ * them, `!=` included. Any other fraction is compared as a float, as the
+ * property may hold decimals too: its type is read from a sample.
  */
 function fractionTest(
   field: string,
@@ -232,7 +236,9 @@ function filterTest(f: BuilderFilter, type: string): string {
   const field = `${stepAlias(f.step)}.${q(f.field)}`;
   if (f.value !== undefined) {
     const value = literal(f.field, type, f.value);
-    if (INTEGERS.has(type) && /\.\d*[1-9]/.test(f.value)) {
+    const lost =
+      /\.\d*[1-9]/.test(f.value) && Number.isInteger(Number(f.value));
+    if (INTEGERS.has(type) && lost) {
       return fractionTest(field, f.op, f.value);
     }
     return comparison(field, f.op, type, value);

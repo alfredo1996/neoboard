@@ -150,7 +150,11 @@ const selectors = [
   { name: "win", title: "Release window", kind: "date-range" },
 ];
 
-function setup(open = true, chartType = "bar", own = selectors) {
+function setup(
+  open = true,
+  chartType = "bar",
+  own: typeof selectors | null = selectors,
+) {
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider
@@ -164,7 +168,7 @@ function setup(open = true, chartType = "bar", own = selectors) {
         connectionId="c1"
         connectionName="Movies Graph"
         chartType={chartType}
-        selectors={own}
+        selectors={own ?? undefined}
       />
     </QueryClientProvider>,
   );
@@ -738,6 +742,35 @@ describe("the Build window: typed values (#2837)", () => {
     ]);
     await user.click(await use());
     expect(store().builder?.state.filters[0].value).toBe("1990");
+  });
+
+  // The Widget Library: no dashboard, so its selectors are unknown (#2837).
+  it("keeps a template's selector filter where there is no dashboard", async () => {
+    withFilter({ parameter: "year" });
+    setup(true, "bar", null);
+    const list = await screen.findByRole("combobox", {
+      name: "Filter 1 selector",
+    });
+    expect(list).toHaveTextContent("year");
+    await waitFor(async () => expect(await use()).toBeEnabled());
+    expect(sent().at(-1)).toEqual([
+      { step: 0, field: "released", op: "<", parameter: "year" },
+    ]);
+    expect(screen.queryByText(/no longer on this dashboard/)).toBeNull();
+  });
+
+  it("keeps a saved filter whose field is gone, unfinished, and says so", async () => {
+    withFilter({ field: "budget", value: "5" });
+    const user = userEvent.setup();
+    setup();
+    expect(
+      await screen.findByText(
+        "The field “budget” is no longer available to filter on. Until you choose another or remove this filter, the chart ignores it.",
+      ),
+    ).toBeInTheDocument();
+    expect(await use()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
+    await waitFor(async () => expect(await use()).toBeEnabled());
   });
 
   it("removing the unfinished filter enables Use", async () => {

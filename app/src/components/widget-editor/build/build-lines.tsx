@@ -27,7 +27,8 @@ export interface BuildLinesProps {
   readonly state: BuildState;
   readonly options: OptionsAnswer;
   readonly chartType: string;
-  readonly selectors: Selector[];
+  /** Absent where there is no dashboard (the Widget Library). */
+  readonly selectors: Selector[] | undefined;
   /** `typing`: a keystroke, which the preview waits out before it runs. */
   readonly onChange: (patch: Partial<BuildState>, typing?: boolean) => void;
 }
@@ -261,8 +262,13 @@ function selectorHint(
   label: string,
   valueType: ValueType | undefined,
   parameter: string,
-  selectors: Selector[],
+  selectors: Selector[] | undefined,
 ): string {
+  if (!selectors) {
+    return parameter
+      ? ""
+      : "There is no dashboard here, so there is no selector to choose.";
+  }
   if (parameter && !selectors.some((s) => s.name === parameter)) {
     return `The selector “${parameter}” is no longer on this dashboard. Until you choose another or remove this filter, the chart ignores it.`;
   }
@@ -287,7 +293,7 @@ function FilterRow({
   index: number;
   filter: FilterDraft;
   options: OptionsAnswer;
-  selectors: Selector[];
+  selectors: Selector[] | undefined;
   onSet: (next: FilterDraft, typing?: boolean) => void;
   onRemove: () => void;
 }>) {
@@ -295,18 +301,27 @@ function FilterRow({
   const field = path[filter.step]?.fields.find((f) => f.field === filter.field);
   const { fits } = fittingSelectors(field?.valueType, selectors);
   const n = index + 1;
+  // With no dashboard to list them, the saved parameter is the one option.
+  const offered =
+    !selectors && filter.parameter
+      ? [{ name: filter.parameter, title: filter.parameter, kind: "" }]
+      : fits;
   // No value can be typed unless the connector says it can write one.
   const typedType = options.steps.typedValues ? field?.valueType : undefined;
   const selecting = !typedType || !!filter.selector || !!filter.parameter;
-  const hint = () =>
-    selecting
+  const hint = () => {
+    if (!field?.filter) {
+      return `The field “${filter.field}” is no longer available to filter on. Until you choose another or remove this filter, the chart ignores it.`;
+    }
+    return selecting
       ? selectorHint(
           fieldLabel(path, filter.step, filter.field),
-          field?.valueType,
+          field.valueType,
           filter.parameter,
           selectors,
         )
       : valueHint(typedType, filter.value ?? "");
+  };
   const line = filter.field ? hint() : "";
   return (
     <div>
@@ -348,7 +363,7 @@ function FilterRow({
             n={n}
             valueType={typedType}
             filter={filter}
-            fits={fits}
+            fits={offered}
             onSet={onSet}
           />
           <Button
@@ -393,7 +408,7 @@ function WhereLine({
 
   let body;
   // A saved filter is still shown, so that it can be removed.
-  const nothingToAdd = selectors.length === 0 && !options.steps.typedValues;
+  const nothingToAdd = !selectors?.length && !options.steps.typedValues;
   if (nothingToAdd && state.filters.length === 0) {
     body = (
       <p className="text-sm text-muted-foreground">

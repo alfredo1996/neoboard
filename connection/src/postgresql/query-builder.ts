@@ -75,38 +75,57 @@ function castOf(type: string | undefined): string | undefined {
     : undefined;
 }
 
-/** The largest and, rounded up, the smallest numbers a `real` holds. */
-const REAL_MAX = "3.4028235e38";
-const REAL_MIN = "1e-45";
+/**
+ * For each floating type: where PostgreSQL starts to round past its largest
+ * number (halfway to the next power of two), and, rounded up, the smallest
+ * number it holds.
+ */
+const FLOATS: Record<string, { over: string; tiny: string }> = {
+  real: { over: "340282356779733661637539395458142568448", tiny: "1e-45" },
+  "double precision": {
+    over: "1.797693134862315807937289714e308",
+    tiny: "5e-324",
+  },
+};
 
 /**
- * A selector's number as a `real`, without the "out of range" the cast raises:
- * past the type it is infinity, nearer to zero than it holds the smallest real.
+ * A selector's number for a floating column, without the "out of range" the
+ * cast raises: past the type it is infinity, nearer to zero than it holds the
+ * smallest number.
+ * ponytail: so that smallest number also equals anything nearer to zero; a
+ * type that tells them apart would take a second read of the parameter.
  */
-function realText(token: string): string {
+function floatText(token: string, type: string): string {
   const n = `${token}::numeric`;
+  const { over, tiny } = FLOATS[type];
   return [
     "CASE",
-    `WHEN ${n} > ${REAL_MAX} THEN 'Infinity'`,
-    `WHEN ${n} < -${REAL_MAX} THEN '-Infinity'`,
-    `WHEN ${n} <> 0 AND abs(${n}) < ${REAL_MIN} THEN (sign(${n}) * ${REAL_MIN})::text`,
+    `WHEN ${n} >= ${over} THEN 'Infinity'`,
+    `WHEN ${n} <= -${over} THEN '-Infinity'`,
+    `WHEN ${n} <> 0 AND abs(${n}) < ${tiny} THEN (sign(${n}) * ${tiny})::text`,
     `ELSE ${token}::text END`,
   ].join(" ");
 }
 
 /**
  * A selector's parameter read as `cast`. A number is read as `numeric`, which
- * compares with every integer and decimal type by value (a `real` column as
- * `real`), and text that is no number reads as null, so it matches no row (the
- * graph connector does the same) instead of raising. An instant on a `zoned`
- * column is the day it is in the session's zone; a plain day stays that day.
+ * compares with every integer and decimal type by value (a floating column of
+ * type `type` as that type), and text that is no number reads as null, so it
+ * matches no row (the graph connector does the same) instead of raising. An
+ * instant on a column with a time zone is the day it is in the session's zone;
+ * a plain day stays that day.
  */
-function readParam(cast: string, token: string, zoned: boolean): string {
+function readParam(cast: string, type: string, token: string): string {
   if (cast === "numeric" || cast === "real") {
-    const number = cast === "real" ? `(${realText(token)})` : token;
-    return `CASE WHEN ${token}::text ~ '${NUMBER_TEXT}' THEN ${number}::${cast} END`;
+    const float = type.toLowerCase();
+    const number = FLOATS[float]
+      ? `(${floatText(token, float)})::${float}`
+      : `${token}::numeric`;
+    return `CASE WHEN ${token}::text ~ '${NUMBER_TEXT}' THEN ${number} END`;
   }
-  if (cast === "date" && zoned) return `${token}::timestamptz::date`;
+  if (cast === "date" && /with time zone$/i.test(type)) {
+    return `${token}::timestamptz::date`;
+  }
   return `${token}::${cast}`;
 }
 
@@ -262,8 +281,7 @@ function filterTest(f: BuilderFilter, type: string): string {
     return comparison(column, f.op, cast, value);
   }
   const param = parameterToken(f.parameter);
-  const zoned = /with time zone$/i.test(type);
-  const read = readParam(cast, param, zoned);
+  const read = readParam(cast, type, param);
   const test = comparison(column, f.op, cast, read);
   // Cast in the null test too: a bare `$n IS NULL` leaves the type unknown.
   return `(${param}::text IS NULL OR ${test})`;

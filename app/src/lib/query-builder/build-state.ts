@@ -470,7 +470,7 @@ const KIND_WORD: Record<string, string> = {
 
 export function fittingSelectors(
   valueType: ValueType | undefined,
-  selectors: Selector[],
+  selectors: Selector[] = [],
 ) {
   const kinds = valueType ? FITS[valueType] : [];
   return {
@@ -525,7 +525,8 @@ function keptFields(steps: StepAnswer[], fields: FieldRef[]): FieldRef[] {
 /**
  * The state made valid against fresh options: a pick that names a step or a
  * field the path no longer offers is dropped, an empty one gets a default.
- * Never invents a filter.
+ * A filter is never invented and never dropped: one whose field left the Model
+ * stays, unfinished. A new path drops its own filters (the window).
  */
 export function reconcile(
   state: BuildState,
@@ -557,9 +558,6 @@ export function reconcile(
     next.group = f ? { step: last, field: f.field } : null;
   }
   if (shape === "fields") next.fields = keptFields(steps, state.fields);
-  next.filters = next.filters.filter(
-    (f) => !f.field || fieldAt(steps, f)?.filter,
-  );
   return next;
 }
 
@@ -572,19 +570,23 @@ export const sentValue = (type: ValueType, value: string) =>
 /**
  * The filter as the picks carry it, or null while it is unfinished: no
  * selector chosen, one that is gone from the dashboard or does not fit the
- * field, or a value that is empty or not one of the field's type.
+ * field, a field that can no longer be filtered, or a value that is empty or
+ * not one of the field's type. Without `selectors` there is no dashboard to
+ * ask, so a saved selector stands.
  */
 function filterPick(
   { step, field, op, parameter, value }: FilterDraft,
   path: StepAnswer[],
-  selectors: Selector[],
+  selectors: Selector[] | undefined,
 ): BuilderFilter | null {
-  const type = fieldAt(path, { step, field })?.valueType;
+  const found = fieldAt(path, { step, field });
+  if (!found?.filter) return null;
+  const type = found.valueType;
   if (parameter) {
-    const { fits } = fittingSelectors(type, selectors);
-    return fits.some((s) => s.name === parameter)
-      ? { step, field, op, parameter }
-      : null;
+    const stands =
+      !selectors ||
+      fittingSelectors(type, selectors).fits.some((s) => s.name === parameter);
+    return stands ? { step, field, op, parameter } : null;
   }
   const sent = type && value ? sentValue(type, value) : "";
   if (!type || !sent || typedValueProblem(type, sent)) return null;
@@ -595,7 +597,7 @@ function filterPick(
 export const isUnfinished = (
   state: BuildState,
   path: StepAnswer[] = [],
-  selectors: Selector[] = [],
+  selectors?: Selector[],
 ) => state.filters.some((f) => !filterPick(f, path, selectors));
 
 const SORTS: Record<SortKey, BuilderSort> = {
@@ -609,12 +611,12 @@ const SORTS: Record<SortKey, BuilderSort> = {
  * The picks for the state, or null while something is still to choose. An
  * unfinished filter is left out, so the preview shows the unfiltered rows;
  * "Use this query" waits for it. `steps` gives each field its type, and
- * `selectors` are the dashboard's.
+ * `selectors` are the dashboard's, absent where there is none.
  */
 export function toPicks(
   state: BuildState,
   steps: StepAnswer[] = [],
-  selectors: Selector[] = [],
+  selectors?: Selector[],
 ): BuilderPicks | null {
   const { path } = state;
   if (!path) return null;
