@@ -8,6 +8,7 @@ import {
   PICK_SPAN,
   assertServerPortsFree,
   isPortFree,
+  pickPortApartFrom,
   resolveServerPort,
   waitForServer,
 } from "../../app/e2e/server-port";
@@ -27,6 +28,24 @@ function hold(port = 0, host?: string): Promise<number> {
     });
   });
 }
+
+describe("pickPortApartFrom", () => {
+  // The first pick is not bound yet when the next one probes (#933).
+  it("skips a port already picked for this run, and records its own", () => {
+    const first = PICK_MIN + 0.5 * PICK_SPAN;
+    const taken = new Set([first]);
+    const draws = [0.5, 0.25];
+
+    const port = pickPortApartFrom(
+      taken,
+      () => draws.shift()!,
+      () => true,
+    );
+
+    expect(port).toBe(PICK_MIN + 0.25 * PICK_SPAN);
+    expect(taken).toEqual(new Set([first, port]));
+  });
+});
 
 describe("resolveServerPort", () => {
   it("unset: writes the picked port and its auto flag to env", () => {
@@ -139,7 +158,14 @@ describe("waitForServer", () => {
     await new Promise<void>((r) => srv.listen(0, r));
     const port = (srv.address() as net.AddressInfo).port;
     await expect(
-      waitForServer(port, new EventEmitter(), () => "", 5_000, () => true, 20),
+      waitForServer(
+        port,
+        new EventEmitter(),
+        () => "",
+        5_000,
+        () => true,
+        20,
+      ),
     ).resolves.toBeUndefined();
     srv.close();
   });
@@ -151,7 +177,14 @@ describe("waitForServer", () => {
     const port = (srv.address() as net.AddressInfo).port;
     const t0 = Date.now();
     await expect(
-      waitForServer(port, new EventEmitter(), () => "", 300, () => true, 20),
+      waitForServer(
+        port,
+        new EventEmitter(),
+        () => "",
+        300,
+        () => true,
+        20,
+      ),
     ).rejects.toThrow(`Port ${port} not available after 300ms`);
     expect(Date.now() - t0).toBeLessThan(2_000);
     sockets.forEach((s) => s.destroy());

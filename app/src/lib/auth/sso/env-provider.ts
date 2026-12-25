@@ -1,5 +1,6 @@
 import type { LoadedSsoProvider } from "./provider-loader";
 import type { UserRole } from "@/lib/db/schema";
+import { hasFeature } from "@/lib/features/registry";
 
 /**
  * Load a single OIDC provider from environment variables.
@@ -11,7 +12,7 @@ import type { UserRole } from "@/lib/db/schema";
  * require the enterprise edition.
  */
 export function loadEnvSsoProvider(): LoadedSsoProvider | null {
-  if (process.env.NEOBOARD_EDITION !== "enterprise") {
+  if (!hasFeature("sso")) {
     return null;
   }
 

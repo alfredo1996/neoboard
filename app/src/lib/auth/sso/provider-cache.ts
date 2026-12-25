@@ -1,6 +1,6 @@
-import { loadSsoProviders } from "./provider-loader";
+import { loadSsoProviders, type LoadedSsoProvider } from "./provider-loader";
 import { loadEnvSsoProvider } from "./env-provider";
-import type { LoadedSsoProvider } from "./provider-loader";
+import { hasFeature } from "@/lib/features/registry";
 
 const CACHE_TTL_MS = 60_000; // 1 minute
 
@@ -9,17 +9,25 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const cache = new Map<string, CacheEntry>();
+// On globalThis: a production build gives routes their own copy of this module,
+// and invalidating from one must reach the others (#1888, #2690).
+const shared = globalThis as typeof globalThis & {
+  __ssoProviderCache?: Map<string, CacheEntry>;
+};
+const cache = (shared.__ssoProviderCache ??= new Map<string, CacheEntry>());
 
 /**
  * Load SSO providers for a tenant with in-memory caching (60s TTL).
  * Merges the env-based provider (if configured) with DB-based providers.
  * Env provider comes first so it appears as the primary SSO button.
- * Falls back to empty array if the DB query fails.
+ * Falls back to the env provider alone if the DB query fails.
+ * The community edition has none, whatever the table holds (#2690).
  */
 export async function getCachedSsoProviders(
   tenantId: string,
 ): Promise<LoadedSsoProvider[]> {
+  if (!hasFeature("sso")) return [];
+
   const now = Date.now();
   const cached = cache.get(tenantId);
 

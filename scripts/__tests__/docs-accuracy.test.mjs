@@ -2073,36 +2073,26 @@ describe("no deploy page says the prod compose files drop MIGRATE_ON_START (#179
   });
 });
 
-describe("1.5 ships without the enterprise edition (#1845)", () => {
-  // The edition switch and the OIDC variables sat in both example env files
-  // and both prod compose files, and the site carried a full SSO setup guide
-  // — so a 1.5 install advertised an edition the release does not ship, and
-  // the one feature behind the switch is unfinished. The code stays and is
-  // dormant; the enterprise edition resumes in 1.11.
-  const SURFACES = [
-    "app/.env.example",
+describe("single sign-on is offered and documented again (#2690)", () => {
+  // #1845 took the edition switch, the OIDC variables and the SSO page out of
+  // 1.5, whose SSO was unfinished. They are back with the finished feature.
+  // app/.env.example is not pinned: agents may not edit .env files.
+  it.each([
     "docker/docker-compose.prod.yml",
     "docker/docker-compose.prod-full.yml",
-  ];
-
-  it.each(SURFACES)(
-    "%s offers no edition switch and no OIDC variable",
-    (path) => {
-      const text = readFileSync(join(ROOT, path), "utf8");
-      expect(text).not.toMatch(/NEOBOARD_EDITION/);
-      expect(text).not.toMatch(/OIDC_/);
-    },
-  );
-
-  it("publishes no SSO setup page", () => {
-    expect(existsSync(join(DOCS_ROOT, "security/sso.mdx"))).toBe(false);
+  ])("%s passes the edition and every OIDC variable the app reads", (path) => {
+    const text = readFileSync(join(ROOT, path), "utf8");
+    const read = readFileSync(
+      join(ROOT, "app/src/lib/env-config.ts"),
+      "utf8",
+    ).matchAll(/key: "(OIDC_\w+|NEOBOARD_EDITION)"/g);
+    for (const [, key] of read) expect(text).toContain(`${key}: \${${key}:-`);
   });
 
-  it("links to that page from nowhere", () => {
-    const linking = DOCS.filter(({ text }) => /\/security\/sso/.test(text)).map(
-      ({ path }) => path,
-    );
-    expect(linking).toEqual([]);
+  it("says who keeps a password and how to register the app", () => {
+    const page = readFileSync(join(DOCS_ROOT, "security/sso.mdx"), "utf8");
+    expect(page).toMatch(/single-tenant/i);
+    expect(page).toContain("Set BOOTSTRAP_ADMIN_EMAIL before you enforce");
   });
 });
 

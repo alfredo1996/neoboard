@@ -60,6 +60,22 @@ export function resolveServerPort(
   throw new Error("No free TEST_SERVER_PORT pair found after 100 tries");
 }
 
+/**
+ * One more port for this run, not among `taken`: an earlier pick is not bound
+ * yet, so a free-port probe alone can hand it out again (#933).
+ */
+export function pickPortApartFrom(
+  taken: Set<number>,
+  random: () => number = Math.random,
+  portFree: (port: number) => boolean = isPortFree,
+): number {
+  const port = resolveServerPort({} as NodeJS.ProcessEnv, random, (p) =>
+    taken.has(p) ? false : portFree(p),
+  );
+  taken.add(port);
+  return port;
+}
+
 /** Fail before spawn when the server port or its CDP port already has a listener. */
 export function assertServerPortsFree(
   port: number,

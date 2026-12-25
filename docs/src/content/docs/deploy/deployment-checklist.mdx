@@ -49,7 +49,7 @@ Choose one method to create the first admin:
 BOOTSTRAP_ADMIN_EMAIL=admin@example.com
 BOOTSTRAP_ADMIN_PASSWORD=<secure-password>
 ```
-The admin is created automatically on first start. Remove these vars after first boot.
+The admin is created automatically on first start. Remove `BOOTSTRAP_ADMIN_PASSWORD` after first boot, and `BOOTSTRAP_ADMIN_EMAIL` too unless you [enforce SSO](/security/sso#enforce-sso): that email is the one account that can still sign in with a password.
 
 **Option B: Bootstrap token**
 ```bash

@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CDP_OFFSET, resolveServerPort } from "./e2e/server-port";
+import {
+  CDP_OFFSET,
+  pickPortApartFrom,
+  resolveServerPort,
+} from "./e2e/server-port";
 
 // One source for the run's port (#1880): an explicit TEST_SERVER_PORT, else a
 // free one picked here and written to the env. Playwright evaluates this file
@@ -13,6 +17,16 @@ if (/--project(?:=|\s)serial\b/.test(process.argv.join(" "))) {
   process.env.E2E_SERIAL = "1";
 }
 const SERIAL_SELECTED = !!process.env.E2E_SERIAL;
+
+// `--project=enterprise` (#933): a second server in enterprise mode, and the
+// port its mock identity provider listens on. Both picked here, as the server
+// port is, so global setup and the specs read the same values.
+if (/--project(?:=|\s)enterprise\b/.test(process.argv.join(" "))) {
+  const taken = new Set([serverPort]);
+  process.env.E2E_ENTERPRISE_PORT ??= String(pickPortApartFrom(taken));
+  process.env.E2E_OIDC_PORT ??= String(pickPortApartFrom(taken));
+}
+const ENTERPRISE_PORT = process.env.E2E_ENTERPRISE_PORT;
 
 /** Nextcov coverage config — read by loadNextcovConfig() in global-setup/teardown. */
 export const nextcov: import("nextcov").NextcovConfig = {
@@ -97,7 +111,8 @@ export default defineConfig({
       name: "chromium",
       // *.serial.spec.ts flips deployment-wide state (#2416) and runs alone,
       // in its own invocation (`--project=serial`) after this project ends.
-      testIgnore: "**/*.serial.spec.ts",
+      // e2e/enterprise/ needs the enterprise server (`--project=enterprise`).
+      testIgnore: ["**/*.serial.spec.ts", "**/enterprise/**"],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 1024 },
@@ -117,6 +132,21 @@ export default defineConfig({
             use: {
               ...devices["Desktop Chrome"],
               viewport: { width: 1280, height: 1024 },
+            },
+          },
+        ]
+      : []),
+    // By name only, as serial is: it signs users up and turns password
+    // sign-in off on its own server, against the shared database.
+    ...(ENTERPRISE_PORT
+      ? [
+          {
+            name: "enterprise",
+            testMatch: "**/enterprise/*.spec.ts",
+            use: {
+              ...devices["Desktop Chrome"],
+              viewport: { width: 1280, height: 1024 },
+              baseURL: `http://localhost:${ENTERPRISE_PORT}`,
             },
           },
         ]

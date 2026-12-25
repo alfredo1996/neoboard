@@ -100,9 +100,20 @@ vi.mock("@neoboard/components", async () => ({
       {loading ? loadingText : children}
     </button>
   ),
+  Button: ({
+    variant: _variant,
+    ...props
+  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string }) => (
+    <button {...props} />
+  ),
   PasswordInput: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <input type="password" {...props} />
   ),
+}));
+
+const mockSsoOptions = vi.fn();
+vi.mock("@/lib/auth/sso/policy", () => ({
+  getSsoLoginOptions: () => mockSsoOptions(),
 }));
 
 /* ---------- import under test ---------- */
@@ -116,6 +127,104 @@ async function renderPage(params: Record<string, string> = {}) {
 }
 
 /* ---------- tests ---------- */
+
+const TWO = [
+  { id: "sso-env-oidc", name: "Company" },
+  { id: "sso-abc", name: "Partner" },
+];
+const sso = (providers = TWO, enforceSso = false) =>
+  mockSsoOptions.mockResolvedValue({ providers, enforceSso });
+beforeEach(() => sso([]));
+
+describe("LoginPage single sign-on (#2690)", () => {
+  const ssoNames = () =>
+    screen
+      .queryAllByRole("button", { name: /^Sign in with / })
+      .map((b) => b.textContent);
+
+  it("shows one button per provider, in order, then the password form", async () => {
+    sso();
+    await renderPage();
+
+    expect(ssoNames()).toEqual([
+      "Sign in with Company",
+      "Sign in with Partner",
+    ]);
+    expect(screen.getByText("or with email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+  });
+
+  it("shows no button and no divider without a provider", async () => {
+    await renderPage();
+
+    expect(ssoNames()).toEqual([]);
+    expect(screen.queryByText("or with email")).not.toBeInTheDocument();
+  });
+
+  it("starts the provider's flow and keeps callbackUrl", async () => {
+    sso();
+    mockSignIn.mockResolvedValue(undefined);
+    await renderPage({ callbackUrl: "/abc/edit" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign in with Partner" }),
+    );
+
+    expect(mockSignIn).toHaveBeenCalledWith("sso-abc", {
+      redirectTo: "/abc/edit",
+    });
+  });
+
+  it("under Enforce SSO hides the form until the link is used, and offers no sign-up", async () => {
+    sso(TWO, true);
+    await renderPage();
+
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign up" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign in with a password" }),
+    );
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+  });
+
+  it.each([
+    ["AccessDenied", /not allowed to sign in/i],
+    ["OAuthCallbackError", /identity provider reported an error/i],
+    ["OAuthAccountNotLinked", /already exists/i],
+    ["<script>constructor", /sign-in failed/i],
+    ["constructor", /sign-in failed/i],
+    ["CredentialsSignin", /^sign-in failed/i],
+  ])("?error=%s shows fixed text", async (error, text) => {
+    sso();
+    await renderPage({ error });
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(text);
+    expect(alert).not.toHaveTextContent(error);
+  });
+
+  it("says nothing about ?error= without a provider", async () => {
+    await renderPage({ error: "AccessDenied" });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each(["Sign in with Company", "Sign in"])(
+    'clears the ?error= alert on "%s"',
+    async (button) => {
+      sso();
+      mockSignIn.mockResolvedValue(undefined);
+      await renderPage({ error: "AccessDenied" });
+      await userEvent.type(screen.getByLabelText("Email"), "a@example.com");
+      await userEvent.type(screen.getByLabelText("Password"), "password123");
+
+      await userEvent.click(screen.getByRole("button", { name: button }));
+
+      expect(screen.queryByText(/not allowed to sign in/i)).toBeNull();
+    },
+  );
+});
 
 describe("LoginPage", () => {
   beforeEach(() => {

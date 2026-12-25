@@ -138,7 +138,7 @@ const BASELINE = {
   "navigation.spec.ts": { role: 2 },
   "new-charts.spec.ts": { role: 55, text: 6 },
   "page-tabs-overflow.spec.ts": { role: 10, text: 5 },
-  "pages/auth.ts": { role: 3 },
+  "pages/auth.ts": { role: 2 },
   "param-defaults.spec.ts": { role: 7, text: 1 },
   "parameter-types.spec.ts": { role: 5, text: 3 },
   "parameter-url-sync.spec.ts": { role: 3 },

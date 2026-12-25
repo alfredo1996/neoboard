@@ -63,9 +63,11 @@ export default async function globalTeardown() {
     console.log("✅ E2E coverage reports written");
   }
 
-  // ── Stop the Next.js server we started in globalSetup ───────────────────
-  if (fs.existsSync(SERVER_PID_FILE)) {
-    const pid = parseInt(fs.readFileSync(SERVER_PID_FILE, "utf-8"), 10);
+  // ── Stop the Next.js servers we started in globalSetup ──────────────────
+  const pids = fs.existsSync(SERVER_PID_FILE)
+    ? fs.readFileSync(SERVER_PID_FILE, "utf-8").split("\n").filter(Boolean)
+    : [];
+  for (const pid of pids.map(Number)) {
     try {
       // Kill the detached process group (negative PID kills the group).
       process.kill(-pid, "SIGTERM");

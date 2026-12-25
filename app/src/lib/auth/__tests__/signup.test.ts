@@ -320,3 +320,34 @@ describe("signup", () => {
     expect(res.success).toBe(true);
   });
 });
+
+describe("signup under Enforce SSO (#2690)", () => {
+  it("refuses every sign-up, the first admin included", async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.doMock("@/lib/db", () => ({ db: mockDb }));
+    vi.doMock("next/headers", () => ({
+      headers: async () => new Headers({ "x-forwarded-for": "sso-test" }),
+    }));
+    vi.doMock("@/lib/auth/sso/policy", () => ({
+      isSsoEnforced: async () => true,
+    }));
+    const { signup } = await import("../signup");
+
+    const result = await signup(
+      makeForm({
+        name: "Eve",
+        email: "eve@example.com",
+        password: "password123",
+      }),
+    );
+
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringMatching(/single sign-on/i),
+    });
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(mockDb.transaction).not.toHaveBeenCalled();
+    vi.doUnmock("@/lib/auth/sso/policy");
+  });
+});
