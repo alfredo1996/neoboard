@@ -66,7 +66,7 @@ const {
     mockInsertValues,
     mockDeleteWhere,
     loggedEvents,
-    captured: { adapter: null as unknown },
+    captured: { adapter: null as unknown, pages: null as unknown },
     mockUpdateSet: vi.fn(),
     sso: {
       claimMappings: null as null | { claimKey: string },
@@ -108,6 +108,7 @@ vi.mock("next-auth", () => ({
       callbacks.session = config.callbacks.session;
       callbacks.signIn = config.callbacks.signIn;
       captured.adapter = config.adapter;
+      captured.pages = config.pages;
       events.signOut = config.events?.signOut ?? null;
       authorize.fn = config.providers[0].authorize;
     };
@@ -449,6 +450,36 @@ describe("email case (#2001)", () => {
 });
 
 // The bare Drizzle adapter finds and creates users with no tenant (#2018).
+describe("pages", () => {
+  it("lands a refused or failed SSO sign-in on /login with its reason", () => {
+    expect(captured.pages).toEqual({ signIn: "/login", error: "/login" });
+  });
+});
+
+// An SSO user may have no password to change, so the gate on the database flag
+// is for password sessions only (#2690).
+describe("forced password change and SSO (#2690)", () => {
+  it.each([
+    ["sso-env-oidc", false],
+    ["credentials", true],
+  ])(
+    "a sign-in by %s is gated: %s, and stays so on refresh",
+    async (provider, gated) => {
+      mockDbRows([{ disabledAt: null, forcePasswordChange: true }]);
+
+      const token = await callbacks.jwt({
+        token: {},
+        user: { id: "u1", forcePasswordChange: true },
+        account: { provider },
+      });
+      expect(token.forcePasswordChange).toBe(gated);
+
+      const next = await callbacks.jwt({ token });
+      expect(next.forcePasswordChange).toBe(gated);
+    },
+  );
+});
+
 describe("adapter", () => {
   it("is the one scoped to this deployment's tenant", () => {
     expect(captured.adapter).toMatchObject({ scopedTo: "test-tenant" });

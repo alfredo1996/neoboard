@@ -66,7 +66,7 @@ An admin can add up to five more providers under **Settings → Authentication**
 
 Admin wins over Creator, and Creator over Reader, when a user matches more than one. Reader cannot write.
 
-- **With a claim mapping** (`OIDC_CLAIM_KEY`, or the claim key in Settings), the identity provider sets the role on every sign-in, from the first one. A role changed on the Users page is replaced at the next sign-in. A user who matches no value gets the default role.
+- **With a claim mapping** (`OIDC_CLAIM_KEY`, or the claim key in Settings), the identity provider sets the role on every sign-in, from the first one, and write access with it: on for Admin and Creator, off for Reader. A role or write access changed on the Users page is replaced at the next sign-in. A user who matches no value gets the default role.
 - **Without a claim mapping**, a new user gets the default role at the first sign-in, and you manage it on the Users page afterwards.
 
 The claim must be in the ID token.
@@ -86,6 +86,8 @@ One account can still use that link: the one whose email is `BOOTSTRAP_ADMIN_EMA
 
 Sessions that started with a password stay valid until they expire (see `SESSION_MAX_AGE` in [Configuration](/deploy/configuration)). API keys are not password sign-in and keep working.
 
+A session started by single sign-on is never asked to change its password, even if the account has **Force password change** on.
+
 ## Signing out
 
 Signing out ends the NeoBoard session only. The session at your identity provider stays open. To stop someone using NeoBoard, remove them from the client at the identity provider and disable their account on the Users page.
@@ -98,4 +100,4 @@ The sign-in page says why.
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Your account is not allowed to sign in  | Auto-provision is off and the user has no account, or the account is disabled.                       |
 | The identity provider reported an error | The provider refused the request, or the user cancelled.                                             |
-| Single sign-on failed                   | Anything else, such as a wrong client secret, issuer or redirect URI. The server log has the detail. |
+| Sign-in failed                          | Anything else, such as a wrong client secret, issuer or redirect URI. The server log has the detail. |

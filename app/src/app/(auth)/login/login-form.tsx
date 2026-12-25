@@ -47,7 +47,8 @@ export function LoginForm({
   ssoError,
 }: LoginFormProps) {
   const router = useRouter();
-  const [error, setError] = useState("");
+  // Seeded with the SSO refusal, so the next attempt clears it.
+  const [error, setError] = useState(ssoError ?? "");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(!enforceSso);
   // Until React attaches onSubmit, a click runs the browser's NATIVE form
@@ -125,9 +126,9 @@ export function LoginForm({
           </AlertDescription>
         </Alert>
       )}
-      {(error || ssoError) && (
+      {error && (
         <Alert variant="destructive">
-          <AlertDescription>{error || ssoError}</AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
@@ -166,6 +167,8 @@ export function LoginForm({
               name="email"
               type="email"
               autoComplete="email"
+              // Mounted by the "with a password" link, which then vanishes.
+              autoFocus={enforceSso}
               required
               placeholder="you@example.com"
             />

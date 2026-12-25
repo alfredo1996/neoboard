@@ -12,6 +12,7 @@ const { mockDb, base } = vi.hoisted(() => ({
     createUser: vi.fn(async (user: Record<string, unknown>) => user),
     getUserByEmail: vi.fn(),
     getUserByAccount: vi.fn(),
+    getUser: vi.fn(),
     linkAccount: vi.fn(),
   },
 }));
@@ -19,6 +20,9 @@ vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => base }));
 
 import { tenantScopedAdapter } from "../tenant-adapter";
+// Not a public export: the installed function, so an upgrade that changes how
+// it links accounts fails here.
+import { handleLoginOrRegister } from "../../../../../node_modules/@auth/core/lib/actions/callback/handle-login.js";
 
 // The Drizzle adapter finds users by email or by linked account alone and
 // creates them with no tenant, so an SSO sign-in could link to, or land in,
@@ -99,6 +103,38 @@ describe("tenantScopedAdapter (#2018)", () => {
       ...user,
       tenantId: "tenant-b",
     });
+  });
+
+  // @auth/core asks for the user of whatever session cookie came along, even a
+  // revoked one, without the jwt callback, and links the new identity to it.
+  it("links a new identity to its own user, not to the cookie's", async () => {
+    const bob = { id: "bob", email: "bob@x.com" };
+    base.getUser.mockResolvedValue({ id: "alice", email: "alice@x.com" });
+    mockDb.select
+      .mockReturnValueOnce(makeSelectChain([])) // no linked account
+      .mockReturnValueOnce(makeSelectChain([bob]));
+
+    const result = await handleLoginOrRegister(
+      "alices-cookie",
+      bob,
+      { type: "oidc", provider: "sso-p1", providerAccountId: "bob-sub" },
+      {
+        adapter: tenantScopedAdapter("tenant-b"),
+        jwt: { decode: async () => ({ sub: "alice" }) },
+        events: {},
+        session: { strategy: "jwt" },
+        cookies: { sessionToken: { name: "session" } },
+        provider: {
+          allowDangerousEmailAccountLinking: true,
+          account: () => ({}),
+        },
+      } as unknown as Parameters<typeof handleLoginOrRegister>[3],
+    );
+
+    expect(result.user).toEqual(bob);
+    expect(base.linkAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "bob" }),
+    );
   });
 
   it("keeps the adapter's other methods", () => {

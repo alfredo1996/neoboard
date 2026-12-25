@@ -26,6 +26,8 @@ declare module "next-auth/jwt" {
     canWrite?: boolean;
     tenantId?: string;
     forcePasswordChange?: boolean;
+    /** Signed in by SSO, which the password-change gate skips (#2690). */
+    sso?: boolean;
     /** The session's own id, which sign-out revokes (#2138). */
     sid?: string;
     /** Sign-in time (ms), which a password change compares against (#2160). */

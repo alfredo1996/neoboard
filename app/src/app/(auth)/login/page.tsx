@@ -28,7 +28,8 @@ const SSO_ERRORS = new Map([
 const ssoErrorText = (code: string | undefined) =>
   code &&
   (SSO_ERRORS.get(code) ??
-    "Single sign-on failed. Please try again or contact your administrator.");
+    // Not every other code is SSO's: CredentialsSignin lands here too.
+    "Sign-in failed. Please try again or contact your administrator.");
 
 // A server component, so the first paint is the final layout (#2169).
 export default async function LoginPage({
@@ -43,7 +44,10 @@ export default async function LoginPage({
       registrationEnabled={!enforceSso && isRegistrationEnabled()}
       ssoProviders={providers}
       enforceSso={enforceSso}
-      ssoError={ssoErrorText(first(params.error))}
+      // Without a provider there is no single sign-on to have failed.
+      ssoError={
+        providers.length > 0 ? ssoErrorText(first(params.error)) : undefined
+      }
     />
   );
 }

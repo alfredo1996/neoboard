@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CDP_OFFSET, resolveServerPort } from "./e2e/server-port";
+import {
+  CDP_OFFSET,
+  pickPortApartFrom,
+  resolveServerPort,
+} from "./e2e/server-port";
 
 // One source for the run's port (#1880): an explicit TEST_SERVER_PORT, else a
 // free one picked here and written to the env. Playwright evaluates this file
@@ -18,12 +22,9 @@ const SERIAL_SELECTED = !!process.env.E2E_SERIAL;
 // port its mock identity provider listens on. Both picked here, as the server
 // port is, so global setup and the specs read the same values.
 if (/--project(?:=|\s)enterprise\b/.test(process.argv.join(" "))) {
-  process.env.E2E_ENTERPRISE_PORT ??= String(
-    resolveServerPort({} as NodeJS.ProcessEnv),
-  );
-  process.env.E2E_OIDC_PORT ??= String(
-    resolveServerPort({} as NodeJS.ProcessEnv),
-  );
+  const taken = new Set([serverPort]);
+  process.env.E2E_ENTERPRISE_PORT ??= String(pickPortApartFrom(taken));
+  process.env.E2E_OIDC_PORT ??= String(pickPortApartFrom(taken));
 }
 const ENTERPRISE_PORT = process.env.E2E_ENTERPRISE_PORT;
 

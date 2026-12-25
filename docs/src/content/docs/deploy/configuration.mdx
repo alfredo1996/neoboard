@@ -69,7 +69,7 @@ Startup validation fails fast if any of these is missing or malformed — you ge
 | `SETTINGS_LOCKED` | Comma-separated settings an admin cannot change in Settings → System (for example `REGISTRATION_ENABLED,LOG_LEVEL`) | unset |
 | `REGISTRATION_ENABLED` | Allow open signup. Closed by default — only the first-user bootstrap works when unset | `false` |
 | `ADMIN_BOOTSTRAP_TOKEN` | One-time token for creating the first admin via `/signup` | unset |
-| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | Create the first admin automatically on first boot (dev/demo convenience) | unset |
+| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | Create the first admin automatically on first boot (dev/demo convenience). The email also keeps password sign-in under [Enforce SSO](/security/sso#enforce-sso) | unset |
 
 ### Security
 

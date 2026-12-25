@@ -303,14 +303,17 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
           return true;
         },
 
-        async jwt({ token, user }) {
+        async jwt({ token, user, account }) {
           if (user) {
             token.id = user.id;
             token.role = user.role;
+            token.sso = account?.provider.startsWith("sso-") ?? false;
             token.canWrite = (user as { canWrite?: boolean }).canWrite ?? true;
             token.forcePasswordChange =
-              (user as { forcePasswordChange?: boolean }).forcePasswordChange ??
-              false;
+              !token.sso &&
+              ((user as { forcePasswordChange?: boolean })
+                .forcePasswordChange ??
+                false);
             token.tenantId =
               (user as { tenantId?: string }).tenantId ?? resolveTenantId();
           }
@@ -362,7 +365,9 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
               }
               token.role = dbUser.role;
               token.canWrite = dbUser.canWrite;
-              token.forcePasswordChange = dbUser.forcePasswordChange;
+              // An SSO user may have no password to change (#2690).
+              token.forcePasswordChange =
+                !token.sso && dbUser.forcePasswordChange;
               token.name = dbUser.name;
               token.tenantId = dbUser.tenantId;
             } catch {

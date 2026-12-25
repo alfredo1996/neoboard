@@ -8,8 +8,9 @@ import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
  * The Drizzle adapter, scoped to one tenant (#2018). Its own user lookups
  * match on the email or the linked account alone, and its insert sets no
  * tenant, so an SSO sign-in could link to, or be created in, another tenant's
- * user with the same address. A sign-in reaches user rows only through these
- * three methods; the rest are the adapter's own.
+ * user with the same address. A sign-in reaches user rows only through
+ * createUser, getUserByEmail, getUserByAccount and getUser; the rest are the
+ * adapter's own.
  */
 export function tenantScopedAdapter(tenantId: string): Adapter {
   const base = DrizzleAdapter(db, {
@@ -23,6 +24,10 @@ export function tenantScopedAdapter(tenantId: string): Adapter {
     createUser: (user) =>
       // AdapterUser has no tenantId; the users table does.
       base.createUser!({ ...user, tenantId } as AdapterUser),
+    // @auth/core asks this for the user of any session cookie on a callback,
+    // skipping the jwt callback's revocation check, and links the new identity
+    // to the answer. Its only other caller is WebAuthn, which we do not use.
+    getUser: async () => null,
     async getUserByEmail(email) {
       const [user] = await db
         .select()

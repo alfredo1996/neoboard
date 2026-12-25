@@ -185,14 +185,16 @@ describe("LoginPage single sign-on (#2690)", () => {
       screen.getByRole("button", { name: "Sign in with a password" }),
     );
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveFocus();
   });
 
   it.each([
     ["AccessDenied", /not allowed to sign in/i],
     ["OAuthCallbackError", /identity provider reported an error/i],
     ["OAuthAccountNotLinked", /already exists/i],
-    ["<script>constructor", /single sign-on failed/i],
-    ["constructor", /single sign-on failed/i],
+    ["<script>constructor", /sign-in failed/i],
+    ["constructor", /sign-in failed/i],
+    ["CredentialsSignin", /^sign-in failed/i],
   ])("?error=%s shows fixed text", async (error, text) => {
     sso();
     await renderPage({ error });
@@ -201,6 +203,27 @@ describe("LoginPage single sign-on (#2690)", () => {
     expect(alert).toHaveTextContent(text);
     expect(alert).not.toHaveTextContent(error);
   });
+
+  it("says nothing about ?error= without a provider", async () => {
+    await renderPage({ error: "AccessDenied" });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each(["Sign in with Company", "Sign in"])(
+    'clears the ?error= alert on "%s"',
+    async (button) => {
+      sso();
+      mockSignIn.mockResolvedValue(undefined);
+      await renderPage({ error: "AccessDenied" });
+      await userEvent.type(screen.getByLabelText("Email"), "a@example.com");
+      await userEvent.type(screen.getByLabelText("Password"), "password123");
+
+      await userEvent.click(screen.getByRole("button", { name: button }));
+
+      expect(screen.queryByText(/not allowed to sign in/i)).toBeNull();
+    },
+  );
 });
 
 describe("LoginPage", () => {
