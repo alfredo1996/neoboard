@@ -88,7 +88,8 @@ describe("the skills describe how we work now (#2196)", () => {
     expect(pr).toContain("mergeStateStatus"); // CLEAN, read live
     expect(pr).toContain("--match-head-commit"); // the head CI tested
     // #2184: retries: 1 hides a test that failed its first attempt.
-    expect(pr).toMatch(/grep[^\n]*✘/);
+    expect(pr).toMatch(/awk[^\n]*✘[^\n]*passed lines read/); // an unread log shows as 0
+    expect(pr).toContain("gh api --allow-escape-sequences"); // else gh 2.108 prints no log
     expect(pr).toContain("Quality Gate");
   });
 
@@ -339,7 +340,9 @@ describe("only the reviewer builds the code graph in a worktree (owner, 2026-10-
 
   it("the implementer is still sent to the graph first, with a command that works in a worktree", () => {
     expect(implementer).toContain("code graph first");
-    expect(implementer).toContain("--graph <main checkout>/graphify-out/graph.json");
+    expect(implementer).toContain(
+      "--graph <main checkout>/graphify-out/graph.json",
+    );
   });
 
   it("the rule says which graph a worktree asks, and who keeps the main one fresh", () => {
@@ -463,7 +466,9 @@ describe("the reviewer asks for direct callers, and grep keeps the count", () =>
   const reviewer = read(".claude/agents/adversarial-reviewer.md");
 
   it("names the direct-callers form of graphify affected", () => {
-    expect(reviewer).toContain('graphify affected "<fn>()" --depth 1 --relation calls');
+    expect(reviewer).toContain(
+      'graphify affected "<fn>()" --depth 1 --relation calls',
+    );
   });
 
   it("keeps grep as the exact count", () => {
