@@ -3,9 +3,15 @@ import type { Selector } from "./build-state";
 
 const NAME = /^\w+$/;
 
-/** A cascading select sends one value, as a select does. */
-const selectorKind = (type: unknown) => {
+/**
+ * A cascading select sends one value, as a select does. A date selector by
+ * month or by year sends no day, so it is a kind of its own.
+ */
+const selectorKind = (type: unknown, granularity: unknown) => {
   if (typeof type !== "string") return "select";
+  if (type === "date" && (granularity === "month" || granularity === "year")) {
+    return `date-${granularity}`;
+  }
   return type === "cascading-select" ? "select" : type;
 };
 
@@ -13,7 +19,7 @@ const selectorKind = (type: unknown) => {
 function selectorOf(w: DashboardWidget): Selector | undefined {
   if (w.chartType !== "parameter-select") return undefined;
   const opts = (w.settings?.chartOptions ?? {}) as Record<string, unknown>;
-  const { parameterName, parameterType } = opts;
+  const { parameterName, parameterType, granularity } = opts;
   if (typeof parameterName !== "string" || !NAME.test(parameterName)) {
     return undefined;
   }
@@ -21,18 +27,20 @@ function selectorOf(w: DashboardWidget): Selector | undefined {
   return {
     name: parameterName,
     title: typeof title === "string" && title ? title : parameterName,
-    kind: selectorKind(parameterType),
+    kind: selectorKind(parameterType, granularity),
   };
 }
 
 /**
  * The dashboard's selector widgets, as a filter may name them (#2664). A name
  * the builder cannot write as `$param_<name>` is left out, and a selector the
- * dashboard holds twice appears once.
+ * dashboard holds twice appears once. Without a layout (the Widget Library)
+ * they are unknown, not none.
  */
 export function collectSelectors(layout: DashboardLayoutV2 | undefined) {
+  if (!layout) return undefined;
   const seen = new Map<string, Selector>();
-  for (const page of layout?.pages ?? []) {
+  for (const page of layout.pages) {
     for (const w of page.widgets) {
       const s = selectorOf(w);
       if (s && !seen.has(s.name)) seen.set(s.name, s);

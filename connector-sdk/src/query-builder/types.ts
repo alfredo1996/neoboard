@@ -3,8 +3,11 @@
  * optional contract a connector implements to turn them into query text.
  *
  * Nothing here is a query. A pick names things in the connection's Model (an
- * entity, a relationship, a field) and, for a filter, a dashboard parameter by
- * NAME. No value ever travels in a pick, so none can reach query text.
+ * entity, a relationship, a field) and, for a filter, either a dashboard
+ * parameter by NAME or a value typed by the creator, as text (#2837). A typed
+ * value is the only value that reaches query text, and only a connector's
+ * builder may write it there: it checks the value's type (`typedValueProblem`)
+ * and quotes it itself, for its own language.
  */
 
 import type { SchemaTerm } from "../schema/terms";
@@ -55,11 +58,14 @@ export type Measure =
   | { fn: "count"; step: number }
   | { fn: Exclude<MeasureFn, "count">; step: number; field: string };
 
-export interface BuilderFilter extends FieldRef {
-  op: FilterOp;
+/** What a filter compares its field with: a selector or a typed value. */
+export type FilterTarget =
   /** A dashboard parameter's name, `[A-Za-z0-9_]+`; written as `$param_<name>`. */
-  parameter: string;
-}
+  | { parameter: string; value?: undefined }
+  /** A typed value, as text so a long number keeps its digits. */
+  | { value: string; parameter?: undefined };
+
+export type BuilderFilter = FieldRef & { op: FilterOp } & FilterTarget;
 
 export interface BuilderSort {
   by: "measure" | "group";
@@ -88,6 +94,11 @@ export interface BuilderSteps {
   /** Follow relationships (a path longer than the start entity). */
   follow: boolean;
   filter: boolean;
+  /**
+   * `build` can write a filter's typed value, checked and quoted. Absent means
+   * no: only selectors are offered and a typed value is refused (#2837).
+   */
+  typedValues?: boolean;
   /** The measures it can write; `count` included when it counts. */
   measures: MeasureFn[];
   /** Return the path itself (graph elements). */
@@ -126,8 +137,9 @@ export interface StepOptions {
  * The optional builder of a connector (#1696). It declares what it can build
  * and writes every clause itself: its identifiers quoted for its language, one
  * alias per step, the cast of a filter's parameter to the field's type, the
- * parameter as `$param_<name>`. NeoBoard infers nothing from a key, a type or
- * a language.
+ * parameter as `$param_<name>` and, with `typedValues`, the quoted value. A
+ * date compares by whole day (`dayRange`). NeoBoard infers nothing from a key,
+ * a type or a language.
  */
 export interface QueryBuilder {
   steps: BuilderSteps;

@@ -103,6 +103,7 @@ Rules:
 
 - NEVER modify or wrap user queries. Safety is enforced at the driver/transaction level.
 - ALWAYS use parameterized queries. NEVER interpolate user input into query strings.
+  Exception (#2837): only a connector's query builder may write a typed value into query text, after checking its type and quoting it itself.
 - PostgreSQL read-only: `BEGIN READ ONLY` transactions for non-Form widgets.
 - Neo4j read-only: session access modes.
 - Row limits: cursor/stream consumption with MAX_ROWS+1 pattern. Never add LIMIT to user queries.

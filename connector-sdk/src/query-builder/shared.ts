@@ -76,6 +76,28 @@ export const FILTER_OPERATORS: Record<FilterOp, string> = {
   ">=": ">=",
 };
 
+/**
+ * A comparison with a whole day (#2837): `from` is the day and `to` the next
+ * one, both written by the connector. The field stays bare, so an index still
+ * works, and a row with no value matches none of them, `!=` included.
+ */
+export function dayRange(
+  op: FilterOp,
+  field: string,
+  from: string,
+  to: string,
+): string {
+  const ranges: Record<FilterOp, string> = {
+    "=": `(${field} >= ${from} AND ${field} < ${to})`,
+    "!=": `(${field} < ${from} OR ${field} >= ${to})`,
+    "<": `${field} < ${from}`,
+    "<=": `${field} < ${to}`,
+    ">": `${field} >= ${to}`,
+    ">=": `${field} >= ${from}`,
+  };
+  return ranges[op];
+}
+
 /** ` LIMIT n`, or nothing. */
 export const limitClause = (rows: number | undefined): string =>
   rows === undefined ? "" : ` LIMIT ${rows}`;

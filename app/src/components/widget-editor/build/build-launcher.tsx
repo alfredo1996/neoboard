@@ -19,7 +19,7 @@ export interface BuildLauncherProps {
   readonly chartType: string;
   /** The widget's own Database; "" runs on the connection's default. */
   readonly database: string;
-  readonly selectors: Selector[];
+  readonly selectors: Selector[] | undefined;
 }
 
 /** Does the Build button show at all? A connector without a builder shows none. */

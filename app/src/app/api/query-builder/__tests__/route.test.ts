@@ -398,3 +398,73 @@ describe("a connection whose structure cannot be read", () => {
     expect((await ask({ action: "build", picks: picks() })).status).toBe(502);
   });
 });
+
+describe("action: build with a typed value (#2837)", () => {
+  const typed: QueryBuilder = {
+    ...make({ ...FULL, typedValues: true }, "typed"),
+    options: (path, terms) =>
+      make(FULL, "typed")
+        .options(path, terms)
+        .map((s) => ({
+          ...s,
+          fields: s.fields.map((f) => ({ ...f, valueType: "text" as const })),
+        })),
+  };
+  beforeAll(() => {
+    registerConnector({ ...base("stub-typed"), queryBuilder: typed });
+    registerConnector({
+      ...base("stub-selectors"),
+      queryBuilder: { ...typed, steps: FULL },
+    });
+  });
+
+  const build = async (type: string, value: unknown) => {
+    m.model.mockResolvedValue(model(type));
+    const res = await ask({
+      action: "build",
+      picks: {
+        shape: "measure",
+        path: { start: "Shop", steps: [] },
+        measure: { fn: "count", step: 0 },
+        filters: [{ step: 0, field: "city", op: "=", value }],
+      },
+    });
+    return { status: res.status, body: JSON.stringify(await res.json()) };
+  };
+
+  it("builds with a value the connector declares it can write", async () => {
+    expect((await build("stub-typed", "Turin")).status).toBe(200);
+  });
+
+  it.each([
+    [
+      "of the wrong type",
+      "stub-typed",
+      "secret-" + "x".repeat(500),
+      "at most 500 characters",
+    ],
+    ["holding $param_", "stub-typed", "secret $param_a", "cannot hold"],
+    [
+      "for a connector with no typed values",
+      "stub-selectors",
+      "secret",
+      "cannot filter by a typed value",
+    ],
+    ["that is not text", "stub-typed", 7, "a value is text"],
+  ])(
+    "answers 400 for a value %s, logging and echoing nothing of it",
+    async (_n, type, value, message) => {
+      const logged = (["log", "info", "warn", "error", "debug"] as const).map(
+        (k) => vi.spyOn(console, k),
+      );
+      const res = await build(type, value);
+      expect(res.status).toBe(400);
+      expect(res.body).toContain(message);
+      expect(res.body).not.toContain("secret");
+      for (const spy of logged) {
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+      }
+    },
+  );
+});

@@ -29,6 +29,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./values": {
+      "types": "./dist/query-builder/values.d.ts",
+      "import": "./dist/query-builder/values.js"
     }
   },
   "files": [

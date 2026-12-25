@@ -1235,7 +1235,10 @@ const SPEC = {
           "Not for a reader (#1696). `action: options` answers what the connection's connector can build (`steps`), the visible entities to " +
           "start from, what can be followed from the end of `path` and the fields each step of it offers; `action: build` answers the query " +
           "text for `picks`. Every picked name must be in the caller's visible Model for this connection; the steps and fields must be " +
-          "what the connector declares. A filter names a dashboard parameter by name (`[A-Za-z0-9_]+`) and never carries a value; names " +
+          "what the connector declares. A filter holds exactly one of `parameter` (a dashboard parameter's name, `[A-Za-z0-9_]+`) or " +
+          "`value` (text, at most 500 characters: a number with a point for decimals, a text without NUL or `$param_`, a day `YYYY-MM-DD`, " +
+          "`true` or `false`, as the field's `valueType` says). A value is refused (400) unless `steps.typedValues` is true; the connector " +
+          "checks it again and quotes it into the text. A date compares by whole day. Names " +
           "holding `$param_` are not offered and are refused. A connection whose connector has no query builder is refused (400). " +
           "Reads no rows: it reads the connection's structure through the same five-minute schema cache as the Model pane (a miss contacts the database once), writes no audit entry and has no rate limit; it never logs the picks or the text.",
         requestBody: jsonBody("#/components/schemas/QueryBuilderRequest"),
