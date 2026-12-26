@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BuildWindow } from "../build/build-window";
+import { DESCRIBE_HELP } from "../describe-row";
 import { BuildButton, showsBuild } from "../build/build-launcher";
 import { emptyState } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
@@ -987,12 +988,15 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
     signal: AbortSignal;
     answer: (r: Response) => void;
   }> = [];
-  let described: () => Response;
+  let described: () => Response | Promise<Response>;
+  /** A real fetch rejects when it is aborted; off, a late answer arrives. */
+  let rejectsOnAbort = false;
   const describeBodies: unknown[] = [];
 
   beforeEach(() => {
     typed = true;
     available = true;
+    rejectsOnAbort = false;
     asked = [];
     describeBodies.length = 0;
     described = () => ok({ query: "DESCRIBED", terms: [] });
@@ -1005,13 +1009,17 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
           return described();
         }
         if (url === "/api/ai/fill-picks") {
-          return new Promise<Response>((answer) =>
+          return new Promise<Response>((answer, reject) => {
+            const signal = init?.signal as AbortSignal;
+            signal.addEventListener("abort", () => {
+              if (rejectsOnAbort) reject(new DOMException("", "AbortError"));
+            });
             asked.push({
               body: JSON.parse(String(init?.body)),
-              signal: init?.signal as AbortSignal,
+              signal,
               answer,
-            }),
-          );
+            });
+          });
         }
         return route(init);
       }),
@@ -1223,9 +1231,236 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
     expect(screen.queryByText(MARK)).toBeNull();
   });
 
+  const LINK = "Bring back my picks";
+  const handMade = async (rows = "7") => {
+    await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+    await userEvent.clear(await rowsBox());
+    await userEvent.type(await rowsBox(), rows);
+  };
+  const fillWith = async (over = {}, unsaidRows = false) => {
+    await ask("movies by year");
+    await answer(filled(over, unsaidRows));
+  };
+
+  it.each<[string, () => Response]>([
+    ["a misfit", () => ok({ misfit: { part: null, reason: "absent" } })],
+    ["a failure", () => refusal(503, { reason: "rate_limited" })],
+    ["a second fill", () => filled({ rows: 9 })],
+  ])("keeps the picks made by hand after %s", async (_n, second) => {
+    setup();
+    await handMade();
+    await fillWith();
+    await ask("movies again");
+    await answer(second());
+    await userEvent.click(await screen.findByRole("button", { name: LINK }));
+    expect(await rowsBox()).toHaveValue("7");
+  });
+
+  it("brings back a fill edited by hand, not what it replaced", async () => {
+    setup();
+    await handMade();
+    await fillWith();
+    await waitFor(async () => expect(await rowsBox()).toHaveValue("5"));
+    await userEvent.type(await rowsBox(), "0");
+    await fillWith({ rows: 9 });
+    await press(LINK);
+    expect(await rowsBox()).toHaveValue("50");
+  });
+
+  it("says nothing was changed only while that is so", async () => {
+    setup();
+    await handMade();
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: "not yet", reason: "absent" } }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Nothing was changed.");
+    expect(screen.getByText("“not yet”").tagName).toBe("STRONG");
+    await userEvent.type(await rowsBox(), "0");
+    expect(alert).not.toHaveTextContent("Nothing was changed.");
+    expect(
+      screen.getByRole("button", { name: "Write it as a query" }),
+    ).toBeEnabled();
+  });
+
+  it("says the idle line while a second fill is on its way", async () => {
+    setup();
+    await fillWith();
+    await ask("movies by year");
+    expect(screen.queryByText(FILLED)).toBeNull();
+    expect(screen.getByText(DESCRIBE_HELP)).toBeVisible();
+    await answer(filled());
+    expect(screen.getByText(FILLED)).toBeInTheDocument();
+  });
+
+  it("is not cancelled by the second click of a double click", async () => {
+    setup();
+    await ask("movies by year");
+    const cancel = screen.getByRole("button", { name: "Cancel filling" });
+    fireEvent.click(cancel, { detail: 2 });
+    expect(asked[0].signal.aborted).toBe(false);
+    fireEvent.click(cancel, { detail: 1 });
+    expect(asked[0].signal.aborted).toBe(true);
+  });
+
+  it("sends one request at a time, and Cancel is not an error", async () => {
+    rejectsOnAbort = true;
+    setup();
+    await ask("movies by year");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: FIELD }),
+      "{Enter}{Enter}",
+    );
+    expect(asked).toHaveLength(1);
+    await press("Cancel filling");
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Fill the picks" }),
+    ).toBeEnabled();
+  });
+
+  it("Write it as a query waits while one is being written", async () => {
+    described = () => new Promise<Response>(() => {});
+    setup();
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: null, reason: "absent" } }));
+    await press("Write it as a query");
+    expect(
+      screen.getByRole("button", { name: "Write it as a query" }),
+    ).toBeDisabled();
+  });
+
+  it.each([
+    ["connection", { connectionId: "c2", chartType: "bar" }],
+    ["chart", { connectionId: "c1", chartType: "pie" }],
+  ])("drops the call and its note when the %s changes", async (_n, next) => {
+    const client = new QueryClient();
+    const at = (p: { connectionId: string; chartType: string }) => (
+      <QueryClientProvider client={client}>
+        <BuildWindow
+          open
+          onOpenChange={vi.fn()}
+          connectionName="x"
+          selectors={undefined}
+          {...p}
+        />
+      </QueryClientProvider>
+    );
+    const view = render(at({ connectionId: "c1", chartType: "bar" }));
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: null, reason: "absent" } }));
+    await screen.findByRole("alert");
+    view.rerender(at(next));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await ask("movies by year");
+    view.rerender(at({ connectionId: "c1", chartType: "bar" }));
+    expect(asked[1].signal.aborted).toBe(true);
+  });
+
+  it("reads the options again, so a Model edit swaps no filled pick", async () => {
+    typed = false;
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+    await rowsBox();
+    // Since that answer, the Model gained the field the sentence names.
+    typed = true;
+    calls.length = 0;
+    await fillWith({ group: { step: 0, field: "title" } });
+    await waitFor(() =>
+      expect(lastPicks()).toMatchObject({ group: { field: "title" } }),
+    );
+    for (const c of calls.filter((c) => c.action === "build")) {
+      expect(c.picks).toMatchObject({ group: { field: "title" } });
+    }
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    [
+      "Clear",
+      async () => {
+        await press("Clear");
+        await press("map: Movie");
+      },
+    ],
+    [
+      "a new start entity",
+      () => pick(userEvent.setup(), "Start entity", "Person"),
+    ],
+  ])("leaves the sentence's 1,000 rows behind on %s", async (_n, start) => {
+    setup();
+    await fillWith({ rows: 1000 }, true);
+    expect(await rowsBox()).toHaveValue("1000");
+    await start();
+    await waitFor(async () => expect(await rowsBox()).toHaveValue("10"));
+  });
+
+  it.each<[string, boolean, string]>([
+    ["the sentence named", false, ""],
+    ["typed by hand", true, "3"],
+  ])("keeps a number of rows %s", async (_n, unsaid, more) => {
+    setup();
+    await fillWith({ rows: 1000 }, unsaid);
+    if (more) {
+      await userEvent.clear(await rowsBox());
+      await userEvent.type(await rowsBox(), more);
+    }
+    await pick(userEvent.setup(), "Start entity", "Person");
+    expect(await rowsBox()).toHaveValue(more || "1000");
+  });
+
+  it("keeps the mark when only the comparison changes", async () => {
+    setup();
+    await fillWith(titled("Jaws"));
+    await pick(userEvent.setup(), "Filter 1 comparison", "≠");
+    expect(screen.getByText(MARK)).toBeInTheDocument();
+    await pick(userEvent.setup(), "Filter 1 comparison", "=");
+    expect(screen.getByText(MARK)).toBeInTheDocument();
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Filter 1 value" }),
+      "!{Backspace}",
+    );
+    expect(screen.queryByText(MARK)).toBeNull();
+  });
+
+  it("keeps the marks of the picks an undo brings back", async () => {
+    setup();
+    await fillWith(titled("Jaws"));
+    await userEvent.type(await rowsBox(), "0");
+    await fillWith();
+    expect(screen.queryByText(MARK)).toBeNull();
+    await press(LINK);
+    expect(await screen.findByText(MARK)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["date", "day", "2021-03-01", "button"],
+    ["true or false", "ok", "true", "combobox"],
+  ])("reads the mark out with a %s control", async (_t, field, value, role) => {
+    setup();
+    await fillWith({ filters: [{ step: 0, field, op: "=", value }] });
+    expect(
+      await screen.findByRole(role, { name: "Filter 1 value" }),
+    ).toHaveAccessibleDescription(MARK);
+  });
+
+  it("builds a fill at once, though the last change was a keystroke", async () => {
+    setup();
+    await fillWith(titled("Jaws"));
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "Filter 1 value" }),
+      "!",
+    );
+    await ask("movies by year");
+    calls.length = 0;
+    await answer(filled({ rows: 9 }));
+    await waitFor(() => expect(lastPicks()).toMatchObject({ rows: 9 }), {
+      timeout: 250,
+    });
+  });
+
   it("marks no value the sentence says", async () => {
     setup();
-    await ask("the movie jaws");
+    await ask("the movie Jaws");
     await answer(filled(titled("Jaws")));
     await screen.findByRole("textbox", { name: "Filter 1 value" });
     expect(screen.queryByText(MARK)).toBeNull();

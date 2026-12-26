@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { BuilderPicks } from "@neoboard/connection";
 import {
   fromPicks,
+  holdsTypedText,
   toPicks,
   type StepAnswer,
 } from "@/lib/query-builder/build-state";
@@ -72,5 +73,24 @@ describe("fromPicks is the reverse of toPicks (#2663)", () => {
     ["path", { path, shape: "path", rows: 1000, filters }],
   ])("round-trips %s", (_shape, picks) => {
     expect(toPicks(fromPicks(picks), steps)).toStrictEqual(picks);
+  });
+});
+
+describe("holdsTypedText: the capitals hint (#2663)", () => {
+  const at = (over: { value?: string; parameter?: string }) =>
+    holdsTypedText(
+      {
+        ...fromPicks({ shape: "path", path }),
+        filters: [{ step: 0, field: "name", op: "=", parameter: "", ...over }],
+      },
+      steps,
+    );
+
+  it.each<[string, { value?: string; parameter?: string }, boolean]>([
+    ["a typed text", { value: "Jaws" }, true],
+    ["an empty value", { value: "" }, false],
+    ["a selector", { parameter: "who" }, false],
+  ])("%s", (_n, filter, hinted) => {
+    expect(at(filter)).toBe(hinted);
   });
 });

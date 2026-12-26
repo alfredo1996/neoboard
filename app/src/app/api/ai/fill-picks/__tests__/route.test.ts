@@ -155,6 +155,35 @@ describe("POST /api/ai/fill-picks (#2663)", () => {
     });
   });
 
+  it("asks for everything as the caller, in the caller's tenant", async () => {
+    const user = session({ tenantId: "t-9" });
+    m.session.mockResolvedValue(user);
+    expect((await POST(req(body()))).status).toBe(200);
+    expect(m.row).toHaveBeenCalledWith("t-9");
+    expect(m.visible).toHaveBeenCalledWith(user, "c1");
+    expect(m.grounding).toHaveBeenCalledWith(user, "c1");
+  });
+
+  it("hands the provider the 60 second signal", async () => {
+    const timer = new AbortController();
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+    await POST(req(body()));
+    const given = m.complete.mock.calls[0][2] as AbortSignal;
+    expect(given.aborted).toBe(false);
+    timer.abort();
+    expect(given.aborted).toBe(true);
+    spy.mockRestore();
+  });
+
+  it("never echoes an error's own words", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    m.complete.mockRejectedValue(new Error("relation Widget is SECRET"));
+    const res = await POST(req(body()));
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toMatch(/Widget|SECRET/);
+    spy.mockRestore();
+  });
+
   it("answers a misfit as a 200", async () => {
     m.complete.mockResolvedValue(
       '{"misfit":{"part":"by colour","reason":"computed"}}',
@@ -308,6 +337,7 @@ describe("POST /api/ai/fill-picks (#2663)", () => {
     }
     const res = await fillRoute.POST(req(body()));
     expect(res.status).toBe(503);
+    expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect(await reasonOf(res)).toBe("rate_limited");
     expect(await reasonOf(await describeRoute.POST(req(body())))).toBe(
       "rate_limited",

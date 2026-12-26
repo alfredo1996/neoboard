@@ -30,18 +30,32 @@ const REASONS: Record<MisfitReason, string> = {
   other: "",
 };
 
-function misfitText({ part, reason }: Misfit) {
-  const what = part
-    ? `Build can’t do this part: “${part}”.`
-    : "This sentence doesn’t fit what Build can do.";
-  return [what, REASONS[reason], "Nothing was changed."]
-    .filter(Boolean)
-    .join(" ");
+/** `untouched`: the picks are as they were when the sentence was sent. */
+function MisfitText({
+  part,
+  reason,
+  untouched,
+}: Readonly<Misfit & { untouched: boolean }>) {
+  return (
+    <p className="min-w-0 flex-1 basis-80">
+      {part ? (
+        <>
+          Build can’t do this part: <strong>“{part}”</strong>.
+        </>
+      ) : (
+        "This sentence doesn’t fit what Build can do."
+      )}
+      {REASONS[reason] && ` ${REASONS[reason]}`}
+      {untouched && " Nothing was changed."}
+    </p>
+  );
 }
 
 export interface SentenceRowProps {
   readonly connectionId: string;
   readonly chartType: string;
+  /** The picks as they are; a new object after any change. */
+  readonly picks: object;
   /** The picks on screen are a sentence's, untouched; null otherwise. */
   readonly filled: { unsaidRows: boolean; canUndo: boolean } | null;
   readonly onFill: (answer: FilledPicks, sentence: string) => void;
@@ -52,7 +66,7 @@ export interface SentenceRowProps {
 /** What the row has to say about the last sentence, if it filled nothing. */
 interface Note {
   /** The judged sentence is what "Write it as a query" sends. */
-  misfit?: Misfit & { sentence: string };
+  misfit?: Misfit & { sentence: string; picks: object };
   error?: string;
 }
 
@@ -63,6 +77,7 @@ interface Note {
 export function SentenceRow({
   connectionId,
   chartType,
+  picks,
   filled,
   onFill,
   onUndo,
@@ -129,7 +144,7 @@ export function SentenceRow({
       (signal) => fillPicks(asked(words), signal),
       (out) => {
         if ("misfit" in out) {
-          setNote({ misfit: { ...out.misfit, sentence: words } });
+          setNote({ misfit: { ...out.misfit, sentence: words, picks } });
         } else onFill(out, words);
       },
       "The picks could not be filled. Try again.",
@@ -148,7 +163,8 @@ export function SentenceRow({
 
   const { misfit, error } = note;
   let line = <span>{DESCRIBE_HELP}</span>;
-  if (filled) {
+  // A second fill's line is new text again, so a screen reader says it.
+  if (filled && pending !== "fill") {
     line = (
       <span className="text-foreground">
         Filled from your sentence. Check the picks before you use the query.
@@ -181,7 +197,10 @@ export function SentenceRow({
             aria-label={
               pending === "fill" ? "Cancel filling" : "Cancel writing"
             }
-            onClick={() => controller.current?.abort()}
+            // The second click of a double click on "Fill the picks" lands here.
+            onClick={(e) => {
+              if (e.detail <= 1) controller.current?.abort();
+            }}
           >
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             Cancel
@@ -203,7 +222,7 @@ export function SentenceRow({
           className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-amber-600/50 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1 basis-80">{misfitText(misfit)}</p>
+          <MisfitText {...misfit} untouched={misfit.picks === picks} />
           <Button
             type="button"
             variant="secondary"
@@ -220,21 +239,23 @@ export function SentenceRow({
           {error}
         </p>
       )}
-      {!misfit && !error && (
-        <p className="text-xs text-muted-foreground" aria-live="polite">
-          {line}
-          {filled?.canUndo && (
-            <Button
-              type="button"
-              variant="link"
-              className="ml-1 h-auto p-0 text-xs font-semibold underline"
-              onClick={onUndo}
-            >
-              Bring back my picks
-            </Button>
-          )}
-        </p>
-      )}
+      {/* The way back stays beside a misfit and an error. */}
+      <p
+        className="text-xs text-muted-foreground empty:!mt-0"
+        aria-live="polite"
+      >
+        {!misfit && !error && line}
+        {filled?.canUndo && (
+          <Button
+            type="button"
+            variant="link"
+            className="ml-1 h-auto p-0 text-xs font-semibold underline"
+            onClick={onUndo}
+          >
+            Bring back my picks
+          </Button>
+        )}
+      </p>
     </div>
   );
 }

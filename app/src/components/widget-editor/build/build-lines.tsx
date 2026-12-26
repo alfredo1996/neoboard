@@ -511,13 +511,11 @@ function RowsInput({
   rows,
   onRows,
 }: Readonly<{ rows: number; onRows: (n: number) => void }>) {
-  const [text, setText] = useState(String(rows));
-  // A count changed from outside the box (a sentence, #2663) replaces the text.
-  const [seen, setSeen] = useState(rows);
-  if (seen !== rows) {
-    setSeen(rows);
-    if (Number(text) !== rows) setText(String(rows));
-  }
+  // Typed text, and the count it was typed for: a count changed from outside
+  // (a sentence, #2663) shows itself. Nothing is copied into state on render,
+  // where a queued blur could put the old count back.
+  const [typed, setTyped] = useState<{ text: string; of: number } | null>(null);
+  const text = typed?.of === rows ? typed.text : String(rows);
   return (
     <>
       <Input
@@ -526,15 +524,15 @@ function RowsInput({
         className="w-20"
         value={text}
         onChange={(e) => {
-          setText(e.target.value);
+          const { value } = e.target;
           // The whole input: "1e3" is not 1, and 10001 is not accepted.
-          const n = /^\d{1,5}$/.test(e.target.value)
-            ? Number(e.target.value)
-            : 0;
-          if (n >= 1 && n <= 10_000) onRows(n);
+          const n = /^\d{1,5}$/.test(value) ? Number(value) : 0;
+          const taken = n >= 1 && n <= 10_000;
+          setTyped({ text: value, of: taken ? n : rows });
+          if (taken) onRows(n);
         }}
         // What was typed but not accepted gives way to the accepted count.
-        onBlur={() => setText(String(rows))}
+        onBlur={() => setTyped(null)}
       />
       <span className="text-muted-foreground">rows</span>
     </>

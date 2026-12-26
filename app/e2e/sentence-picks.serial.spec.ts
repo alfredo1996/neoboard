@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import {
   test,
   expect,
@@ -9,6 +9,7 @@ import {
   saveDashboard,
   uid,
 } from "./fixtures";
+import { AuthPage } from "./pages/auth";
 import {
   startStubModelServer,
   type StubModelServer,
@@ -56,15 +57,28 @@ const docOf = (dialog: Locator) =>
       (el as any).__cmView.state.doc.toString(),
     );
 
-/** Alice on a new dashboard; the provider and the dashboard go afterwards. */
+/**
+ * A new admin on a new dashboard. The limit of 10 sentences a minute is per
+ * user and Describe's spec spends Alice's, so a retry here would be refused.
+ * Alice, in her own context, saves the provider and makes the user; the
+ * dashboard, the provider and the user go afterwards.
+ */
 async function onDashboard(
   page: Page,
+  browser: Browser,
   provider: boolean,
   run: () => Promise<void>,
 ) {
+  const aliceContext = await browser.newContext();
+  const alice = aliceContext.request;
+  let userId = "";
   try {
+    await new AuthPage(await aliceContext.newPage()).login(
+      ALICE.email,
+      ALICE.password,
+    );
     if (provider) {
-      const saved = await page.request.put("/api/model-provider", {
+      const saved = await alice.put("/api/model-provider", {
         data: {
           kind: "openai-compatible",
           baseUrl: stub.baseUrl,
@@ -74,6 +88,14 @@ async function onDashboard(
       });
       expect(saved.ok()).toBe(true);
     }
+    const email = `picks-${uid()}@example.com`;
+    const password = "password123";
+    const user = await alice.post("/api/users", {
+      data: { name: "Picks", email, password, role: "admin", canWrite: true },
+    });
+    expect(user.status()).toBe(201);
+    userId = (await user.json()).data.id as string;
+    await new AuthPage(page).login(email, password);
     const { id, cleanup } = await createTestDashboard(
       page.request,
       `Picks ${uid()}`,
@@ -86,7 +108,9 @@ async function onDashboard(
       await cleanup();
     }
   } finally {
-    await page.request.delete("/api/model-provider");
+    await alice.delete("/api/model-provider");
+    if (userId) await alice.delete(`/api/users/${userId}`);
+    await aliceContext.close();
   }
 }
 
@@ -120,10 +144,9 @@ const shot = async (page: Page, name: string) => {
 
 test("a sentence fills the picks, which are used, saved and reopened with the same rows", async ({
   page,
-  authPage,
+  browser,
 }) => {
-  await authPage.login(ALICE.email, ALICE.password);
-  await onDashboard(page, true, async () => {
+  await onDashboard(page, browser, true, async () => {
     const title = `Older ${uid()}`;
     const dialog = await addWidget(page, /Movies Graph/, "Data Table");
     await dialog.getByLabel("Widget Title").fill(title);
@@ -184,10 +207,9 @@ test("a sentence fills the picks, which are used, saved and reopened with the sa
 
 test("the picks made by hand come back, and a sentence that does not fit is written as a query", async ({
   page,
-  authPage,
+  browser,
 }) => {
-  await authPage.login(ALICE.email, ALICE.password);
-  await onDashboard(page, true, async () => {
+  await onDashboard(page, browser, true, async () => {
     const dialog = await addWidget(page, /Movies Graph/);
     await button(dialog, "Build…").click();
     const win = windowOf(page);
@@ -225,16 +247,16 @@ test("the picks made by hand come back, and a sentence that does not fit is writ
 
 test("a value the sentence does not say is marked, until it is edited", async ({
   page,
-  authPage,
+  browser,
 }) => {
-  await authPage.login(ALICE.email, ALICE.password);
-  await onDashboard(page, true, async () => {
+  await onDashboard(page, browser, true, async () => {
     const dialog = await addWidget(page, SEEDED_PG_OPTION, "Data Table");
     await button(dialog, "Build…").click();
     const win = windowOf(page);
-    await say(win, "Who was behind the camera of Top Gun");
+    await say(win, "Who directed Top Gun");
 
     const code = textbox(win, "Filter 2 value");
+    // The sentence says "directed"; the stored code is compared with capitals.
     await expect(code).toHaveValue("DIRECTED");
     await expect(code).toHaveAccessibleDescription(MARK);
     // "Top Gun" is in the sentence: one mark, under the other filter.
@@ -243,6 +265,19 @@ test("a value the sentence does not say is marked, until it is edited", async ({
       cell(win.getByTestId("build-preview"), "Tony Scott"),
     ).toBeVisible({ timeout: 20_000 });
     await shot(page, "sentence-guessed");
+
+    // On a narrow window the map's card grows around its lists (F12).
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const card = win.getByTestId("build-map").locator("..");
+    await expect
+      .poll(async () => {
+        const around = (await card.boundingBox())!;
+        const last = (await button(win, "Clear").boundingBox())!;
+        return around.y + around.height - (last.y + last.height);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await page.setViewportSize(size);
 
     await code.fill("ACTED_IN");
     await expect(
@@ -255,10 +290,9 @@ test("a value the sentence does not say is marked, until it is edited", async ({
 
 test("with no provider the Build window has no sentence row", async ({
   page,
-  authPage,
+  browser,
 }) => {
-  await authPage.login(ALICE.email, ALICE.password);
-  await onDashboard(page, false, async () => {
+  await onDashboard(page, browser, false, async () => {
     const dialog = await addWidget(page, /Movies Graph/);
     // The editor has had its answer: there is none.
     await expect(dialog.getByText(NO_PROVIDER, { exact: true })).toBeVisible();

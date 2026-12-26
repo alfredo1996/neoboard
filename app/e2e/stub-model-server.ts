@@ -43,9 +43,9 @@ const FILLS: Record<string, unknown> = {
   "Movies not yet reviewed": {
     misfit: { part: "not yet reviewed", reason: "absent" },
   },
-  // The PostgreSQL demo: the kind of credit is a stored code the sentence
-  // does not say.
-  "Who was behind the camera of Top Gun": {
+  // The PostgreSQL demo: the kind of credit is a stored code, and the
+  // sentence says the word in other capitals.
+  "Who directed Top Gun": {
     picks: {
       path: {
         start: "people",

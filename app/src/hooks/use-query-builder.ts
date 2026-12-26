@@ -6,6 +6,7 @@ import { unwrapResponse } from "@/lib/api/api-client";
 import type { OptionsAnswer } from "@/lib/query-builder/build-state";
 
 const URL = "/api/query-builder";
+export const OPTIONS_KEY = ["query-builder", "options"] as const;
 
 async function post<T>(body: unknown, signal: AbortSignal): Promise<T> {
   return unwrapResponse<T>(
@@ -30,7 +31,7 @@ export function useBuilderOptions(
 ) {
   return useQuery<OptionsAnswer>({
     enabled: enabled && connectionId !== "",
-    queryKey: ["query-builder", "options", connectionId, path],
+    queryKey: [...OPTIONS_KEY, connectionId, path],
     queryFn: ({ signal }) =>
       post(
         { action: "options", connectionId, ...(path ? { path } : {}) },

@@ -64,13 +64,13 @@ When an admin has saved a model provider under **Settings → Model provider**, 
 
 ### Fill the picks from a sentence
 
-With a [model provider](/using/widgets#describe-a-chart) saved, the window has a field at the top. Type what the chart should show and press **Fill the picks**. The sentence replaces all the picks, and the chart draws; **Bring back my picks** restores the ones you had. Check the picks, then press **Use this query** as usual.
+With a [model provider](/using/widgets#describe-a-chart) saved, the window has a field at the top. Type what the chart should show and press **Fill the picks**. The sentence replaces all the picks, and the chart draws; **Bring back my picks** restores the ones you last made or changed by hand. Check the picks, then press **Use this query** as usual.
 
 - **What is sent:** your sentence and the connection's model (names and descriptions, no data), the same as Describe sends. The answer is taken only as picks that name visible terms of the model. It never writes a query.
 - **The limit** of 10 sentences a minute per user is shared with Describe.
 - **A sentence that does not fit** changes nothing: the window names the part and the reason, for example "either this or that", part of a text, or a date relative to today. **Write it as a query** sends the same sentence to Describe and puts the query in the editor, where nothing runs until you press **Run**.
-- **Rows:** a sentence that names no number takes up to 1,000 rows. Picks made by hand start at 10, or 50 for a graph.
-- **"Chosen by the AI, check it"** appears under a filter whose value is not in your sentence, such as a stored code. It goes away when you edit that filter, and it is not saved with the widget.
+- **Rows:** a sentence that names no number takes up to 1,000 rows. Picks made by hand start at 10, or 50 for a graph, and the 1,000 do not follow to another start entity or past **Clear**.
+- **"Chosen by the AI, check it"** appears under a filter whose value is not written in your sentence as it is compared, capitals included, such as a stored code. It goes away when you change that filter's field or value, and it is not saved with the widget.
 - Use a model at the level of Claude Sonnet. In our trial a smaller one gave wrong rows more often.
 
 ## Card Options
