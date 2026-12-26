@@ -38,7 +38,7 @@ import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import { BuildLines } from "./build-lines";
 import { BuildMap } from "./build-map";
 import { BuildPreview } from "./build-preview";
-import { SentenceRow } from "./sentence-row";
+import { SentenceRow, type SentencePending } from "./sentence-row";
 
 /** How long after the last keystroke the preview runs (#2837). */
 const TYPING_PAUSE_MS = 400;
@@ -159,6 +159,7 @@ function Body({
   const { draft, ourRows, filled, guessed } = board;
   const queryClient = useQueryClient();
   const [showText, setShowText] = useState(false);
+  const [pending, setPending] = useState<SentencePending>(null);
   // Was the last change a keystroke? Then the build waits for the typing to end.
   const [typing, setTyping] = useState(false);
 
@@ -190,8 +191,10 @@ function Body({
   const query = built.data?.query ?? null;
   const replaces = holdsTypedQuery(editorQuery, saved?.query ?? null);
 
-  // Never save a query while a filter is unfinished, or an older value's.
+  // Never save a query while a filter is unfinished, or an older value's, nor
+  // drop a sentence that is still on its way.
   const blocked =
+    pending !== null ||
     query === null ||
     isUnfinished(state, answer?.path, selectors) ||
     JSON.stringify(asked) !== JSON.stringify(picks);
@@ -269,6 +272,8 @@ function Body({
         connectionId={connectionId}
         chartType={chartType}
         picks={draft}
+        pending={pending}
+        onPending={setPending}
         filled={filled && { unsaidRows: ourRows, canUndo: !!filled.before }}
         onFill={fill}
         onUndo={() => setBoard(undone)}

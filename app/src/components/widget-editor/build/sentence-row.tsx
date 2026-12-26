@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button, Input } from "@neoboard/components";
 import { DESCRIBE_HELP } from "../describe-row";
@@ -37,7 +38,7 @@ function MisfitText({
   untouched,
 }: Readonly<Misfit & { untouched: boolean }>) {
   return (
-    <p className="min-w-0 flex-1 basis-80">
+    <p className="min-w-0 flex-1 basis-80 [overflow-wrap:anywhere]">
       {part ? (
         <>
           Build can’t do this part: <strong>“{part}”</strong>.
@@ -51,11 +52,16 @@ function MisfitText({
   );
 }
 
+/** The call in flight, if any: the window holds "Use this query" for it. */
+export type SentencePending = "fill" | "write" | null;
+
 export interface SentenceRowProps {
   readonly connectionId: string;
   readonly chartType: string;
   /** The picks as they are; a new object after any change. */
   readonly picks: object;
+  readonly pending: SentencePending;
+  readonly onPending: (pending: SentencePending) => void;
   /** The picks on screen are a sentence's, untouched; null otherwise. */
   readonly filled: { unsaidRows: boolean; canUndo: boolean } | null;
   readonly onFill: (answer: FilledPicks, sentence: string) => void;
@@ -78,6 +84,8 @@ export function SentenceRow({
   connectionId,
   chartType,
   picks,
+  pending,
+  onPending,
   filled,
   onFill,
   onUndo,
@@ -85,7 +93,8 @@ export function SentenceRow({
 }: SentenceRowProps) {
   const { data: available } = useDescribeAvailable();
   const [sentence, setSentence] = useState("");
-  const [pending, setPending] = useState<"fill" | "write" | null>(null);
+  // Where focus goes when what held it disables or leaves itself.
+  const field = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<Note>({});
   const controller = useRef<AbortController | null>(null);
 
@@ -110,7 +119,7 @@ export function SentenceRow({
   ) {
     const ctl = new AbortController();
     controller.current = ctl;
-    setPending(kind);
+    onPending(kind);
     call(ctl.signal)
       .then((out) => {
         if (!ctl.signal.aborted) onAnswer(out);
@@ -123,7 +132,7 @@ export function SentenceRow({
       .finally(() => {
         if (controller.current === ctl) {
           controller.current = null;
-          setPending(null);
+          onPending(null);
         }
       });
   }
@@ -145,7 +154,13 @@ export function SentenceRow({
       (out) => {
         if ("misfit" in out) {
           setNote({ misfit: { ...out.misfit, sentence: words, picks } });
-        } else onFill(out, words);
+          return;
+        }
+        // A fill takes the pick lines away while their options are read again.
+        // Focus that went with them would fall to the dialog.
+        const focused = document.activeElement;
+        flushSync(() => onFill(out, words));
+        if (!focused?.isConnected) field.current?.focus();
       },
       "The picks could not be filled. Try again.",
     );
@@ -178,6 +193,7 @@ export function SentenceRow({
     <div className="space-y-2 border-b px-6 py-3" data-testid="build-sentence">
       <div className="flex gap-2">
         <Input
+          ref={field}
           aria-label="Describe the chart you want"
           placeholder="Describe the chart in a sentence, and check what it picks…"
           maxLength={500}
@@ -228,7 +244,10 @@ export function SentenceRow({
             variant="secondary"
             size="sm"
             disabled={!!pending}
-            onClick={() => write(misfit.sentence)}
+            onClick={() => {
+              field.current?.focus();
+              write(misfit.sentence);
+            }}
           >
             Write it as a query
           </Button>
@@ -250,7 +269,10 @@ export function SentenceRow({
             type="button"
             variant="link"
             className="ml-1 h-auto p-0 text-xs font-semibold underline"
-            onClick={onUndo}
+            onClick={() => {
+              field.current?.focus();
+              onUndo();
+            }}
           >
             Bring back my picks
           </Button>

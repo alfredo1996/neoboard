@@ -8,7 +8,8 @@ const IN_WORD = String.raw`(?:(?![\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai
 /** Not between two characters of one word. */
 const AT_WORD_EDGE = `(?<!${IN_WORD}(?=${IN_WORD}))`;
 
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const literal = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 /**
  * `part` as the sentence has it, on whole words, or null: case and runs of
@@ -19,7 +20,7 @@ export function wordsIn(sentence: string, part: string): string | null {
   const joined = words.join(" ");
   // Longer than the sentence cannot be in it, and would be a huge pattern.
   if (!joined || joined.length > sentence.length) return null;
-  const body = words.map(literal).join("\\s+");
+  const body = words.map(literal).join(String.raw`\s+`);
   const pattern = AT_WORD_EDGE + body + AT_WORD_EDGE;
   return new RegExp(pattern, "iu").exec(sentence)?.[0] ?? null;
 }
@@ -33,7 +34,7 @@ export function wordsIn(sentence: string, part: string): string | null {
  */
 export function saidIn(sentence: string, value: string): boolean {
   const [text, words] = [sentence, value].map((s) => s.normalize("NFC"));
-  if (!words || words !== words.trim() || /^-?\d+\.\d{3}$/.test(words)) {
+  if (words === "" || words !== words.trim() || /^-?\d+\.\d{3}$/.test(words)) {
     return false;
   }
   let before = AT_WORD_EDGE;

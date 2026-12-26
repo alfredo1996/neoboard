@@ -233,6 +233,25 @@ test("the picks made by hand come back, and a sentence that does not fit is writ
         .getByRole("listitem"),
     ).toHaveText(["Path", "Person"]);
 
+    // A quoted part with no space to break at stays inside the window. The
+    // answer is made here: it spends none of the minute's sentences.
+    const long = "x".repeat(300);
+    await page.route("**/api/ai/fill-picks", (route) =>
+      route.fulfill({
+        json: {
+          data: { misfit: { part: long, reason: "absent" } },
+          error: null,
+          meta: null,
+        },
+      }),
+    );
+    await say(win, long);
+    await expect(win.getByRole("alert")).toContainText(long);
+    expect(
+      await win.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await page.unroute("**/api/ai/fill-picks");
+
     await say(win, "Movies not yet reviewed");
     await expect(win.getByRole("alert")).toContainText(
       "Build can’t do this part: “not yet reviewed”. Build can’t look for what is missing. Nothing was changed.",
@@ -278,6 +297,22 @@ test("a value the sentence does not say is marked, until it is edited", async ({
       })
       .toBeGreaterThanOrEqual(0);
     await page.setViewportSize(size);
+
+    // An answer that lands while the cursor is in a pick field takes the field
+    // away: the focus goes to the sentence, not to the dialog.
+    let land = () => {};
+    const held = new Promise<void>((done) => (land = done));
+    await page.route("**/api/ai/fill-picks", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await say(win, "Who directed Top Gun");
+    await code.focus();
+    await expect(code).toBeFocused();
+    land();
+    await expect(win.getByText(FILLED, { exact: false })).toBeVisible();
+    await expect(textbox(win, "Describe the chart you want")).toBeFocused();
+    await page.unroute("**/api/ai/fill-picks");
 
     await code.fill("ACTED_IN");
     await expect(

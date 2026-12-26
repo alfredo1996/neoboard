@@ -1330,6 +1330,63 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
     ).toBeDisabled();
   });
 
+  it.each<[string, () => unknown]>([
+    ["picks", () => answer(filled())],
+    [
+      "a misfit",
+      () => answer(ok({ misfit: { part: null, reason: "absent" } })),
+    ],
+    ["a failure", () => answer(refusal(500, undefined))],
+    ["Cancel", () => press("Cancel filling")],
+  ])(
+    "holds Use this query while a fill is pending, until %s",
+    async (_n, end) => {
+      rejectsOnAbort = true;
+      setup();
+      await handMade();
+      const use = screen.getByRole("button", { name: "Use this query" });
+      await waitFor(() => expect(use).toBeEnabled());
+      await ask("movies by year");
+      expect(use).toBeDisabled();
+      await end();
+      await waitFor(() => expect(use).toBeEnabled());
+    },
+  );
+
+  it("holds Use this query while a query is written", async () => {
+    let written!: (r: Response) => void;
+    described = () => new Promise<Response>((done) => (written = done));
+    setup();
+    await handMade();
+    const use = screen.getByRole("button", { name: "Use this query" });
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: null, reason: "absent" } }));
+    await waitFor(() => expect(use).toBeEnabled());
+    await press("Write it as a query");
+    expect(use).toBeDisabled();
+    // The button disabled itself: the focus it held goes to the sentence.
+    expect(screen.getByRole("textbox", { name: FIELD })).toHaveFocus();
+    await act(async () => written(refusal(422, { reason: "not_a_query" })));
+    await waitFor(() => expect(use).toBeEnabled());
+  });
+
+  it("puts focus in the sentence field when the undo link goes", async () => {
+    setup();
+    await handMade();
+    await fillWith();
+    await press(LINK);
+    expect(screen.getByRole("textbox", { name: FIELD })).toHaveFocus();
+  });
+
+  it("leaves focus that a fill does not take away", async () => {
+    setup();
+    await ask("movies by year");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    act(() => cancel.focus());
+    await answer(filled());
+    expect(cancel).toHaveFocus();
+  });
+
   it.each([
     ["connection", { connectionId: "c2", chartType: "bar" }],
     ["chart", { connectionId: "c1", chartType: "pie" }],

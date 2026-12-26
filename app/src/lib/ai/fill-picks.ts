@@ -85,7 +85,7 @@ function measureLine(measures: BuilderSteps["measures"]): string {
   const forms = [
     measures.length > onNumber.length && '{"fn":"count","step"}',
     onNumber.length > 0 &&
-      `{"fn":${onNumber.map((fn) => `"${fn}"`).join(" or ")},"step","field"} on a number property`,
+      `{"fn":${onNumber.map((fn) => JSON.stringify(fn)).join(" or ")},"step","field"} on a number property`,
   ].filter(Boolean);
   return `MEASURE is ${forms.join(", or ")}. Each entity is used once per group. When the model marks a primaryKey on some properties, an entity that has none can be counted only when it is the whole path, and never measured.`;
 }
