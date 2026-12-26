@@ -2224,6 +2224,40 @@ describe("POST /api/ai/generate-query (#2418)", () => {
   });
 });
 
+describe("POST /api/ai/fill-picks (#2663)", () => {
+  const post = (
+    SPEC.paths as unknown as Record<
+      string,
+      {
+        post: {
+          description: string;
+          responses: Record<string, { description?: string }>;
+        };
+      }
+    >
+  )["/api/ai/fill-picks"].post;
+
+  it("says it writes no query, shares Describe's limit and records no sentence", () => {
+    expect(post.description).toContain("Writes no query and reads no rows");
+    expect(post.description).toContain("shared with");
+    expect(post.description).toContain("never the sentence");
+  });
+
+  it.each([
+    ["400", "not_configured"],
+    ["400", "database_override"],
+    ["400", "cannot_draw"],
+    ["504", "timeout"],
+    ["413", "model_too_large"],
+    ["422", "not_picks"],
+    ["502", "structure"],
+    ["502", "provider"],
+    ["503", "rate_limited"],
+  ])("documents status %s for reason %s in its own words", (status, reason) => {
+    expect(post.responses[status].description).toContain(`\`${reason}\``);
+  });
+});
+
 describe("POST /api/query-builder (#1696)", () => {
   const post = (
     SPEC.paths as unknown as Record<

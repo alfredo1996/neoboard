@@ -11,16 +11,15 @@ import {
   type CheckContext,
 } from "@neoboard/connection";
 import { parseAnswer, requestPrompt } from "@/lib/ai/generate-query";
+import { wordsIn } from "@/lib/ai/said";
 import type { GroundingModel } from "@/lib/ontology/grounding";
-import { shapesFor } from "@/lib/query-builder/build-state";
+import { MAX_LIST_FIELDS, shapesFor } from "@/lib/query-builder/build-state";
 import type { ChartType } from "@/plugins/chart-types";
 
 type Shape = BuilderPicks["shape"];
 
 /** Rows a sentence that names no number asks for (owner decision, 2026-12-26). */
 export const UNSAID_ROWS = 1000;
-/** The most fields the Build window lists (`build-lines.tsx`). */
-const MAX_LIST_FIELDS = 6;
 
 /** Why the picks cannot say something: each reason and what the provider reads. */
 function reasonsFor({ follow, filter, typedValues }: BuilderSteps) {
@@ -200,10 +199,6 @@ function keptAll(asked: unknown, got: unknown): boolean {
   );
 }
 
-/** A letter or digit of a script that puts gaps between its words. */
-const IN_WORD = String.raw`(?:(?![\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}])[\p{L}\p{M}\p{N}])`;
-/** Not between two characters of one word. */
-const AT_WORD_EDGE = `(?<!${IN_WORD}(?=${IN_WORD}))`;
 /** Quotes, punctuation and blanks an answer may wrap its words in. */
 const WRAPPING = /[\p{P}\s`]/u;
 
@@ -214,19 +209,6 @@ function unwrapped(text: string): string {
   while (from < to && WRAPPING.test(chars[from])) from++;
   while (to > from && WRAPPING.test(chars[to - 1])) to--;
   return chars.slice(from, to).join("");
-}
-
-/** `part` as the sentence has it, on whole words, or null. */
-function wordsIn(sentence: string, part: string): string | null {
-  const words = part.trim().split(/\s+/);
-  const joined = words.join(" ");
-  // Longer than the sentence cannot be in it, and would be a huge pattern.
-  if (!joined || joined.length > sentence.length) return null;
-  const body = words
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("\\s+");
-  const pattern = AT_WORD_EDGE + body + AT_WORD_EDGE;
-  return new RegExp(pattern, "iu").exec(sentence)?.[0] ?? null;
 }
 
 /** The words of the sentence the provider pointed at, as the sentence has them. */

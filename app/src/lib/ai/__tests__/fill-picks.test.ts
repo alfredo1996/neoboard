@@ -124,6 +124,13 @@ describe("buildFillPrompt", () => {
     expect(one.system).toContain("You never write a query.");
   });
 
+  it.each<ChartType>(["bar", "line", "table", "single-value", "graph"])(
+    "sends the %s system text of the paid trial, byte for byte (#2663)",
+    (chartType) => {
+      expect(system(chartType)).toMatchSnapshot();
+    },
+  );
+
   const marks = {
     measureByGroup: '- "measureByGroup": one number per group;',
     measure: '- "measure": one number.',

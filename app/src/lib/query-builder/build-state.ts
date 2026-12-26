@@ -27,6 +27,8 @@ import { typedValueProblem } from "@neoboard/connector-sdk/values";
 // Mirrors of the SDK's limits; the route enforces the real ones.
 export const MAX_FOLLOWED = 3;
 export const MAX_FILTER_LINES = 3;
+/** The most fields a list shows; a filled list is held to it too (#2663). */
+export const MAX_LIST_FIELDS = 6;
 export const DEFAULT_ROWS = 10;
 export const DEFAULT_PATH_ROWS = 50;
 
@@ -600,6 +602,18 @@ export const isUnfinished = (
   selectors?: Selector[],
 ) => state.filters.some((f) => !filterPick(f, path, selectors));
 
+/** Does a filter compare with a text the author, or the AI, typed? */
+export const holdsTypedText = (
+  { filters }: BuildState,
+  path: StepAnswer[] = [],
+) =>
+  filters.some(
+    (f) =>
+      !!f.value &&
+      !f.parameter &&
+      fieldAt(path, { step: f.step, field: f.field })?.valueType === "text",
+  );
+
 const SORTS: Record<SortKey, BuilderSort> = {
   largest: { by: "measure", direction: "desc" },
   smallest: { by: "measure", direction: "asc" },
@@ -660,6 +674,37 @@ export function toPicks(
           }
         : null;
   }
+}
+
+const sortKeyOf = (sort: BuilderSort | undefined): SortKey =>
+  (Object.keys(SORTS) as SortKey[]).find(
+    (k) => SORTS[k].by === sort?.by && SORTS[k].direction === sort.direction,
+  ) ?? "largest";
+
+const measureDraft = (
+  m: Extract<BuilderPicks, { measure: unknown }>["measure"],
+): MeasureDraft => ({
+  fn: m.fn,
+  step: m.step,
+  field: m.fn === "count" ? "" : m.field,
+});
+
+/** The picks as the window's state (#2663): the reverse of `toPicks`. */
+export function fromPicks(picks: BuilderPicks): BuildState {
+  return {
+    ...emptyState(),
+    path: picks.path,
+    shape: picks.shape,
+    measure: "measure" in picks ? measureDraft(picks.measure) : null,
+    group: "group" in picks ? picks.group : null,
+    fields: "fields" in picks ? picks.fields : [],
+    filters: (picks.filters ?? []).map((f) => ({
+      ...f,
+      parameter: f.parameter ?? "",
+    })),
+    sort: sortKeyOf(picks.sort),
+    rows: picks.rows ?? null,
+  };
 }
 
 /** Does the editor hold text the author typed, which a build would replace? */
