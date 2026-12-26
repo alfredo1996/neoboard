@@ -84,6 +84,7 @@ export type {
   MeasureFn,
   PathStep,
   BuilderSteps,
+  CheckContext,
   StepOptions,
   ValueType,
   FieldOptions,

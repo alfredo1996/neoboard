@@ -37,6 +37,10 @@ const modelText = (model: GroundingModel) =>
 export const modelTooLarge = (model: GroundingModel) =>
   modelText(model).length > MAX_MODEL_CHARS;
 
+/** The user turn: the Model, then the sentence. */
+export const requestPrompt = (model: GroundingModel, sentence: string) =>
+  `Model, one term per line:\n${modelText(model)}\n\nRequest: ${sentence}`;
+
 /** Same model, language, chart type and sentence give the same bytes. */
 export function buildPrompt(
   model: GroundingModel,
@@ -53,8 +57,7 @@ export function buildPrompt(
   ]
     .filter(Boolean)
     .join("\n");
-  const prompt = `Model, one term per line:\n${modelText(model)}\n\nRequest: ${sentence}`;
-  return { system, prompt };
+  return { system, prompt: requestPrompt(model, sentence) };
 }
 
 const FENCE = "```";
