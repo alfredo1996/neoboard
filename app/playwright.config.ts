@@ -129,6 +129,9 @@ export default defineConfig({
           {
             name: "serial",
             testMatch: "**/*.serial.spec.ts",
+            // One file at a time: two that save the workspace's model
+            // provider would answer each other's requests (#2663).
+            workers: 1,
             use: {
               ...devices["Desktop Chrome"],
               viewport: { width: 1280, height: 1024 },

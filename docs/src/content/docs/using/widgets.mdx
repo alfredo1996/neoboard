@@ -45,7 +45,7 @@ When an admin has saved a model provider under **Settings → Model provider**, 
 
 ### Build a query
 
-**Build…**, beside **Write query**, writes the query from picks instead of a sentence. It needs no model provider, and nothing leaves NeoBoard. The connector writes the text, in its own query language.
+**Build…**, beside **Write query**, writes the query from picks. You make them by hand, or let [a sentence fill them](#fill-the-picks-from-a-sentence). By hand it needs no model provider, and nothing leaves NeoBoard. The connector writes the text, in its own query language.
 
 1. **Pick a path.** The connection's [model](/using/model) is drawn as a map. Click an entity to start, then up to three relationships to follow. The **Start** and **Then follow** lists under the map do the same from the keyboard.
 2. **Pick what the chart shows.** **Show** is a list of fields, one measure, or a measure by a group. **Where** takes up to three filters, and **Sort** sets the order and the number of rows. A graph widget shows the path itself.
@@ -61,6 +61,17 @@ When an admin has saved a model provider under **Settings → Model provider**, 
 - Your picks are saved with the widget: open **Build…** again to change one.
 - Hidden terms are not on the map. On a SQL connection a relationship is a foreign key, named after its column.
 - **Build…** is there for bar, line, pie, table, single value and graph widgets, on a connector that can write queries from picks. It works on the connection's default database: on a widget with its own **Database** it is greyed, with the reason.
+
+### Fill the picks from a sentence
+
+With a [model provider](/using/widgets#describe-a-chart) saved, the window has a field at the top. Type what the chart should show and press **Fill the picks**. The sentence replaces all the picks, and the chart draws; **Bring back my picks** restores the ones you last made or changed by hand. Check the picks, then press **Use this query** as usual.
+
+- **What is sent:** your sentence and the connection's model (names and descriptions, no data), the same as Describe sends. The answer is taken only as picks that name visible terms of the model. It never writes a query.
+- **The limit** of 10 sentences a minute per user is shared with Describe.
+- **A sentence that does not fit** changes nothing: the window names the part and the reason, for example "either this or that", part of a text, or a date relative to today. **Write it as a query** sends the same sentence to Describe and puts the query in the editor, where nothing runs until you press **Run**.
+- **Rows:** a sentence that names no number takes up to 1,000 rows. Picks made by hand start at 10, or 50 for a graph, and until you press **Use this query** the 1,000 do not follow to another start entity or past **Clear**. After that the number is saved like one you picked yourself.
+- **"Chosen by the AI, check it"** appears under a filter whose value is not written in your sentence as it is compared, capitals included, such as a stored code. It goes away when you change that filter's field or value, and it is not saved with the widget.
+- Use a model at the level of Claude Sonnet. In our trial a smaller one gave wrong rows more often.
 
 ## Card Options
 

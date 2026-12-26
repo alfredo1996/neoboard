@@ -33,6 +33,8 @@ export interface BuildMapProps {
   /** What the connector offers from the end of the path; absent while it loads. */
   readonly options: OptionsAnswer | undefined;
   readonly onPath: (path: BuilderPath | null) => void;
+  /** What an empty map says: loading and failing are not an empty Model. */
+  readonly emptyNote?: string;
 }
 
 const offerKey = (o: PathStep) =>
@@ -50,6 +52,7 @@ export function BuildMap({
   path,
   options,
   onPath: setPath,
+  emptyNote = "This connection's Model has no entities to build from.",
 }: BuildMapProps) {
   // The offer picked in "Then follow", by what it follows; "" for none.
   const [pending, setPending] = useState("");
@@ -110,9 +113,7 @@ export function BuildMap({
       <p className="px-4 pt-3 text-sm text-muted-foreground">{hint}</p>
       <div className="relative min-h-[260px] flex-1" data-testid="build-map">
         {graph.nodes.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            This connection's Model has no entities to build from.
-          </p>
+          <p className="p-4 text-sm text-muted-foreground">{emptyNote}</p>
         ) : (
           <GraphChart
             nodes={graph.nodes}

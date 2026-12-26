@@ -1226,6 +1226,49 @@ const SPEC = {
         },
       },
     },
+    "/api/ai/fill-picks": {
+      post: {
+        tags: ["Query"],
+        summary: "Fill the query builder's picks from one sentence",
+        description:
+          "Not for a reader, and not for a form widget (#2663). Sends what `/api/ai/generate-query` sends (the sentence and the " +
+          "connection's model: names, types, descriptions and joins; never rows, credentials or hidden terms) to the workspace's " +
+          "model provider, and believes of the answer only picks that name visible terms and that the connector's builder takes. " +
+          "Answers `{ picks, unsaidRows }` (`unsaidRows`: the sentence named no number, so `picks.rows` is 1000), or " +
+          "`{ misfit: { part, reason } }` when the picks cannot say the whole sentence; both are 200. Writes no query and reads no " +
+          "rows. The limit of 10 per user per minute is shared with `/api/ai/generate-query`. Writes one `query.generate` audit " +
+          "entry with the connection, chart type and `as: picks`, never the sentence, the answer or the picks.",
+        requestBody: jsonBody("#/components/schemas/GenerateQueryRequest"),
+        responses: {
+          200: jsonResponse(
+            "The picks, or the part that does not fit",
+            "#/components/schemas/FilledPicks",
+          ),
+          400: describeRefusal(
+            "Not a valid request (the form chart type, an empty or over-long sentence), or `error.details.reason` is `not_configured` (no model provider saved), `database_override` (the body names a `database`) or `cannot_draw` (Build writes nothing for this chart on this connection; no model is called and the limit is not used).",
+          ),
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          413: describeRefusal(
+            "`error.details.reason` is `model_too_large`: the connection's model has too many terms (`error.details.terms`) to send in one request. Nothing was sent.",
+          ),
+          422: describeRefusal(
+            "`error.details.reason` is `not_picks`: the provider's answer did not pass the checks. Its text is not returned.",
+          ),
+          502: describeRefusal(
+            "`error.details.reason` is `structure` (the connection's structure cannot be read) or `provider` (the provider failed; `error.details.code` is its error code, never its text).",
+          ),
+          503: describeRefusal(
+            "`error.details.reason` is `rate_limited`: more than 10 sentences by this user in a minute, across this route and Describe. `Retry-After` says how long to wait.",
+          ),
+          504: describeRefusal(
+            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
+          ),
+          500: R.serverError,
+        },
+      },
+    },
     "/api/query-builder": {
       post: {
         tags: ["Query"],
@@ -3608,6 +3651,54 @@ const SPEC = {
               "The widget's own database. Optional; empty or absent is the connection's default. Any other value is refused with `database_override` (#2665).",
           },
         },
+      },
+      FilledPicks: {
+        oneOf: [
+          {
+            type: "object",
+            required: ["picks", "unsaidRows"],
+            properties: {
+              picks: {
+                type: "object",
+                description:
+                  "The picks `/api/query-builder` takes: `path`, `shape` and what the shape needs.",
+              },
+              unsaidRows: { type: "boolean" },
+            },
+          },
+          {
+            type: "object",
+            required: ["misfit"],
+            properties: {
+              misfit: {
+                type: "object",
+                required: ["part", "reason"],
+                properties: {
+                  part: {
+                    type: "string",
+                    nullable: true,
+                    description: "Words of the sentence, as it has them.",
+                  },
+                  reason: {
+                    type: "string",
+                    enum: [
+                      "not_in_model",
+                      "either_or",
+                      "absent",
+                      "partial_text",
+                      "relative_date",
+                      "computed",
+                      "measure_condition",
+                      "relationship_itself",
+                      "too_long",
+                      "other",
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ],
       },
       GeneratedQuery: {
         type: "object",

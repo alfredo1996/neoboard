@@ -2,7 +2,11 @@ import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useDescribeAvailable } from "../use-generate-query";
+import {
+  DescribeError,
+  fillPicks,
+  useDescribeAvailable,
+} from "../use-generate-query";
 
 const answer = (available: boolean) =>
   new Response(
@@ -37,5 +41,50 @@ describe("useDescribeAvailable", () => {
     const second = renderHook(() => useDescribeAvailable(), { wrapper });
     await waitFor(() => expect(second.result.current.data).toBe(true));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("fillPicks (#2663)", () => {
+  const input = {
+    connectionId: "c1",
+    database: "",
+    chartType: "bar",
+    sentence: "movies",
+  };
+  const reply = (status: number, body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status })),
+    );
+  const signal = new AbortController().signal;
+
+  it("posts the sentence and returns what came back", async () => {
+    const data = { misfit: { part: null, reason: "other" } };
+    reply(200, { data });
+    await expect(fillPicks(input, signal)).resolves.toEqual(data);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/ai/fill-picks",
+      expect.objectContaining({ method: "POST", signal }),
+    );
+  });
+
+  it.each([
+    [
+      422,
+      "not_picks",
+      "The model’s answer could not be used. Try other words.",
+    ],
+    [400, "cannot_draw", "Build can’t fill this chart on this connection."],
+    [
+      503,
+      "rate_limited",
+      "You have described several charts in a row. Try again in a minute.",
+    ],
+    [500, undefined, "The picks could not be filled. Try again."],
+  ])("words a %s %s", async (status, reason, words) => {
+    reply(status, { error: { details: { reason } } });
+    await expect(fillPicks(input, signal)).rejects.toThrow(
+      new DescribeError(words),
+    );
   });
 });

@@ -18,6 +18,8 @@ export interface BuildPreviewProps {
   readonly chartOptions: Record<string, unknown>;
   /** The built text; null while the picks make none yet. */
   readonly query: string | null;
+  /** A filter holds a typed text: no row may mean it was not typed whole. */
+  readonly textFilter: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export function BuildPreview({
   chartType,
   chartOptions,
   query,
+  textFilter,
 }: BuildPreviewProps) {
   const values = useResolvedParameterValues();
   const exec = useQueryExecution();
@@ -49,6 +52,7 @@ export function BuildPreview({
 
   // The result on screen: a mutation keeps its last one after the query goes.
   const shown = ready ? exec.data : undefined;
+  const empty = Array.isArray(shown?.data) && shown.data.length === 0;
 
   const widget = useMemo(
     () => ({
@@ -101,6 +105,11 @@ export function BuildPreview({
     >
       {/* A widget card's own content padding: a table pulls itself 8px out. */}
       <div className="min-h-0 flex-1 px-4 pb-4 pt-3">{body}</div>
+      {textFilter && empty && (
+        <p className="px-4 pb-2 text-sm text-muted-foreground">
+          Text filters match the whole value, capitals included.
+        </p>
+      )}
       <p className="border-t px-3 py-1 text-[11px] text-muted-foreground">
         Preview shows up to {PREVIEW_ROW_LIMIT} rows
         {Number.isFinite(shown?.serverDurationMs) &&
