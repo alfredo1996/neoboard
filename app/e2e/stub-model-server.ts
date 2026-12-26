@@ -18,6 +18,69 @@ export interface StubModelServer {
   close: () => Promise<void>;
 }
 
+const ONE_ENTITY = { start: "Movie", steps: [] };
+const year = { step: 0, field: "released" };
+
+/** The demo databases' picks, by the sentence a spec types (#2663). */
+const FILLS: Record<string, unknown> = {
+  "Movies released before 1990, with their title and year": {
+    picks: {
+      path: ONE_ENTITY,
+      shape: "fields",
+      fields: [{ step: 0, field: "title" }, year],
+      filters: [{ ...year, op: "<", value: "1990" }],
+    },
+  },
+  "Movies per release year": {
+    picks: {
+      path: ONE_ENTITY,
+      shape: "measureByGroup",
+      group: year,
+      measure: { fn: "count", step: 0 },
+      sort: { by: "group", direction: "asc" },
+    },
+  },
+  "Movies not yet reviewed": {
+    misfit: { part: "not yet reviewed", reason: "absent" },
+  },
+  // The PostgreSQL demo: the kind of credit is a stored code the sentence
+  // does not say.
+  "Who was behind the camera of Top Gun": {
+    picks: {
+      path: {
+        start: "people",
+        steps: [
+          {
+            relationship: "roles(person_id)->people(id)",
+            direction: "in",
+            entity: "roles",
+          },
+          {
+            relationship: "roles(movie_id)->movies(id)",
+            direction: "out",
+            entity: "movies",
+          },
+        ],
+      },
+      shape: "fields",
+      fields: [{ step: 0, field: "name" }],
+      filters: [
+        { step: 2, field: "title", op: "=", value: "Top Gun" },
+        { step: 1, field: "relationship", op: "=", value: "DIRECTED" },
+      ],
+    },
+  },
+};
+
+/** The answer to a request for picks: the sentence is its last line. */
+function fillFor(body: string): string {
+  const { messages } = JSON.parse(body) as {
+    messages: Array<{ content: string }>;
+  };
+  const sentence = messages.at(-1)?.content.split("Request: ").at(-1) ?? "";
+  return JSON.stringify(FILLS[sentence] ?? "no picks for this sentence");
+}
+
 export async function startStubModelServer(): Promise<StubModelServer> {
   let last: { auth?: string; model?: string; path?: string } = {};
   let lastBody = "";
@@ -49,6 +112,7 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       // A Describe request (#2418) asks for one fenced query; a sentence with
       // "prose" gets prose back, to see a refusal. Anything else gets "ok".
       let content = "ok";
+      if (body.includes("You fill the picks")) content = fillFor(body);
       if (body.includes("one fenced code block")) {
         if (body.includes("write prose")) {
           content = "Sure, here is some prose with no query.";

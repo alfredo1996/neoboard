@@ -9,6 +9,7 @@ import {
   defaultRows,
   FILTER_OP_LABELS,
   MAX_FILTER_LINES,
+  MAX_LIST_FIELDS,
   fittingSelectors,
   selectorReason,
   sentValue,
@@ -29,6 +30,8 @@ export interface BuildLinesProps {
   readonly chartType: string;
   /** Absent where there is no dashboard (the Widget Library). */
   readonly selectors: Selector[] | undefined;
+  /** Filters whose value the AI chose; an edited filter is a new one (#2663). */
+  readonly guessed?: ReadonlySet<FilterDraft>;
   /** `typing`: a keystroke, which the preview waits out before it runs. */
   readonly onChange: (patch: Partial<BuildState>, typing?: boolean) => void;
 }
@@ -212,7 +215,7 @@ function FieldsPick({
           )}
         </span>
       ))}
-      {state.fields.length < 6 && (
+      {state.fields.length < MAX_LIST_FIELDS && (
         <Button
           type="button"
           variant="ghost"
@@ -287,9 +290,11 @@ function FilterRow({
   filter,
   options,
   selectors,
+  guessed,
   onSet,
   onRemove,
 }: Readonly<{
+  guessed: boolean;
   index: number;
   filter: FilterDraft;
   options: OptionsAnswer;
@@ -323,6 +328,7 @@ function FilterRow({
       : valueHint(typedType, filter.value ?? "");
   };
   const line = filter.field ? hint() : "";
+  const guessedId = guessed ? `build-filter-${n}-guessed` : undefined;
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -365,6 +371,7 @@ function FilterRow({
             filter={filter}
             fits={offered}
             onSet={onSet}
+            describedBy={guessedId}
           />
           <Button
             type="button"
@@ -379,6 +386,14 @@ function FilterRow({
         </div>
       </div>
       {line && <p className="mt-1 text-xs text-muted-foreground">{line}</p>}
+      {guessedId && (
+        <p
+          id={guessedId}
+          className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300"
+        >
+          Chosen by the AI, check it.
+        </p>
+      )}
     </div>
   );
 }
@@ -387,9 +402,13 @@ function WhereLine({
   state,
   options,
   selectors,
+  guessed,
   onChange,
 }: Readonly<
-  Pick<BuildLinesProps, "state" | "options" | "selectors" | "onChange">
+  Pick<
+    BuildLinesProps,
+    "state" | "options" | "selectors" | "guessed" | "onChange"
+  >
 >) {
   if (!options.steps.filter) return null;
   const first = options.path.flatMap((s, step) =>
@@ -439,6 +458,7 @@ function WhereLine({
             filter={f}
             options={options}
             selectors={selectors}
+            guessed={!!guessed?.has(f)}
             onSet={(next, typing) => set(i, next, typing)}
             onRemove={() =>
               onChange({ filters: state.filters.filter((_, j) => j !== i) })
@@ -492,6 +512,12 @@ function RowsInput({
   onRows,
 }: Readonly<{ rows: number; onRows: (n: number) => void }>) {
   const [text, setText] = useState(String(rows));
+  // A count changed from outside the box (a sentence, #2663) replaces the text.
+  const [seen, setSeen] = useState(rows);
+  if (seen !== rows) {
+    setSeen(rows);
+    if (Number(text) !== rows) setText(String(rows));
+  }
   return (
     <>
       <Input
@@ -535,6 +561,7 @@ export function BuildLines({
   options,
   chartType,
   selectors,
+  guessed,
   onChange,
 }: BuildLinesProps) {
   return (
@@ -551,6 +578,7 @@ export function BuildLines({
         state={state}
         options={options}
         selectors={selectors}
+        guessed={guessed}
         onChange={onChange}
       />
       <SortLine state={state} options={options} onChange={onChange} />

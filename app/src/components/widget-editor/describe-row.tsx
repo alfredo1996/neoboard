@@ -10,7 +10,8 @@ import {
   type GeneratedQuery,
 } from "@/hooks/use-generate-query";
 
-const HELP =
+/** What a sentence sends; the Build window's row says it too (#2663). */
+export const DESCRIBE_HELP =
   "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's model provider.";
 
 const NO_PROVIDER =
@@ -79,7 +80,7 @@ export function DescribeRow({
   // The model is the default database's: no sentence for another one (#2665).
   const overridden = !!database;
   const disabled = noProvider || noConnection || overridden;
-  let help = HELP;
+  let help = DESCRIBE_HELP;
   if (noProvider) help = NO_PROVIDER;
   if (noConnection) help = "Choose a connection first.";
   if (overridden) {

@@ -1,9 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { BuilderPicks } from "@neoboard/connection";
+import type { MisfitReason } from "@/lib/ai/fill-picks";
 import { unwrapResponse } from "@/lib/api/api-client";
 
 const URL = "/api/ai/generate-query";
+const FILL_URL = "/api/ai/fill-picks";
 
 /** Whether the workspace has a model provider saved (yes or no, nothing else). */
 export function useDescribeAvailable(enabled = true) {
@@ -40,10 +43,15 @@ const PROVIDER_WORDS: Record<string, string> = {
 function messageFor(
   status: number,
   details: { reason?: string; terms?: number; code?: string } | undefined,
+  fallback: string,
 ): string {
   switch (details?.reason) {
     case "not_configured":
       return "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
+    case "not_picks":
+      return "The model’s answer could not be used. Try other words.";
+    case "cannot_draw":
+      return "Build can’t fill this chart on this connection.";
     case "not_a_query":
       return "The model did not return a query. Try describing the chart in other words.";
     case "model_too_large":
@@ -57,30 +65,63 @@ function messageFor(
     case "provider":
       return PROVIDER_WORDS[details.code ?? ""] ?? "The model provider failed.";
     default:
-      return status === 404
-        ? "This connection was not found."
-        : "Describe could not write a query. Try again.";
+      return status === 404 ? "This connection was not found." : fallback;
   }
 }
 
-/** One sentence in, one query out. Throws `DescribeError`, or the abort error. */
-export async function generateQuery(
-  input: {
-    connectionId: string;
-    /** The widget's own database; "" is the default (#2665). */
-    database: string;
-    chartType: string;
-    sentence: string;
-  },
+export interface SentenceRequest {
+  connectionId: string;
+  /** The widget's own database; "" is the default (#2665). */
+  database: string;
+  chartType: string;
+  sentence: string;
+}
+
+/** Posts a sentence. Throws `DescribeError`, or the abort error. */
+async function send<T>(
+  url: string,
+  input: SentenceRequest,
   signal: AbortSignal,
-): Promise<GeneratedQuery> {
-  const res = await fetch(URL, {
+  fallback: string,
+): Promise<T> {
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
     signal,
   });
   const body = await res.json().catch(() => null);
-  if (res.ok && body?.data) return body.data as GeneratedQuery;
-  throw new DescribeError(messageFor(res.status, body?.error?.details));
+  if (res.ok && body?.data) return body.data as T;
+  throw new DescribeError(
+    messageFor(res.status, body?.error?.details, fallback),
+  );
 }
+
+/** One sentence in, one query out. */
+export const generateQuery = (input: SentenceRequest, signal: AbortSignal) =>
+  send<GeneratedQuery>(
+    URL,
+    input,
+    signal,
+    "Describe could not write a query. Try again.",
+  );
+
+export interface FilledPicks {
+  picks: BuilderPicks;
+  /** The sentence named no number of rows: they are ours. */
+  unsaidRows: boolean;
+}
+export interface Misfit {
+  /** Words of the sentence, or null. */
+  part: string | null;
+  reason: MisfitReason;
+}
+
+/** One sentence in, the Build window's picks or what does not fit (#2663). */
+export const fillPicks = (input: SentenceRequest, signal: AbortSignal) =>
+  send<FilledPicks | { misfit: Misfit }>(
+    FILL_URL,
+    input,
+    signal,
+    "The picks could not be filled. Try again.",
+  );

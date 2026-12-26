@@ -9,12 +9,16 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@neoboard/components";
+import type { FilledPicks } from "@/hooks/use-generate-query";
 import { useOntology } from "@/hooks/use-ontology";
 import { useBuilderOptions, useBuiltQuery } from "@/hooks/use-query-builder";
 import { useSettled } from "@/hooks/use-settled";
+import { saidIn } from "@/lib/ai/said";
 import {
   emptyState,
+  fromPicks,
   holdsTypedQuery,
+  holdsTypedText,
   isUnfinished,
   modelGraph,
   extendsPath,
@@ -22,12 +26,14 @@ import {
   shapesFor,
   toPicks,
   type BuildState,
+  type FilterDraft,
   type Selector,
 } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import { BuildLines } from "./build-lines";
 import { BuildMap } from "./build-map";
 import { BuildPreview } from "./build-preview";
+import { SentenceRow } from "./sentence-row";
 
 /** How long after the last keystroke the preview runs (#2837). */
 const TYPING_PAUSE_MS = 400;
@@ -61,6 +67,42 @@ export function BuildWindow({ open, onOpenChange, ...rest }: BuildWindowProps) {
   );
 }
 
+interface Board {
+  draft: BuildState;
+  /** The last sentence's fill, while its picks are untouched (#2663). */
+  filled: { before: BuildState | null; unsaidRows: boolean } | null;
+  /** Filters whose value the AI chose. Never saved: an edit makes a new one. */
+  guessed: ReadonlySet<FilterDraft>;
+}
+
+/** A sentence's picks replace all of them; the ones replaced are kept. */
+function filledBy(
+  { draft, guessed }: Board,
+  { picks, unsaidRows }: FilledPicks,
+  sentence: string,
+): Board {
+  const next = fromPicks(picks);
+  const chosen = next.filters.filter(
+    (f) => f.value !== undefined && !saidIn(sentence, f.value),
+  );
+  return {
+    draft: next,
+    filled: { before: draft.path ? draft : null, unsaidRows },
+    guessed: new Set([...guessed, ...chosen]),
+  };
+}
+
+const undone = (board: Board): Board =>
+  board.filled?.before
+    ? { ...board, draft: board.filled.before, filled: null }
+    : board;
+
+/** Why the map is empty, when it is not that the Model holds no entity. */
+function modelNote(loaded: boolean, failed: boolean) {
+  if (loaded) return undefined;
+  return failed ? "The Model could not be loaded." : "Loading the Model…";
+}
+
 function Body({
   connectionId,
   connectionName,
@@ -74,14 +116,18 @@ function Body({
   const saved = useWidgetEditorStore((s) => s.builder);
   const chartOptions = useWidgetEditorStore((s) => s.chartOptions);
   const writeBuilt = useWidgetEditorStore((s) => s.writeBuilt);
-  const [draft, setDraft] = useState<BuildState>(
-    () => saved?.state ?? emptyState(),
-  );
+  const writeDescribed = useWidgetEditorStore((s) => s.writeDescribed);
+  const [board, setBoard] = useState<Board>(() => ({
+    draft: saved?.state ?? emptyState(),
+    filled: null,
+    guessed: new Set(),
+  }));
+  const { draft, filled, guessed } = board;
   const [showText, setShowText] = useState(false);
   // Was the last change a keystroke? Then the build waits for the typing to end.
   const [typing, setTyping] = useState(false);
 
-  const { data: ontology } = useOntology(connectionId);
+  const { data: ontology, isError: ontologyFailed } = useOntology(connectionId);
   const graph = useMemo(() => modelGraph(ontology?.terms ?? []), [ontology]);
   const optionsQuery = useBuilderOptions(connectionId, draft.path, true);
   // While an answer for the path just left is on screen, nothing is
@@ -118,7 +164,16 @@ function Body({
   // Only a keystroke waits: every other change builds at once.
   const update = (next: BuildState, typed = false) => {
     setTyping(typed);
-    setDraft(next);
+    setBoard((b) => ({ ...b, draft: next, filled: null }));
+  };
+  // An answer arrives late: it works on the picks as they are then.
+  const fill = (answered: FilledPicks, sentence: string) => {
+    setTyping(false);
+    setBoard((b) => filledBy(b, answered, sentence));
+  };
+  const undo = () => {
+    setTyping(false);
+    setBoard(undone);
   };
   const change = (patch: Partial<BuildState>, typed?: boolean) =>
     update({ ...state, ...patch }, typed);
@@ -146,6 +201,7 @@ function Body({
           options={answer}
           chartType={chartType}
           selectors={selectors}
+          guessed={guessed}
           onChange={change}
         />
       );
@@ -170,11 +226,28 @@ function Body({
           {connectionName}
         </DialogDescription>
       </div>
+      <SentenceRow
+        connectionId={connectionId}
+        chartType={chartType}
+        filled={
+          filled && {
+            unsaidRows: filled.unsaidRows,
+            canUndo: !!filled.before,
+          }
+        }
+        onFill={fill}
+        onUndo={undo}
+        onWritten={(text, terms) => {
+          writeDescribed(text, terms);
+          onClose();
+        }}
+      />
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[1.05fr_1fr]">
         <div className="flex min-h-[340px] min-w-0 flex-col p-4">
           <BuildMap
             graph={graph}
             path={draft.path}
+            emptyNote={modelNote(!!ontology, ontologyFailed)}
             // The answer for the path just left offers the wrong steps.
             options={answer}
             // A new path shifts every step, so what was picked on the old
@@ -244,6 +317,7 @@ function Body({
             chartType={chartType}
             chartOptions={chartOptions}
             query={query}
+            textFilter={holdsTypedText(state, answer?.path)}
           />
         </div>
       </div>

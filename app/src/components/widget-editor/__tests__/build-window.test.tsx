@@ -14,20 +14,23 @@ import { BuildButton, showsBuild } from "../build/build-launcher";
 import { emptyState } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
+/** What `useOntology` says: loaded unless a test sets it otherwise. */
+let ontology: { data?: unknown; isError?: boolean } | undefined;
 vi.mock("@/hooks/use-ontology", () => ({
-  useOntology: () => ({
-    data: {
-      terms: [
-        { kind: "entity", key: "Movie" },
-        { kind: "entity", key: "Person" },
-        {
-          kind: "relationship",
-          key: "ACTED_IN",
-          joins: [{ from: "Person", to: "Movie" }],
-        },
-      ],
+  useOntology: () =>
+    ontology ?? {
+      data: {
+        terms: [
+          { kind: "entity", key: "Movie" },
+          { kind: "entity", key: "Person" },
+          {
+            kind: "relationship",
+            key: "ACTED_IN",
+            joins: [{ from: "Person", to: "Movie" }],
+          },
+        ],
+      },
     },
-  }),
 }));
 // The map stands in for the canvas: its buttons are the clicks.
 vi.mock("@/components/lazy-graph-chart", () => ({
@@ -60,10 +63,12 @@ vi.mock("@/components/card-container", () => ({
   CardContainer: () => <div data-testid="chart" />,
 }));
 const mutate = vi.fn();
+/** The rows the preview's query answered. */
+let rows: unknown[] = [];
 vi.mock("@/hooks/use-query-execution", () => ({
   useQueryExecution: () => ({
     mutate,
-    data: { data: [], resultId: "r", serverDurationMs: 8 },
+    data: { data: rows, resultId: "r", serverDurationMs: 8 },
     isError: false,
   }),
 }));
@@ -156,7 +161,7 @@ function setup(
   own: typeof selectors | null = selectors,
 ) {
   const onOpenChange = vi.fn();
-  render(
+  const { unmount } = render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -172,7 +177,7 @@ function setup(
       />
     </QueryClientProvider>,
   );
-  return { onOpenChange };
+  return { onOpenChange, unmount };
 }
 
 const store = () => useWidgetEditorStore.getState();
@@ -200,6 +205,8 @@ const path2 = {
 beforeEach(() => {
   calls.length = 0;
   typed = false;
+  rows = [];
+  ontology = undefined;
   mutate.mockReset();
   store().resetForAdd();
   vi.stubGlobal(
@@ -955,5 +962,310 @@ describe("the Build window: typed values (#2837)", () => {
       screen.queryByRole("button", { name: "Filter 1: follow a selector" }),
     ).toBeNull();
     expect(await use()).toBeDisabled();
+  });
+});
+
+describe("the Build window: a sentence fills the picks (#2663)", () => {
+  const moviePicks = (over: Record<string, unknown> = {}) => ({
+    path: { start: "Movie", steps: [] },
+    shape: "measureByGroup",
+    group: { step: 0, field: "released" },
+    measure: { fn: "count", step: 0 },
+    sort: { by: "measure", direction: "desc" },
+    rows: 5,
+    ...over,
+  });
+  const filled = (over = {}, unsaidRows = false) =>
+    ok({ picks: moviePicks(over), unsaidRows });
+  const refusal = (status: number, details: unknown) =>
+    new Response(JSON.stringify({ error: { details } }), { status });
+
+  let available = true;
+  /** The fill requests in order: each is answered by the test. */
+  let asked: Array<{
+    body: Record<string, unknown>;
+    signal: AbortSignal;
+    answer: (r: Response) => void;
+  }> = [];
+  let described: () => Response;
+  const describeBodies: unknown[] = [];
+
+  beforeEach(() => {
+    typed = true;
+    available = true;
+    asked = [];
+    describeBodies.length = 0;
+    described = () => ok({ query: "DESCRIBED", terms: [] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/ai/generate-query") {
+          if (init?.method !== "POST") return ok({ available });
+          describeBodies.push(JSON.parse(String(init.body)));
+          return described();
+        }
+        if (url === "/api/ai/fill-picks") {
+          return new Promise<Response>((answer) =>
+            asked.push({
+              body: JSON.parse(String(init?.body)),
+              signal: init?.signal as AbortSignal,
+              answer,
+            }),
+          );
+        }
+        return route(init);
+      }),
+    );
+  });
+
+  const FIELD = "Describe the chart you want";
+  const FILLED =
+    "Filled from your sentence. Check the picks before you use the query.";
+  const MARK = "Chosen by the AI, check it.";
+  const rowsBox = () => screen.findByRole("textbox", { name: "Rows" });
+  const press = (name: string) =>
+    userEvent.click(screen.getByRole("button", { name }));
+  async function ask(sentence: string) {
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    await userEvent.clear(field);
+    await userEvent.type(field, `${sentence}{Enter}`);
+  }
+  const answer = async (r: Response) => {
+    await act(async () => asked.at(-1)!.answer(r));
+  };
+
+  it("shows no row without a provider", async () => {
+    available = false;
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+    expect(await rowsBox()).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: FIELD })).toBeNull();
+  });
+
+  it("fills the picks, says so, and only Use this query reaches the editor", async () => {
+    setup();
+    await ask("movies by year");
+    expect(asked[0].body).toEqual({
+      connectionId: "c1",
+      database: "",
+      chartType: "bar",
+      sentence: "movies by year",
+    });
+    await answer(filled({}, true));
+    expect(await rowsBox()).toHaveValue("5");
+    expect(
+      screen.getByText(
+        `${FILLED} It names no number of rows, so up to 1,000 are taken.`,
+      ),
+    ).toBeInTheDocument();
+    // Nothing was picked before: nothing to bring back.
+    expect(
+      screen.queryByRole("button", { name: "Bring back my picks" }),
+    ).toBeNull();
+    await waitFor(() => expect(lastPicks()).toEqual(moviePicks()));
+    expect(store().query).toBe("");
+  });
+
+  it("brings back the picks as they were when the answer arrived", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+    await rowsBox();
+    await ask("movies by year");
+    // Changed by hand while waiting.
+    await userEvent.clear(await rowsBox());
+    await userEvent.type(await rowsBox(), "7");
+    await answer(filled());
+    expect(await rowsBox()).toHaveValue("5");
+    expect(screen.getByText(FILLED)).toBeInTheDocument();
+    await press("Bring back my picks");
+    expect(await rowsBox()).toHaveValue("7");
+    expect(screen.queryByText(FILLED)).toBeNull();
+  });
+
+  it("drops the line as soon as a pick is changed by hand", async () => {
+    setup();
+    await ask("movies by year");
+    await answer(filled());
+    await userEvent.type(await rowsBox(), "0");
+    expect(screen.queryByText(FILLED)).toBeNull();
+  });
+
+  it("shows the new number of rows when a second sentence changes it", async () => {
+    setup();
+    await ask("movies by year");
+    await answer(filled());
+    expect(await rowsBox()).toHaveValue("5");
+    await ask("the 9 years");
+    await answer(filled({ rows: 9 }));
+    await waitFor(async () => expect(await rowsBox()).toHaveValue("9"));
+  });
+
+  it("Cancel aborts, and the late answer changes nothing", async () => {
+    setup();
+    await ask("movies by year");
+    await press("Cancel filling");
+    expect(asked[0].signal.aborted).toBe(true);
+    await answer(filled());
+    expect(screen.queryByText(FILLED)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Rows" })).toBeNull();
+  });
+
+  it("closing the window abandons the request", async () => {
+    const view = setup();
+    await ask("movies by year");
+    view.unmount();
+    expect(asked[0].signal.aborted).toBe(true);
+  });
+
+  it.each([
+    [
+      { part: "not yet watched", reason: "absent" },
+      "Build can’t do this part: “not yet watched”. Build can’t look for what is missing. Nothing was changed.",
+    ],
+    [
+      { part: null, reason: "too_long" },
+      "This sentence doesn’t fit what Build can do. Build follows up to 3 relationships and takes up to 3 filters. Nothing was changed.",
+    ],
+    [
+      { part: null, reason: "other" },
+      "This sentence doesn’t fit what Build can do. Nothing was changed.",
+    ],
+  ])("a sentence that does not fit says so (%j)", async (misfit, text) => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+    await userEvent.type(await rowsBox(), "7");
+    await ask("movies not yet watched");
+    await answer(ok({ misfit }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(await rowsBox()).toHaveValue("107");
+  });
+
+  it("Write it as a query puts Describe's query in the editor and closes", async () => {
+    const { onOpenChange } = setup();
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: null, reason: "absent" } }));
+    // The sentence that was judged, whatever the field says by now.
+    await userEvent.type(screen.getByRole("textbox", { name: FIELD }), "!");
+    await press("Write it as a query");
+    await waitFor(() => expect(store().query).toBe("DESCRIBED"));
+    expect(describeBodies).toEqual([
+      {
+        connectionId: "c1",
+        database: "",
+        chartType: "bar",
+        sentence: "movies not yet watched",
+      },
+    ]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("a query that cannot be written is said in the row, and the window stays", async () => {
+    described = () => refusal(422, { reason: "not_a_query" });
+    const { onOpenChange } = setup();
+    await ask("movies not yet watched");
+    await answer(ok({ misfit: { part: null, reason: "absent" } }));
+    await press("Write it as a query");
+    expect(
+      await screen.findByText(/The model did not return a query/),
+    ).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(store().query).toBe("");
+    expect(
+      screen.getByRole("button", { name: "Write it as a query" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    [
+      422,
+      { reason: "not_picks" },
+      "The model’s answer could not be used. Try other words.",
+    ],
+    [
+      503,
+      { reason: "rate_limited" },
+      "You have described several charts in a row. Try again in a minute.",
+    ],
+    [500, undefined, "The picks could not be filled. Try again."],
+  ])(
+    "says a %s in words and keeps the picks",
+    async (status, details, words) => {
+      setup();
+      await userEvent.click(screen.getByRole("button", { name: "map: Movie" }));
+      await userEvent.type(await rowsBox(), "7");
+      await ask("movies by year");
+      await answer(refusal(status, details));
+      expect(await screen.findByRole("alert")).toHaveTextContent(words);
+      expect(await rowsBox()).toHaveValue("107");
+      expect(store().query).toBe("");
+    },
+  );
+
+  const titled = (value: string) => ({
+    filters: [{ step: 0, field: "title", op: "=", value }],
+  });
+
+  it("marks a value the sentence does not say, until that filter is edited", async () => {
+    setup();
+    await ask("that shark movie");
+    await answer(filled(titled("Jaws")));
+    const value = await screen.findByRole("textbox", {
+      name: "Filter 1 value",
+    });
+    expect(value).toHaveAccessibleDescription(MARK);
+    // Another pick's change leaves it.
+    await userEvent.type(await rowsBox(), "0");
+    expect(screen.getByText(MARK)).toBeInTheDocument();
+    await press("Use this query");
+    expect(JSON.stringify(store().builder)).not.toMatch(/guess|Chosen/i);
+    await userEvent.type(value, "!");
+    expect(screen.queryByText(MARK)).toBeNull();
+  });
+
+  it("marks no value the sentence says", async () => {
+    setup();
+    await ask("the movie jaws");
+    await answer(filled(titled("Jaws")));
+    await screen.findByRole("textbox", { name: "Filter 1 value" });
+    expect(screen.queryByText(MARK)).toBeNull();
+  });
+});
+
+describe("the Build window: what it says about nothing (#2663)", () => {
+  const HINT = "Text filters match the whole value, capitals included.";
+  const saved = (field: string, value: string) =>
+    store().writeBuilt("BUILT QUERY", {
+      ...emptyState(),
+      path: { start: "Movie", steps: [] },
+      filters: [{ step: 0, field, op: "=", parameter: "", value }],
+    });
+
+  it.each<[string, string, string, unknown[], boolean]>([
+    ["no row under a text filter", "title", "jaws", [], true],
+    ["rows under a text filter", "title", "Jaws", [{ a: 1 }], false],
+    ["no row under a number filter", "released", "1990", [], false],
+  ])("%s", async (_n, field, value, answered, hinted) => {
+    typed = true;
+    rows = answered;
+    saved(field, value);
+    setup();
+    await waitFor(() =>
+      expect(screen.getByTestId("chart")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(HINT) !== null).toBe(hinted);
+  });
+
+  it.each([
+    [{}, "Loading the Model…"],
+    [{ isError: true }, "The Model could not be loaded."],
+    [
+      { data: { terms: [] } },
+      "This connection's Model has no entities to build from.",
+    ],
+  ])("the map says what it knows of the Model (%j)", (state, words) => {
+    ontology = state;
+    setup();
+    expect(screen.getByText(words)).toBeInTheDocument();
   });
 });

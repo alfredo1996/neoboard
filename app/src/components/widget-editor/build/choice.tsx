@@ -23,6 +23,8 @@ export interface ChoiceProps {
   readonly placeholder?: string;
   readonly className?: string;
   readonly disabled?: boolean;
+  /** The id of a line that says something about the value. */
+  readonly describedBy?: string;
 }
 
 /** One labelled list, reachable and operable by keyboard (#2664, S6). */
@@ -34,10 +36,15 @@ export function Choice({
   placeholder = "Choose…",
   className,
   disabled,
+  describedBy,
 }: ChoiceProps) {
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger aria-label={label} className={cn("w-auto", className)}>
+      <SelectTrigger
+        aria-label={label}
+        aria-describedby={describedBy}
+        className={cn("w-auto", className)}
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
