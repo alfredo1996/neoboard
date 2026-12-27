@@ -44,26 +44,10 @@ const sameCopyExternal = async ({
   }
 };
 
-// Canonicalise all mobx imports to the single copy installed under component/
-// to prevent the "multiple mobx instances" MobX warning when @neo4j-nvl
-// is transpiled via transpilePackages.
-const mobxPath = resolve(
-  import.meta.dirname,
-  "..",
-  "component",
-  "node_modules",
-  "mobx",
-);
-
 const componentSrc = resolve(import.meta.dirname, "..", "component", "src");
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  turbopack: {
-    resolveAlias: {
-      mobx: mobxPath,
-    },
-  },
   // Enable source maps in production for E2E coverage collection (nextcov).
   productionBrowserSourceMaps: process.env.E2E_COVERAGE === "1",
   outputFileTracingRoot: resolve(import.meta.dirname, ".."),
@@ -115,12 +99,6 @@ const nextConfig: NextConfig = {
     if (process.env.E2E_COVERAGE === "1") {
       config.devtool = "source-map";
     }
-
-    // Canonicalise mobx to a single instance to avoid MobX "multiple instances" warning.
-    config.resolve.alias = {
-      ...(config.resolve.alias ?? {}),
-      mobx: mobxPath,
-    };
 
     // When transpilePackages includes @neoboard/components, webpack resolves
     // the component library's bare imports (echarts, @neo4j-nvl, etc.) from

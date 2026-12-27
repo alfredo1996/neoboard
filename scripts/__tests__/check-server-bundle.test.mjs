@@ -55,6 +55,16 @@ describe("no server bundle holds NVL or mobx (#2059)", () => {
     ]);
   });
 
+  // The fake builds above hold whatever MARKERS says; this reads what NVL
+  // ships, mobx inside it (#2563).
+  it("looks for strings the installed NVL bundle carries", () => {
+    const nvl = readFileSync(
+      join(ROOT, "node_modules/@neo4j-nvl/base/dist/base.mjs"),
+      "utf8",
+    );
+    expect(MARKERS.filter((m) => !nvl.includes(m))).toEqual([]);
+  });
+
   it("runs in CI right after the E2E job's build", () => {
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     const build = ci.indexOf("- name: Build Next.js");

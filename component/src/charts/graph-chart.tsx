@@ -13,6 +13,7 @@ import type NVL from "@neo4j-nvl/base";
 import type {
   Node as NvlNode,
   Relationship as NvlRelationship,
+  NvlOptions,
 } from "@neo4j-nvl/base";
 import type {
   GraphNode,
@@ -59,6 +60,25 @@ export type GraphNodeSize = "small" | "medium" | "large";
 
 /** How much of the pane a graph with fixed positions fills after the fit. */
 const FIXED_FIT_ROOM = 0.8;
+
+/**
+ * The zoom at which nodes placed at `at` fit a pane, padded by 50 units a side
+ * whatever their size, as NVL 1's `fit` did. NVL 2 pads by twice the largest
+ * node, which drew the Build map's big entities a third smaller (#2563).
+ */
+function fixedFitZoom(
+  at: readonly { x?: number; y?: number }[],
+  width: number,
+  height: number,
+): number {
+  const dpr = window.devicePixelRatio || 1;
+  const span = (values: number[]) =>
+    Math.max(...values) - Math.min(...values) + 100 * (1 + dpr);
+  return Math.min(
+    (width * dpr) / span(at.map((p) => p.x ?? 0)),
+    (height * dpr) / span(at.map((p) => p.y ?? 0)),
+  );
+}
 
 /** Maps nodeSize option to a pixel multiplier for the base NVL node size. */
 const NODE_SIZE_SCALE: Record<GraphNodeSize, number> = {
@@ -690,6 +710,7 @@ function GraphChartInner({
     relationshipClicked(id, event);
   };
 
+  const stepBackRef = useRef(0);
   const fitGraph = useCallback(() => {
     const nvl = nvlRef.current;
     if (!nvl) return;
@@ -702,11 +723,24 @@ function GraphChartInner({
     // them, so step back a little rather than clip them.
     // NVL's own floor (0.075) cuts a ring of fifty in a short pane.
     nvl.fit(ids, { animated: false, minZoom: 0.001 });
-    // NVL applies the fit in its own next frame, and setZoom drops a fit not
-    // yet applied: wait two frames, then read the fitted zoom.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => nvl.setZoom(nvl.getScale() * FIXED_FIT_ROOM)),
-    );
+    // NVL applies the fit (the centring, and a lower zoom floor) in its own
+    // next frame, and setZoom drops a fit not yet applied: wait two frames.
+    // Fits come in bursts (layout done, autoFit, a resize): only the last one
+    // zooms, or an earlier one drops its fit.
+    cancelAnimationFrame(stepBackRef.current);
+    stepBackRef.current = requestAnimationFrame(() => {
+      stepBackRef.current = requestAnimationFrame(() => {
+        const box = containerRef.current;
+        // A pane with no size (hidden) keeps NVL's own fit.
+        if (!box?.clientWidth || !box.clientHeight) return;
+        const zoom = fixedFitZoom(
+          nvl.getNodePositions(),
+          box.clientWidth,
+          box.clientHeight,
+        );
+        nvl.setZoom(zoom * FIXED_FIT_ROOM);
+      });
+    });
   }, [fixedPositions]);
 
   /** Multiplier applied to the current zoom level on each zoom button press. */
@@ -766,7 +800,7 @@ function GraphChartInner({
       },
       onDrag: true,
       // A function keeps NVL's own zoom and pan; the camera is the user's now.
-      onZoom: () => {
+      onZoomAndPan: () => {
         fittedRef.current = true;
       },
       onPan: () => {
@@ -857,17 +891,35 @@ function GraphChartInner({
     [fitGraph],
   );
 
+  // NVL 2 takes the layout in its options; the wrapper calls setLayout when
+  // that one value changes, and never rebuilds the instance for it (#2563).
+  const nvlLayout = fixedPositions ? "free" : toNvlLayout(layout);
   const nvlOptions = useMemo(
-    () => ({
+    (): NvlOptions => ({
+      layout: nvlLayout,
       allowDynamicMinZoom: true,
       initialZoom: 0.7,
       // Web workers require bundler-specific config in Next.js; keep on main thread.
       disableWebWorkers: true,
-      // NVL's built-in Segment analytics is on unless turned off (#2229).
+      // No usage tracking (#2229). 2.2.0 ships none; the option stays so a
+      // release that brings it back finds it off.
       disableTelemetry: true,
     }),
-    [],
+    [nvlLayout],
   );
+
+  // NVL 2 reports no layout done when it returns to a layout it had already
+  // settled (#2563): the camera would keep the zoom of the layout just left.
+  // Still moving, its own onLayoutDone is on the way.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const nvl = nvlRef.current;
+      if (fittedRef.current || !nvl || nvl.isLayoutMoving()) return;
+      fittedRef.current = true;
+      fitGraph();
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [nvlLayout, fitGraph]);
 
   const hasLabels = labelPropertyMap.size > 0;
 
@@ -1190,7 +1242,6 @@ function GraphChartInner({
         ref={nvlRef}
         nodes={nvlNodes}
         rels={nvlRels}
-        layout={fixedPositions ? "free" : toNvlLayout(layout)}
         mouseEventCallbacks={mouseEventCallbacks}
         nvlCallbacks={nvlCallbacks}
         nvlOptions={nvlOptions}

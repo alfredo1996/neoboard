@@ -118,6 +118,8 @@ export default defineConfig({
           environment: "jsdom",
           setupFiles: ["./vitest.setup.ts"],
           css: true,
+          // Inlined so a test can replace the NVL class the React wrapper builds.
+          server: { deps: { inline: ["@neo4j-nvl/react"] } },
         },
       },
       storybookProject("storybook", "light"),
