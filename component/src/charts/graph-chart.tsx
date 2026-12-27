@@ -733,11 +733,10 @@ function GraphChartInner({
         const box = containerRef.current;
         // A pane with no size (hidden) keeps NVL's own fit.
         if (!box?.clientWidth || !box.clientHeight) return;
-        const zoom = fixedFitZoom(
-          nvl.getNodePositions(),
-          box.clientWidth,
-          box.clientHeight,
-        );
+        // null when the NVL wrapper has no instance (its constructor threw).
+        const at = nvl.getNodePositions();
+        if (!at?.length) return;
+        const zoom = fixedFitZoom(at, box.clientWidth, box.clientHeight);
         nvl.setZoom(zoom * FIXED_FIT_ROOM);
       });
     });
@@ -908,8 +907,9 @@ function GraphChartInner({
     [nvlLayout],
   );
 
-  // NVL 2 reports no layout done when it returns to a layout it had already
-  // settled (#2563): the camera would keep the zoom of the layout just left.
+  // NVL does not always report a layout done (NVL 2 never does on returning to
+  // a layout it had already settled; NVL 1 missed it now and then): the camera
+  // would keep the zoom of the layout just left (#2563).
   // Still moving, its own onLayoutDone is on the way.
   useEffect(() => {
     const timer = setTimeout(() => {

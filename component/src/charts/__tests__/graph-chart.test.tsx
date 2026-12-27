@@ -1857,6 +1857,43 @@ describe("GraphChart look (#2229)", () => {
       expect(setZoom.mock.calls).toEqual([[FITTED]]);
     });
 
+    // The NVL wrapper answers null while it has no instance (its constructor
+    // threw); an empty graph has nothing to measure either (#2563).
+    it.each([[null], [[]]])(
+      "leaves the zoom alone when NVL gives positions %j (#2563)",
+      (positions) => {
+        const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+        render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+        sizedPane();
+        const setZoom = vi.fn();
+        (capturedProps.ref as { current: unknown }).current = {
+          fit: vi.fn(),
+          setZoom,
+          getNodePositions: () => positions,
+        };
+        const frame = vi
+          .spyOn(globalThis, "requestAnimationFrame")
+          .mockImplementation((cb) => {
+            cb(0);
+            return 0;
+          });
+        const fitButton = screen.getByLabelText("Fit graph");
+        // Thrown inside an event handler, an error reaches window, not here.
+        const errors: unknown[] = [];
+        const onError = (e: ErrorEvent) => {
+          e.preventDefault();
+          errors.push(e.error);
+        };
+        window.addEventListener("error", onError);
+        fireEvent.click(fitButton);
+        window.removeEventListener("error", onError);
+        frame.mockRestore();
+        vi.restoreAllMocks();
+        expect(errors).toEqual([]);
+        expect(setZoom).not.toHaveBeenCalled();
+      },
+    );
+
     it("draws no colour legend when showLegend is false (#2664)", () => {
       const { rerender } = render(
         <GraphChart nodes={movies} edges={twoRels} />,

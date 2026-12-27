@@ -15,7 +15,8 @@ import { MARKERS, checkServerBundle } from "../check-server-bundle.mjs";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 let dir;
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+// Not every test makes a fake build.
+afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
 
 /** A fake `.next` holding the given files, with the markers in a browser chunk. */
 function build(files) {

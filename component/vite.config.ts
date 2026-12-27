@@ -118,8 +118,14 @@ export default defineConfig({
           environment: "jsdom",
           setupFiles: ["./vitest.setup.ts"],
           css: true,
-          // Inlined so a test can replace the NVL class the React wrapper builds.
-          server: { deps: { inline: ["@neo4j-nvl/react"] } },
+          // Inlined so a test can replace the NVL class the React wrapper builds,
+          // and so the layout's named imports from CommonJS dagre resolve as
+          // the app's bundler resolves them.
+          server: {
+            deps: {
+              inline: ["@neo4j-nvl/react", "@neo4j-nvl/layout-workers"],
+            },
+          },
         },
       },
       storybookProject("storybook", "light"),

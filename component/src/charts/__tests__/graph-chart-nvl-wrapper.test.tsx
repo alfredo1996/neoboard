@@ -5,6 +5,7 @@
  */
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { layout } from "@neo4j-nvl/layout-workers/lib/hierarchical-layout/dagre-layout-impl.js";
 import { GraphChart } from "../graph-chart";
 
 const nvl = vi.hoisted(() => ({
@@ -53,5 +54,38 @@ describe("GraphChart on NVL's React wrapper", () => {
     });
     expect(nvl.setLayout.mock.calls).toEqual([["circular"]]);
     expect(nvl.built).toHaveLength(1);
+  });
+});
+
+// The root package.json overrides `@dagrejs/dagre` to 1.1.8: the 3.x that NVL 2
+// asks for keeps the last of equally good orders, so siblings came out reversed
+// (#2563). Drop the override once these pass without it. Not below 1.1.4 either:
+// 1.1.0 throws on the empty graph NVL lays out as it starts, and draws nothing.
+describe("NVL's hierarchical layout", () => {
+  const place = (ids: string[], rels: { from: string; to: string }[]) => {
+    const byId = Object.fromEntries(ids.map((id) => [id, { id }]));
+    return layout(
+      ids.map((id) => ({ id, size: 25 })),
+      byId,
+      byId,
+      rels.map((rel) => ({ id: rel.to, ...rel })),
+      "down",
+      "bin",
+      1,
+      undefined,
+    ).positions as Record<string, { x: number }>;
+  };
+
+  it("lays out an empty graph", () => {
+    expect(place([], [])).toEqual({});
+  });
+
+  it("keeps the siblings of a tree in the query's order", () => {
+    const children = ["a", "b", "c"];
+    const at = place(
+      ["ceo", ...children],
+      children.map((to) => ({ from: "ceo", to })),
+    );
+    expect([...children].sort((l, r) => at[l].x - at[r].x)).toEqual(children);
   });
 });
