@@ -15,7 +15,8 @@ import { MARKERS, checkServerBundle } from "../check-server-bundle.mjs";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 let dir;
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+// Not every test makes a fake build.
+afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
 
 /** A fake `.next` holding the given files, with the markers in a browser chunk. */
 function build(files) {
@@ -53,6 +54,16 @@ describe("no server bundle holds NVL or mobx (#2059)", () => {
     expect(checkServerBundle(next)).toEqual([
       `"${MARKERS[1]}" is in no browser chunk, so it no longer identifies its library`,
     ]);
+  });
+
+  // The fake builds above hold whatever MARKERS says; this reads what NVL
+  // ships, mobx inside it (#2563).
+  it("looks for strings the installed NVL bundle carries", () => {
+    const nvl = readFileSync(
+      join(ROOT, "node_modules/@neo4j-nvl/base/dist/base.mjs"),
+      "utf8",
+    );
+    expect(MARKERS.filter((m) => !nvl.includes(m))).toEqual([]);
   });
 
   it("runs in CI right after the E2E job's build", () => {

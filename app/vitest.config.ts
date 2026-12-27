@@ -8,6 +8,12 @@ export default defineConfig({
     alias: workspaceSourceAliases,
   },
   test: {
+    // The graph chart's hierarchical layout takes named imports from dagre,
+    // which the root `overrides` pins to a CommonJS release (#2563). Node
+    // cannot resolve those; inlined, Vite resolves them as the app's bundler
+    // does. All of NVL, because Node would load the layout package itself as
+    // soon as one NVL package importing it stayed external.
+    server: { deps: { inline: [/@neo4j-nvl\//] } },
     // Cap worker forks at half the machine (#1240). Vitest's default is
     // ~availableParallelism, and each fork here loads jsdom + React + the
     // component library — so on a many-core machine the suite runs out of

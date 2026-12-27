@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Strings the libraries carry at runtime, which survive minification: mobx's
-// own duplicate-instance warning, and the test id NVL gives its WebGL canvas.
-export const MARKERS = ["multiple mobx instances", "nvl-gl-canvas"];
+// global instance counter, and the test id NVL gives its WebGL canvas.
+export const MARKERS = ["__mobxInstanceCount", "nvl-gl-canvas"];
 
 /** Every `.js` under `dir`. Source maps quote source comments, so they are skipped. */
 const jsFiles = (dir) =>

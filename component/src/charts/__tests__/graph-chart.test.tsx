@@ -29,6 +29,10 @@ import type {
 /** Capture the last set of props passed to InteractiveNvlWrapper */
 let capturedProps: Record<string, unknown> = {};
 
+/** NVL 2 takes the layout in `nvlOptions`, not as a wrapper prop (#2563). */
+const passedLayout = () =>
+  (capturedProps.nvlOptions as { layout?: string }).layout;
+
 vi.mock("@neo4j-nvl/react", () => ({
   InteractiveNvlWrapper: vi.fn((props: Record<string, unknown>) => {
     capturedProps = props;
@@ -163,14 +167,14 @@ describe("GraphChart", () => {
   // 256x256 readPixels, which froze the page for ~8 s on software GL (#1777).
   it("uses d3Force layout by default", () => {
     render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
-    expect(capturedProps.layout).toBe("d3Force");
+    expect(passedLayout()).toBe("d3Force");
   });
 
   it("maps 'force' layout to 'd3Force' (#1777)", () => {
     render(
       <GraphChart nodes={sampleNodes} edges={sampleEdges} layout="force" />,
     );
-    expect(capturedProps.layout).toBe("d3Force");
+    expect(passedLayout()).toBe("d3Force");
   });
 
   // No size split: above NVL's 100-node blocking-loop gate, d3Force still did
@@ -181,14 +185,14 @@ describe("GraphChart", () => {
       label: `N${i}`,
     }));
     render(<GraphChart nodes={many} edges={[]} layout="force" />);
-    expect(capturedProps.layout).toBe("d3Force");
+    expect(passedLayout()).toBe("d3Force");
   });
 
   it("maps 'circular' layout to 'circular'", () => {
     render(
       <GraphChart nodes={sampleNodes} edges={sampleEdges} layout="circular" />,
     );
-    expect(capturedProps.layout).toBe("circular");
+    expect(passedLayout()).toBe("circular");
   });
 
   it("seeds layout state from initialLayout prop", () => {
@@ -200,7 +204,7 @@ describe("GraphChart", () => {
         initialLayout="circular"
       />,
     );
-    expect(capturedProps.layout).toBe("circular");
+    expect(passedLayout()).toBe("circular");
   });
 
   it("fires onLayoutChange when layout is changed", async () => {
@@ -1013,7 +1017,44 @@ describe("GraphChart", () => {
       expect(fit).toHaveBeenCalledTimes(2);
     });
 
-    it.each(["onZoom", "onPan"])(
+    // NVL 2 says nothing when it returns to a layout it had already settled:
+    // the camera would keep the zoom of the layout just left.
+    it.each([
+      { moving: false, fits: 1 },
+      // Still moving: its own onLayoutDone is on the way.
+      { moving: true, fits: 0 },
+    ])(
+      "a layout switch with no layout-done fits $fits time(s) when moving=$moving (#2563)",
+      ({ moving, fits }) => {
+        vi.useFakeTimers();
+        render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
+        const fit = vi.fn();
+        (capturedProps.ref as { current: unknown }).current = {
+          fit,
+          getNodePositions: () => [],
+          isLayoutMoving: () => moving,
+        };
+        const settle = () =>
+          act(() => {
+            (
+              capturedProps.nvlCallbacks as { onLayoutDone: () => void }
+            ).onLayoutDone();
+          });
+        settle();
+        fit.mockClear();
+        fireEvent.change(screen.getByLabelText("Graph layout"), {
+          target: { value: "circular" },
+        });
+        act(() => void vi.advanceTimersByTime(800));
+        expect(fit).toHaveBeenCalledTimes(fits);
+        // A later settle (a drag) leaves the camera alone once it has fitted.
+        settle();
+        expect(fit).toHaveBeenCalledTimes(1);
+        vi.useRealTimers();
+      },
+    );
+
+    it.each(["onZoomAndPan", "onPan"])(
       "%s before the first settle keeps the user's view (#2517)",
       (name) => {
         render(<GraphChart nodes={sampleNodes} edges={sampleEdges} />);
@@ -1715,11 +1756,24 @@ describe("GraphChart look (#2229)", () => {
     it("keeps the given positions and offers no layout menu when fixedPositions is set (#2664)", () => {
       const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
       render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
-      expect(capturedProps.layout).toBe("free");
+      expect(passedLayout()).toBe("free");
       const sent = capturedProps.nodes as { x?: number }[];
       expect(sent.map((n) => n.x)).toEqual(placed.map((n) => n.x));
       expect(screen.queryByLabelText("Graph layout")).not.toBeInTheDocument();
     });
+
+    // A 580x560 pane holding two entities 520 apart and 450 high, as the Build
+    // map does. NVL 1 padded a fit by 50 units a side whatever the node size,
+    // so the width decides: 580 / (520 + 200), and 0.8 of that for the room.
+    const FITTED = (580 / 720) * 0.8;
+    const sizedPane = () => {
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(580);
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(560);
+      return () => [
+        { id: "p1", x: 0, y: 0 },
+        { id: "m1", x: 520, y: -450 },
+      ];
+    };
 
     it("fits fixed positions with room round them, for what draws outside the nodes (#2664)", () => {
       const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
@@ -1729,7 +1783,7 @@ describe("GraphChart look (#2229)", () => {
       (capturedProps.ref as { current: unknown }).current = {
         fit,
         setZoom,
-        getScale: () => 1,
+        getNodePositions: sizedPane(),
       };
       const frame = vi
         .spyOn(globalThis, "requestAnimationFrame")
@@ -1744,7 +1798,9 @@ describe("GraphChart look (#2229)", () => {
         animated: false,
         minZoom: 0.001,
       });
-      expect(setZoom).toHaveBeenCalledWith(0.8);
+      // Not NVL's own fitted zoom: NVL 2 pads that by the node size (#2563).
+      expect(setZoom).toHaveBeenCalledWith(FITTED);
+      vi.restoreAllMocks();
     });
 
     it("steps back only after NVL's own next frame has applied the fit (#2664)", () => {
@@ -1754,7 +1810,7 @@ describe("GraphChart look (#2229)", () => {
       (capturedProps.ref as { current: unknown }).current = {
         fit: vi.fn(),
         setZoom,
-        getScale: () => 1,
+        getNodePositions: sizedPane(),
       };
       const queue: FrameRequestCallback[] = [];
       const frame = vi
@@ -1766,8 +1822,77 @@ describe("GraphChart look (#2229)", () => {
       expect(setZoom).not.toHaveBeenCalled();
       queue.splice(0).forEach((cb) => cb(0));
       frame.mockRestore();
-      expect(setZoom).toHaveBeenCalledWith(0.8);
+      expect(setZoom).toHaveBeenCalledWith(FITTED);
+      vi.restoreAllMocks();
     });
+
+    // Several fits arrive at once (layout done, autoFit, a resize). A step left
+    // over from an earlier one drops the later fit, and its centring with it.
+    it("steps back once when fits come back to back (#2563)", () => {
+      const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+      render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+      const setZoom = vi.fn();
+      (capturedProps.ref as { current: unknown }).current = {
+        fit: vi.fn(),
+        setZoom,
+        getNodePositions: sizedPane(),
+      };
+      const queue = new Map<number, FrameRequestCallback>();
+      let ids = 0;
+      vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(
+        (cb) => (queue.set(++ids, cb), ids),
+      );
+      vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(
+        (id) => void queue.delete(id),
+      );
+      const fitButton = screen.getByLabelText("Fit graph");
+      fireEvent.click(fitButton);
+      fireEvent.click(fitButton);
+      while (queue.size > 0) {
+        const [id, cb] = queue.entries().next().value!;
+        queue.delete(id);
+        cb(0);
+      }
+      vi.restoreAllMocks();
+      expect(setZoom.mock.calls).toEqual([[FITTED]]);
+    });
+
+    // The NVL wrapper answers null while it has no instance (its constructor
+    // threw); an empty graph has nothing to measure either (#2563).
+    it.each([[null], [[]]])(
+      "leaves the zoom alone when NVL gives positions %j (#2563)",
+      (positions) => {
+        const placed = movies.map((n, i) => ({ ...n, x: i * 500, y: 0 }));
+        render(<GraphChart nodes={placed} edges={twoRels} fixedPositions />);
+        sizedPane();
+        const setZoom = vi.fn();
+        (capturedProps.ref as { current: unknown }).current = {
+          fit: vi.fn(),
+          setZoom,
+          getNodePositions: () => positions,
+        };
+        const frame = vi
+          .spyOn(globalThis, "requestAnimationFrame")
+          .mockImplementation((cb) => {
+            cb(0);
+            return 0;
+          });
+        const fitButton = screen.getByLabelText("Fit graph");
+        // Thrown inside an event handler, an error reaches window, not here.
+        const errors: unknown[] = [];
+        const onError = (e: ErrorEvent) => {
+          e.preventDefault();
+          errors.push(e.error);
+        };
+        window.addEventListener("error", onError);
+        fireEvent.click(fitButton);
+        window.removeEventListener("error", onError);
+        frame.mockRestore();
+        vi.restoreAllMocks();
+        expect(errors).toEqual([]);
+        expect(setZoom).not.toHaveBeenCalled();
+      },
+    );
 
     it("draws no colour legend when showLegend is false (#2664)", () => {
       const { rerender } = render(
@@ -2047,14 +2172,14 @@ describe("GraphChart — colours, layout setting and relationship names (#2788)"
     );
     const { rerender } = render(chart("force"));
     rerender(chart("circular"));
-    expect(capturedProps.layout).toBe("circular");
+    expect(passedLayout()).toBe("circular");
     fireEvent.change(screen.getByLabelText("Graph layout"), {
       target: { value: "hierarchical" },
     });
     rerender(chart("circular", [movie, person]));
-    expect(capturedProps.layout).toBe("hierarchical");
+    expect(passedLayout()).toBe("hierarchical");
     rerender(chart("force"));
-    expect(capturedProps.layout).toBe("d3Force");
+    expect(passedLayout()).toBe("d3Force");
   });
 
   const parallel = ["a", "b", "c", "d", "e"].map((id) => ({
