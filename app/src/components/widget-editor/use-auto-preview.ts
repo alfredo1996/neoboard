@@ -48,7 +48,7 @@ interface UseAutoPreviewOptions {
         rowLimit?: number;
       },
       options?: {
-        onSuccess?: () => void;
+        onSuccess?: (result?: { data: unknown }) => void;
         onError?: () => void;
       },
     ) => void;
@@ -56,6 +56,8 @@ interface UseAutoPreviewOptions {
   buildWidgetForSave: () => DashboardWidget;
   onSave: (widget: DashboardWidget) => void;
   onOpenChange: (open: boolean) => void;
+  /** Run-and-save's result, before the widget to save is built (#2847). */
+  onResult?: (rows: unknown) => void;
 }
 
 export function useAutoPreview({
@@ -73,6 +75,7 @@ export function useAutoPreview({
   buildWidgetForSave,
   onSave,
   onOpenChange,
+  onResult,
 }: UseAutoPreviewOptions) {
   const connectionIdRef = useRef(connectionId);
   const databaseRef = useRef(database);
@@ -256,7 +259,7 @@ export function useAutoPreview({
       runPreview(true);
     };
     previewQueryRef.current.mutate(input, {
-      onSuccess: () => {
+      onSuccess: (result) => {
         // Save only if it ran: a query edited while this was pending is not
         // the one that ran, and would be saved untried.
         if (JSON.stringify(buildRunInput()) !== ran) return settleUnsaved();
@@ -269,6 +272,7 @@ export function useAutoPreview({
           setSaveStatus("idle");
           savedTimerRef.current = null;
         }, 1500);
+        onResult?.(result?.data);
         const widgetToSave = buildWidgetForSave();
         onSave(widgetToSave);
         onOpenChange(false);
@@ -283,6 +287,7 @@ export function useAutoPreview({
     buildWidgetForSave,
     onSave,
     onOpenChange,
+    onResult,
   ]);
 
   // Register keyboard shortcut

@@ -77,6 +77,11 @@ export {
 
 // Chart Config
 export {
+  ChoiceChips,
+  type ChoiceChipsProps,
+  type ChoiceChip,
+} from "./choice-chips";
+export {
   ChartTypePicker,
   type ChartTypePickerProps,
   type ChartTypeOption,

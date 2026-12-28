@@ -92,6 +92,16 @@ describe("useBuildWidgetForSave", () => {
       expect(widget.query).toBe("MATCH (n) RETURN n");
     });
 
+    // #2847: run-and-save sets the type after the render its builder is from.
+    it("saves the chart type the store holds when it is called", () => {
+      const { result } = renderHook(() => useBuildWidgetForSave(undefined));
+      setStoreState({ chartType: "single-value", chartOptions: { a: 1 } });
+      const widget = result.current();
+
+      expect(widget.chartType).toBe("single-value");
+      expect(widget.settings?.chartOptions).toEqual({ a: 1 });
+    });
+
     it("preserves existing widget ID", () => {
       const existing: DashboardWidget = {
         id: "existing-id",

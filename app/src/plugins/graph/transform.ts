@@ -41,7 +41,7 @@ const SYNTHETIC_ID_PATTERN = /^-[1-9]\d*$/;
  * (`collect()`, `nodes(p)`). An explicit stack, not recursion: a deeply nested
  * result must not overflow the call stack (#2788).
  */
-function* graphValues(
+export function* graphValues(
   records: Record<string, unknown>[],
 ): Generator<GraphNodeValue | GraphRelationshipValue | GraphPathValue> {
   for (const record of records) {

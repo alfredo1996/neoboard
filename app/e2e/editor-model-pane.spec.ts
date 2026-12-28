@@ -45,6 +45,11 @@ test.describe("Model pane in the widget editor (#1693)", () => {
     });
     const model = dialog.getByRole("button", { name: "Model", exact: true });
     await expect(model).toBeDisabled();
+    // A bar chart on purpose: nothing picked would follow the result (#2847).
+    await dialog
+      .getByRole("combobox", { name: "Chart Type", exact: true })
+      .click();
+    await page.getByRole("option", { name: "Bar Chart", exact: true }).click();
 
     await dialog
       .getByRole("combobox", { name: "Connection", exact: true })
@@ -85,7 +90,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
         checked: true,
       }),
     ).toBeVisible();
-    // The query ran: the default bar chart reports the one column (title) it got back.
+    // The query ran: the bar chart reports the one column (title) it got back.
     await expect(dialog.getByTestId("widget-preview")).toContainText(
       "returned only 1 column",
     );

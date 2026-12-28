@@ -71,6 +71,25 @@ describe("Combobox", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith("a");
   });
 
+  // #2847: a re-pick can still be a choice, without being a change.
+  it("re-selecting the shown option calls onReselect, not onChange", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onReselect = vi.fn();
+    render(
+      <Combobox
+        options={options}
+        value="b"
+        onChange={onChange}
+        onReselect={onReselect}
+      />,
+    );
+    await user.click(screen.getByRole("combobox"));
+    await user.click(screen.getByRole("option", { name: /Beta/ }));
+    expect(onReselect).toHaveBeenCalledExactlyOnceWith("b");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("renders extra icon SVG for options with icon prop", async () => {
     const user = userEvent.setup();
     const iconOptions = [

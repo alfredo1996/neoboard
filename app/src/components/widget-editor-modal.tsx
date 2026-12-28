@@ -59,6 +59,7 @@ import {
   type OptionSection,
   type QueryEditorHandle,
   type SettingsGroup,
+  ChoiceChips,
 } from "@neoboard/components";
 import {
   getCompatibleChartTypes,
@@ -67,7 +68,9 @@ import {
   chartSupportsClickAction,
   chartSupportsStyling,
   chartSupportsCardBackground,
+  getChartConfig,
 } from "@/lib/plugin/chart-helpers";
+import { fittingChartTypes } from "@/lib/plugin/fitting-chart-types";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { parseCardBackground } from "@neoboard/components/card-background";
 import { cn } from "@/lib/utils";
@@ -75,6 +78,7 @@ import { cn } from "@/lib/utils";
 import {
   ChartTypeSelect,
   ConnectionSelect,
+  getChartTypeMeta,
 } from "./widget-editor/chart-type-selector";
 import { useBuildWidgetForSave } from "./widget-editor/use-widget-save";
 import { QueryEditorPanel } from "./widget-editor/query-editor-panel";
@@ -190,6 +194,8 @@ export function WidgetEditorModal({
   // The store is initialized via loadFromWidget/resetForAdd in a useEffect below.
   const chartType = useWidgetEditorStore((s) => s.chartType);
   const setChartType = useWidgetEditorStore((s) => s.setChartType);
+  const typeNotPicked = useWidgetEditorStore((s) => s.typeNotPicked);
+  const typeFitted = useWidgetEditorStore((s) => s.typeFitted);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const setConnectionId = useWidgetEditorStore((s) => s.setConnectionId);
   const database = useWidgetEditorStore((s) => s.database);
@@ -261,9 +267,8 @@ export function WidgetEditorModal({
       store.setLabTagsInput((templateProp.tags ?? []).join(", "));
     } else {
       // add or lab-create
-      store.resetForAdd();
       // "add" mode defaults to bar chart (more useful default than table)
-      if (mode === "add") store.setChartType("bar");
+      store.resetForAdd(mode === "add" ? "bar" : "table");
       store.setChartOptions(
         getDefaultChartSettings(useWidgetEditorStore.getState().chartType),
       );
@@ -550,6 +555,55 @@ export function WidgetEditorModal({
     [setChartType, setChartOptions, setClickActionEnabled, setStylingEnabled],
   );
 
+  // ── The types the result can feed (#2847) ───────────────────────────
+  const resultData = settledPreview?.data ?? initialPreviewData?.data;
+  const fitsFor = useCallback(
+    (rows: unknown) =>
+      fittingChartTypes(rows, getChartConfig, compatibleChartTypes),
+    [compatibleChartTypes],
+  );
+  const fits = useMemo(
+    () => (previewQuery.isError ? [] : fitsFor(resultData)),
+    [fitsFor, resultData, previewQuery.isError],
+  );
+  // Until the person picks a type, each result sets the best one.
+  const followResult = useCallback(
+    (rows: unknown) => {
+      const s = useWidgetEditorStore.getState();
+      // No query: a result left from the widget edited before this one.
+      if (!s.typeNotPicked || !s.query.trim()) return;
+      const [best] = fitsFor(rows);
+      if (!best) return;
+      // Not setChartType: it switches off click action and styling, which a
+      // type that cannot take them already leaves out, and they must be there
+      // when the type follows back.
+      useWidgetEditorStore.setState({
+        typeFitted: true,
+        ...(best !== s.chartType && {
+          chartType: best,
+          chartOptions: getDefaultChartSettings(best),
+        }),
+      });
+    },
+    [fitsFor],
+  );
+  // Before paint, so the preview never draws the new rows as the old type.
+  // Also when a query comes back: its result may have landed while the editor
+  // was empty, and retyping it does not run it again.
+  const queryEmpty = !query.trim();
+  useLayoutEffect(() => {
+    followResult(resultData);
+  }, [followResult, resultData, queryEmpty]);
+  const pickChartType = useCallback(
+    (t: string) => {
+      const s = useWidgetEditorStore.getState();
+      s.markTypePicked();
+      // The type already drawn keeps its Style options.
+      if (t !== s.chartType) handleChartTypeChange(t);
+    },
+    [handleChartTypeChange],
+  );
+
   // Reset local query execution state.
   // All field initialization is handled by the store initialization effect above.
   useEffect(() => {
@@ -614,11 +668,12 @@ export function WidgetEditorModal({
     buildWidgetForSave,
     onSave,
     onOpenChange,
+    onResult: followResult,
   });
 
   // Derive available fields from preview query results
   const availableFields = useMemo(() => {
-    const src = settledPreview?.data ?? initialPreviewData?.data;
+    const src = resultData;
     if (!src) return [];
     // A graph click carries node properties, not result columns (#2526).
     if (chartType === "graph") return graphClickFields(src);
@@ -631,7 +686,7 @@ export function WidgetEditorModal({
       return Object.keys(src[0] as Record<string, unknown>);
     }
     return [];
-  }, [settledPreview, initialPreviewData, chartType]);
+  }, [resultData, chartType]);
 
   // Push derived data to the store so sub-editors can access it via selectors.
   // These are computed in the modal but not directly settable by sub-editors.
@@ -916,6 +971,17 @@ export function WidgetEditorModal({
                     }
                   />
                 )}
+                {!isForm && (
+                  <ChoiceChips
+                    label="Fits this result"
+                    options={fits.map((type) => {
+                      const { label, Icon } = getChartTypeMeta(type);
+                      return { value: type, label, icon: Icon };
+                    })}
+                    value={chartType}
+                    onChange={pickChartType}
+                  />
+                )}
               </>
             ),
           },
@@ -1105,8 +1171,8 @@ export function WidgetEditorModal({
                 while adding. */}
             <header className="grid grid-cols-[208px_320px_auto] gap-2.5 border-b border-rule py-3.5 pl-5 pr-12">
               <ChartTypeSelect
-                chartType={chartType}
-                onChartTypeChange={handleChartTypeChange}
+                chartType={typeNotPicked && !typeFitted ? "" : chartType}
+                onChartTypeChange={pickChartType}
                 compatibleChartTypes={compatibleChartTypes}
                 className="w-full"
               />

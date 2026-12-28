@@ -645,6 +645,33 @@ describe("useAutoPreview", () => {
       expect(opts.onOpenChange).toHaveBeenCalledWith(false);
     });
 
+    // #2847: the chart type follows the result, so it must be applied to the
+    // result that just arrived before the widget to save is built.
+    it("hands the result over before building the widget to save", () => {
+      const mutate = vi.fn();
+      const onResult = vi.fn();
+      const opts = createDefaults({ previewQuery: { mutate }, onResult });
+      renderHook(() => useAutoPreview(opts));
+
+      act(() => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            metaKey: true,
+            shiftKey: true,
+          }),
+        );
+      });
+      act(() => {
+        mutate.mock.calls[0][1].onSuccess({ data: [{ n: 1 }] });
+      });
+
+      expect(onResult).toHaveBeenCalledWith([{ n: 1 }]);
+      expect(onResult.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(opts.buildWidgetForSave).mock.invocationCallOrder[0],
+      );
+    });
+
     // #1912: the shortcut built its own input and forgot the parameters, so
     // every query with a $param_ token failed and nothing saved.
     describe("with query parameters (#1912)", () => {

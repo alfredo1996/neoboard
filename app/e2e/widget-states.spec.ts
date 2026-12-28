@@ -45,7 +45,7 @@ test.describe("Widget editor", () => {
       await page.getByRole("button", { name: "Add Widget" }).first().click();
       const dialog = page.getByRole("dialog", { name: "Add Widget" });
 
-      // Select connection (Bar Chart is default)
+      // Select a connection; no chart type is picked
       await dialog
         .getByRole("combobox", { name: "Connection", exact: true })
         .click();
