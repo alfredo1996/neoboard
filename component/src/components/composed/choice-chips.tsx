@@ -52,7 +52,7 @@ export function ChoiceChips({
             // onClick, not onValueChange: it also fires for the selected chip,
             // and Radix clicks the chip an arrow key moves to.
             onClick={() => onChange?.(option)}
-            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground-2 transition-[color,background-color,border-color] [transition-duration:var(--duration-fast)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=checked]:border-primary data-[state=checked]:font-semibold data-[state=checked]:text-foreground data-[state=checked]:ring-1 data-[state=checked]:ring-primary"
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-sm border border-input bg-card px-3 text-[13px] font-medium text-foreground-2 transition-[color,background-color,border-color] [transition-duration:var(--duration-fast)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=checked]:border-ring data-[state=checked]:text-foreground data-[state=checked]:ring-1 data-[state=checked]:ring-ring data-[state=checked]:focus-visible:ring-2"
           >
             <Icon className="h-3.5 w-3.5" aria-hidden />
             {name}

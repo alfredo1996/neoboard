@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { useState } from "react";
 import { Gauge, Hash, Table2 } from "lucide-react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { ChoiceChips } from "@/components/composed/choice-chips";
 
 const options = [
@@ -31,3 +32,35 @@ export const Wrapping: Story = {
 };
 
 export const NothingSelected: Story = { args: { value: "bar" } };
+
+/**
+ * The selected chip has a 1px azure ring; focus adds the shared 2px ring with
+ * an offset. Computed styles: only a browser resolves the two.
+ */
+export const SelectedAndFocused: Story = {
+  // Room for the focus ring, so a capture of the story holds all of it.
+  decorators: [(Story) => <div className="p-2">{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const selected = canvas.getByRole("radio", { name: "Single Value" });
+    const other = canvas.getByRole("radio", { name: "Gauge" });
+    const style = getComputedStyle(selected);
+    // The azure --ring token, as the browser writes it.
+    const probe = canvasElement.appendChild(document.createElement("i"));
+    probe.style.color = "hsl(var(--ring))";
+    const azure = getComputedStyle(probe).color;
+    probe.remove();
+
+    await expect(style.borderTopColor).toBe(azure);
+    await expect(style.boxShadow).toContain(`${azure} 0px 0px 0px 1px`);
+    await expect(style.borderTopLeftRadius).toBe("6px");
+    await expect(style.fontWeight).toBe(getComputedStyle(other).fontWeight);
+
+    await userEvent.tab();
+    await expect(selected).toHaveFocus();
+    // 2px offset plus a 2px ring.
+    await waitFor(() =>
+      expect(style.boxShadow).toContain(`${azure} 0px 0px 0px 4px`),
+    );
+  },
+};
