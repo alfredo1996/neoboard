@@ -41,6 +41,8 @@ export interface ComboboxProps {
   options: ComboboxOption[];
   value?: string;
   onChange?: (value: string) => void;
+  /** The shown value was picked again: `onChange` stays quiet (#2326). */
+  onReselect?: (value: string) => void;
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
@@ -57,6 +59,7 @@ function Combobox({
   options,
   value,
   onChange,
+  onReselect,
   placeholder = "Select option...",
   searchPlaceholder = "Search...",
   emptyText = "No option found.",
@@ -130,7 +133,8 @@ function Combobox({
                   disabled={option.disabled}
                   onSelect={() => {
                     // Re-selecting the shown value keeps it (#2326).
-                    if (option.value !== value) onChange?.(option.value);
+                    if (option.value === value) onReselect?.(option.value);
+                    else onChange?.(option.value);
                     setOpen(false);
                     setSearch("");
                   }}

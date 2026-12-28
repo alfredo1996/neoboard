@@ -68,14 +68,59 @@ describe("fittingChartTypes", () => {
       [{ genre: "Drama", count: 3, score: 4 }],
       ["bar", "table"],
     ],
+    // A label is any scalar; only the order decides whether Line comes first.
     [
       "years out of order",
       [
         { year: 2003, count: 1 },
         { year: 1999, count: 3 },
       ],
-      ["table"],
+      ["bar", "pie", "table"],
     ],
+    [
+      "dates newest first",
+      [
+        { day: "2024-02-01", count: 3 },
+        { day: "2024-01-01", count: 1 },
+      ],
+      ["bar", "pie", "table"],
+    ],
+    [
+      "months as numbers",
+      [
+        { month: 1, count: 3 },
+        { month: 2, count: 1 },
+      ],
+      ["bar", "pie", "table"],
+    ],
+    [
+      "booleans and a count",
+      [
+        { adult: true, count: 3 },
+        { adult: false, count: 1 },
+      ],
+      ["bar", "pie", "table"],
+    ],
+    [
+      "one row of two numbers is no line",
+      [{ movies: 2000, people: 5 }],
+      ["bar", "pie", "table"],
+    ],
+    [
+      "one of the number columns is all null",
+      [{ genre: "Drama", count: 3, score: null }],
+      ["bar", "table"],
+    ],
+    [
+      "a negative value has no slice",
+      [
+        { genre: "Drama", profit: -3 },
+        { genre: "Comedy", profit: 1 },
+      ],
+      ["bar", "table"],
+    ],
+    ["a list as the label", [{ a: ["x"], count: 1 }], ["table"]],
+    ["a label column that is all null", [{ a: null, count: 1 }], ["table"]],
     ["several text columns", [{ a: "x", b: "y" }], ["table"]],
     ["one row, one text", [{ a: "x" }], ["table"]],
     ["a column that is all null", [{ genre: "Drama", count: null }], ["table"]],

@@ -9,7 +9,13 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import type { WidgetTemplate } from "@/lib/db/schema";
@@ -77,6 +83,10 @@ const {
   connectorList: { data: [] as unknown[] },
   /** What useQueryExecution answers for the Stop wiring (#2445). */
   preview: {
+    isError: false,
+    mutate: vi.fn(),
+    /** Run-and-save through the real hook (#2847). */
+    realAutoPreview: false,
     isPending: false,
     isStopped: false,
     stop: vi.fn(),
@@ -93,7 +103,24 @@ vi.mock("@neoboard/components", async () => {
   const OpenContext = React.createContext(false);
   return {
     Field: FieldStub,
-    ChoiceChips: () => null,
+    ChoiceChips: ({
+      options,
+      onChange,
+    }: {
+      options: { value: string }[];
+      onChange: (v: string) => void;
+    }) => (
+      <>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            data-testid={`chip-${o.value}`}
+            onClick={() => onChange(o.value)}
+          />
+        ))}
+      </>
+    ),
     Dialog: ({
       open,
       onOpenChange,
@@ -327,12 +354,12 @@ vi.mock("@/hooks/use-concepts", () => ({
 }));
 vi.mock("@/hooks/use-query-execution", () => ({
   useQueryExecution: () => ({
-    mutate: vi.fn(),
+    mutate: preview.mutate,
     reset: vi.fn(),
     isPending: preview.isPending,
     isStopped: preview.isStopped,
     stop: preview.stop,
-    isError: false,
+    isError: preview.isError,
     error: null,
     data: seed.data,
   }),
@@ -351,9 +378,16 @@ vi.mock("@/hooks/use-generate-query", () => ({
 vi.mock("@/hooks/use-connectors", () => ({
   useConnectors: () => connectorList,
 }));
-vi.mock("../widget-editor/use-auto-preview", () => ({
-  useAutoPreview: () => ({ handlePreview: vi.fn(), saveStatus: "idle" }),
-}));
+vi.mock("../widget-editor/use-auto-preview", async (orig) => {
+  const real = await orig<typeof import("../widget-editor/use-auto-preview")>();
+  return {
+    useAutoPreview: (opts: Parameters<typeof real.useAutoPreview>[0]) =>
+      // Fixed for a test's whole run, so the hook order holds.
+      preview.realAutoPreview
+        ? real.useAutoPreview(opts)
+        : { handlePreview: vi.fn(), saveStatus: "idle" },
+  };
+});
 // Heavy children stubbed — this test is about the modal's layout, not theirs.
 vi.mock("../widget-editor/widget-preview-panel", () => ({
   WidgetPreviewPanel: ({
@@ -1644,6 +1678,126 @@ describe("WidgetEditorModal — the Card group (#2394)", () => {
     expect(s.chartOptions).not.toHaveProperty("cardBackground");
     expect(screen.getByTestId("card-values")).toHaveTextContent(
       '["rose","About it"]',
+    );
+  });
+});
+
+describe("WidgetEditorModal — the type follows the result (#2847)", () => {
+  const connections = [
+    { id: "c1", name: "Store", type: "neo4j" },
+  ] as ConnectionListItem[];
+  const ONE_NUMBER = [{ movies: 38 }];
+  const BY_NAME = [
+    { genre: "Drama", count: 3 },
+    { genre: "Comedy", count: 1 },
+  ];
+  const state = () => useWidgetEditorStore.getState();
+  const onSave = vi.fn();
+
+  function modal() {
+    return (
+      <WidgetEditorModal
+        open
+        onOpenChange={vi.fn()}
+        mode="add"
+        connections={connections}
+        onSave={onSave}
+      />
+    );
+  }
+  function open(query = "q") {
+    const view = render(modal());
+    act(() => useWidgetEditorStore.setState({ connectionId: "c1", query }));
+    return {
+      result(rows: unknown) {
+        seed.data = { data: rows };
+        view.rerender(modal());
+      },
+    };
+  }
+
+  afterEach(() => {
+    seed.data = undefined;
+    preview.isError = false;
+    preview.realAutoPreview = false;
+    preview.mutate.mockReset();
+    onSave.mockClear();
+  });
+
+  it("keeps click action and styling for a type that can take them again", () => {
+    const view = open();
+    view.result(BY_NAME);
+    act(() =>
+      useWidgetEditorStore.setState({
+        clickActionEnabled: true,
+        stylingEnabled: true,
+      }),
+    );
+
+    view.result(ONE_NUMBER);
+    expect(state().chartType).toBe("single-value");
+    view.result(BY_NAME);
+
+    expect(state().chartType).toBe("bar");
+    expect(state().clickActionEnabled).toBe(true);
+    expect(state().stylingEnabled).toBe(true);
+    expect(state().typeNotPicked).toBe(true);
+  });
+
+  it.each<[string, () => void]>([
+    ["in the row", () => fireEvent.click(screen.getByTestId("chip-bar"))],
+    ["in the selector", () => act(() => selector.onChartTypeChange?.("bar"))],
+  ])("picking the fitted type %s stops the following", (_where, pick) => {
+    const view = open();
+    view.result(BY_NAME);
+    act(() =>
+      useWidgetEditorStore.setState({ chartOptions: { showValues: true } }),
+    );
+
+    pick();
+    view.result(ONE_NUMBER);
+
+    expect(state().chartType).toBe("bar");
+    expect(state().chartOptions).toEqual({ showValues: true });
+  });
+
+  it("follows a result that landed while the editor was empty", () => {
+    const view = open("");
+    view.result(ONE_NUMBER);
+    expect(state().chartType).toBe("bar");
+
+    act(() => useWidgetEditorStore.setState({ query: "q" }));
+
+    expect(state().chartType).toBe("single-value");
+  });
+
+  it("offers no row after a failed run", () => {
+    const view = open();
+    view.result(ONE_NUMBER);
+    expect(screen.getByTestId("chip-single-value")).toBeInTheDocument();
+
+    preview.isError = true;
+    view.result(ONE_NUMBER);
+
+    expect(screen.queryByTestId("chip-single-value")).not.toBeInTheDocument();
+  });
+
+  it("run-and-save saves the type its own result fits", () => {
+    preview.realAutoPreview = true;
+    preview.mutate.mockImplementation(
+      (_input, opts?: { onSuccess?: (r: unknown) => void }) =>
+        opts?.onSuccess?.({ data: ONE_NUMBER }),
+    );
+    open();
+
+    fireEvent.keyDown(document, {
+      key: "Enter",
+      metaKey: true,
+      shiftKey: true,
+    });
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ chartType: "single-value" }),
     );
   });
 });

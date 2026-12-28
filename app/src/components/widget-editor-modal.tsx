@@ -267,9 +267,8 @@ export function WidgetEditorModal({
       store.setLabTagsInput((templateProp.tags ?? []).join(", "));
     } else {
       // add or lab-create
-      store.resetForAdd();
       // "add" mode defaults to bar chart (more useful default than table)
-      if (mode === "add") store.setChartType("bar");
+      store.resetForAdd(mode === "add" ? "bar" : "table");
       store.setChartOptions(
         getDefaultChartSettings(useWidgetEditorStore.getState().chartType),
       );
@@ -575,15 +574,26 @@ export function WidgetEditorModal({
       if (!s.typeNotPicked || !s.query.trim()) return;
       const [best] = fitsFor(rows);
       if (!best) return;
-      useWidgetEditorStore.setState({ typeFitted: true });
-      if (best !== s.chartType) handleChartTypeChange(best);
+      // Not setChartType: it switches off click action and styling, which a
+      // type that cannot take them already leaves out, and they must be there
+      // when the type follows back.
+      useWidgetEditorStore.setState({
+        typeFitted: true,
+        ...(best !== s.chartType && {
+          chartType: best,
+          chartOptions: getDefaultChartSettings(best),
+        }),
+      });
     },
-    [fitsFor, handleChartTypeChange],
+    [fitsFor],
   );
   // Before paint, so the preview never draws the new rows as the old type.
+  // Also when a query comes back: its result may have landed while the editor
+  // was empty, and retyping it does not run it again.
+  const queryEmpty = !query.trim();
   useLayoutEffect(() => {
     followResult(resultData);
-  }, [followResult, resultData]);
+  }, [followResult, resultData, queryEmpty]);
   const pickChartType = useCallback(
     (t: string) => {
       const s = useWidgetEditorStore.getState();

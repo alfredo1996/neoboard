@@ -191,6 +191,11 @@ export function QueryEditorPanel({
   database: databaseProp,
 }: QueryEditorPanelProps) {
   const chartType = useWidgetEditorStore((s) => s.chartType);
+  // Describe and Build ask for what the editor opened with until a type is
+  // picked: the one drawn changes by itself, with each result (#2847).
+  const askedType = useWidgetEditorStore((s) =>
+    s.typeNotPicked ? s.openingType : s.chartType,
+  );
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
@@ -403,15 +408,15 @@ export function QueryEditorPanel({
       <DescribeRow
         connectionId={connectionId}
         database={database}
-        chartType={chartType}
+        chartType={askedType}
         onWritten={writeDescribed}
-        withBuild={!!build && showsBuild(build.supported, chartType)}
+        withBuild={!!build && showsBuild(build.supported, askedType)}
         actions={
-          build && showsBuild(build.supported, chartType) ? (
+          build && showsBuild(build.supported, askedType) ? (
             <BuildButton
               connectionId={connectionId}
               connectionName={build.connectionName}
-              chartType={chartType}
+              chartType={askedType}
               database={database}
               selectors={build.selectors}
             />

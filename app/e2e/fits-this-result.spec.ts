@@ -122,9 +122,14 @@ test.describe("Fits this result (#2847)", () => {
   test("run-and-save before any preview saves the type the result fits", async ({
     page,
   }) => {
+    // Held back, so no preview can have set the type before the shortcut runs
+    // its own query: only run-and-save's result can.
+    await page.route("**/api/query", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      await route.continue();
+    });
     const dialog = await addOnGraph(page);
     await typeInEditor(dialog, page, COUNT);
-    // Inside the 800 ms before the query runs by itself.
     await dialog.locator(".cm-content").click();
     await page.keyboard.press("ControlOrMeta+Shift+Enter");
 
@@ -133,4 +138,34 @@ test.describe("Fits this result (#2847)", () => {
       page.getByTestId("widget-card").getByTestId("single-value-chart"),
     ).toBeVisible({ timeout: 15_000 });
   });
+});
+
+test("a new Widget Lab template follows the result too (#2847)", async ({
+  authPage,
+  page,
+}) => {
+  await authPage.login(ALICE.email, ALICE.password);
+  await page.goto("/widget-library");
+  await page.getByRole("button", { name: "New template", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Create Template",
+    exact: true,
+  });
+  const typeBox = dialog.getByRole("combobox", {
+    name: "Chart Type",
+    exact: true,
+  });
+  await expect(typeBox).toHaveText("Any chart type");
+
+  await dialog
+    .getByRole("combobox", { name: "Connection", exact: true })
+    .click();
+  await page.getByRole("option", { name: /Movies Graph/ }).click();
+  await typeInEditor(dialog, page, COUNT);
+
+  // The query runs by itself; nothing is saved.
+  await expect(
+    getPreview(dialog).getByTestId("single-value-chart"),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(typeBox).toContainText("Single Value");
 });

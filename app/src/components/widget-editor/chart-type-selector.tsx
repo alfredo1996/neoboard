@@ -93,6 +93,8 @@ export function ChartTypeSelect({
       aria-label="Chart Type"
       value={chartType}
       onChange={onChartTypeChange}
+      // Picking the type shown is a pick too: it stops following (#2847).
+      onReselect={onChartTypeChange}
       options={chartTypeOptions}
       placeholder="Any chart type"
       searchPlaceholder="Search chart types..."

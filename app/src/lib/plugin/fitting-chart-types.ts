@@ -6,7 +6,7 @@
  * Single Value's accept almost anything.
  */
 
-import { isTimeSeriesData } from "@neoboard/components/charts";
+import { isTimeSeriesData } from "@neoboard/components/charts/chart-utils";
 import { isNumericCell } from "@neoboard/components/numeric-cell";
 import { graphValues } from "@/plugins/graph/transform";
 import { collectAllKeys, toRecords } from "@/plugins/transforms/shared-utils";
@@ -46,30 +46,33 @@ function isOrderedTime(values: unknown[]): boolean {
   );
 }
 
-const isNames = (values: unknown[]) =>
-  values.length > 0 &&
-  values.every((v) => typeof v === "string" && !isNumericCell(v));
+const SCALARS = new Set(["string", "number", "boolean", "bigint"]);
+const isScalar = (v: unknown) => SCALARS.has(typeof v) || v instanceof Date;
 
 function candidates(rows: Row[], keys: string[]): ChartType[] {
   if (!graphValues(rows).next().done) return ["graph", "table"];
   const [first, ...others] = keys;
   if (rows.length === 1 && others.length === 0 && isNumericCell(rows[0][first]))
     return ["single-value", "gauge", "table"];
-  const numbers =
-    others.length > 0 &&
-    others.every((key) => {
-      const values = cells(rows, key);
-      return values.length > 0 && values.every(isNumericCell);
-    });
-  if (!numbers) return ["table"];
+  // As a chart reads its values: numbers or blanks, and not all blank.
+  const values = others.flatMap((key) => cells(rows, key));
   const labels = cells(rows, first);
-  if (isOrderedTime(labels)) return ["line", "bar", "table"];
-  if (!isNames(labels)) return ["table"];
-  return others.length === 1 && rows.length <= MAX_PIE_SLICES
-    ? ["bar", "pie", "table"]
-    : ["bar", "table"];
+  if (
+    values.length === 0 ||
+    !values.every(isNumericCell) ||
+    labels.length === 0 ||
+    !labels.every(isScalar)
+  )
+    return ["table"];
+  // One row is no line.
+  if (rows.length > 1 && isOrderedTime(labels)) return ["line", "bar", "table"];
+  // A slice cannot be negative.
+  const pie =
+    others.length === 1 &&
+    rows.length <= MAX_PIE_SLICES &&
+    values.every((v) => Number(v) >= 0);
+  return pie ? ["bar", "pie", "table"] : ["bar", "table"];
 }
-
 export function fittingChartTypes(
   data: unknown,
   getPlugin: (type: string) => Pick<ChartPlugin, "validate"> | undefined,

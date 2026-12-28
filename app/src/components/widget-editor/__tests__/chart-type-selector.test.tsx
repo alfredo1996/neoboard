@@ -3,6 +3,9 @@ import { describe, it, expect, vi } from "vitest";
 import { CHART_TYPES } from "@/plugins/chart-types";
 import { render, screen, fireEvent } from "@testing-library/react";
 
+/** Set for the test that needs the real Combobox (#2847). */
+const real = vi.hoisted(() => ({ combobox: false }));
+
 vi.mock("@neoboard/components", async () => ({
   SettingRow: ({
     label,
@@ -20,37 +23,48 @@ vi.mock("@neoboard/components", async () => ({
   }: React.PropsWithChildren<Record<string, unknown>>) => (
     <label {...props}>{children}</label>
   ),
-  Combobox: ({
-    value,
-    onChange,
-    options,
-    placeholder,
-    id,
-    "aria-label": ariaLabel,
-  }: {
-    id?: string;
-    "aria-label"?: string;
-    value: string;
-    onChange: (v: string) => void;
-    options: { value: string; label: string; hint?: string }[];
-    placeholder?: string;
-  }) => (
-    <select
-      id={id}
-      aria-label={ariaLabel}
-      data-testid={placeholder}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">{placeholder}</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.hint ? `${o.label} ${o.hint}` : o.label}
-        </option>
-      ))}
-    </select>
+  Combobox: await withReal(
+    ({
+      value,
+      onChange,
+      options,
+      placeholder,
+      id,
+      "aria-label": ariaLabel,
+    }: {
+      id?: string;
+      "aria-label"?: string;
+      value: string;
+      onChange: (v: string) => void;
+      options: { value: string; label: string; hint?: string }[];
+      placeholder?: string;
+    }) => (
+      <select
+        id={id}
+        aria-label={ariaLabel}
+        data-testid={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.hint ? `${o.label} ${o.hint}` : o.label}
+          </option>
+        ))}
+      </select>
+    ),
   ),
 }));
+
+async function withReal<P extends object>(Stub: React.ComponentType<P>) {
+  const { Combobox } = await vi.importActual<
+    typeof import("@neoboard/components/composed")
+  >("@neoboard/components/composed");
+  const Real = Combobox as unknown as React.ComponentType<P>;
+  return (props: P) =>
+    real.combobox ? <Real {...props} /> : <Stub {...props} />;
+}
 
 // Labels no rule could derive from the type (#1905).
 vi.mock("@/hooks/use-connectors", () => ({
@@ -124,6 +138,22 @@ describe("ChartTypeSelect (the editor header)", () => {
       />,
     );
   }
+
+  // #2847: picking the type already shown is still a pick.
+  it("reports a re-pick of the shown type, through the real Combobox", () => {
+    real.combobox = true;
+    // cmdk scrolls its highlighted row; jsdom has no such method.
+    Element.prototype.scrollIntoView = vi.fn();
+    try {
+      const onChartTypeChange = vi.fn();
+      renderSelect(onChartTypeChange);
+      fireEvent.click(screen.getByRole("combobox", { name: "Chart Type" }));
+      fireEvent.click(screen.getByRole("option", { name: "Bar" }));
+      expect(onChartTypeChange).toHaveBeenCalledExactlyOnceWith("bar");
+    } finally {
+      real.combobox = false;
+    }
+  });
 
   it("is named Chart Type without a visible label beside it", () => {
     renderSelect();

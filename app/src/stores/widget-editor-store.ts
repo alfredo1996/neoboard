@@ -127,6 +127,9 @@ export interface WidgetEditorState {
   typeNotPicked: boolean;
   /** A result has given it a type; until then the selector says any (#2847). */
   typeFitted: boolean;
+  /** The type a new widget opened with: what Describe and Build are asked
+   *  for while nobody has picked one (#2847). */
+  openingType: string;
   connectionId: string;
   query: string;
   title: string;
@@ -253,7 +256,7 @@ export interface WidgetEditorState {
   addToQueryHistory: (query: string) => void;
 
   // ── Bulk operations ─────────────────────────────────────────────
-  resetForAdd: () => void;
+  resetForAdd: (openingType?: string) => void;
   clearQueryState: () => void;
   loadFromWidget: (widget: DashboardWidget) => void;
 
@@ -369,6 +372,7 @@ function getInitialState() {
     chartType: "table",
     typeNotPicked: false,
     typeFitted: false,
+    openingType: "table",
     connectionId: "",
     query: "",
     title: "",
@@ -516,7 +520,13 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     set({ queryHistory: [entry, ...prev].slice(0, MAX_QUERY_HISTORY) });
   },
 
-  resetForAdd: () => set({ ...getInitialState(), typeNotPicked: true }),
+  resetForAdd: (openingType = "table") =>
+    set({
+      ...getInitialState(),
+      typeNotPicked: true,
+      chartType: openingType,
+      openingType,
+    }),
   clearQueryState: () => set({ query: "", availableFields: [] }),
 
   loadFromWidget: (widget) => {

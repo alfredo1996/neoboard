@@ -19,6 +19,7 @@
     "./kit": "./src/components/kit/index.ts",
     "./charts": "./src/charts/index.ts",
     "./charts/palettes": "./src/charts/palettes.ts",
+    "./charts/chart-utils": "./src/charts/chart-utils.ts",
     "./charts/graph-labels": "./src/charts/graph-labels.ts",
     "./charts/choropleth-ramp": "./src/charts/choropleth-ramp.ts",
     "./hooks": "./src/hooks/index.ts",

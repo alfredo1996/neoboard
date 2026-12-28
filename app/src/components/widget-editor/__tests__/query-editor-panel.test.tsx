@@ -38,26 +38,38 @@ vi.mock("../describe-row", () => ({
     chartType,
     database,
     onWritten,
+    actions,
   }: {
+    actions?: React.ReactNode;
     chartType: string;
     database: string;
     onWritten: (q: string, t: { kind: string; key: string }[]) => void;
   }) => {
     firstOnWritten ??= onWritten;
     return (
-      <button
-        data-testid="describe-stub"
-        data-chart-type={chartType}
-        data-database={database}
-        onClick={() =>
-          onWritten("MATCH (m:Movie) RETURN m.released", [
-            { kind: "entity", key: "Movie" },
-            { kind: "property", key: "released" },
-          ])
-        }
-      />
+      <>
+        {actions}
+        <button
+          data-testid="describe-stub"
+          data-chart-type={chartType}
+          data-database={database}
+          onClick={() =>
+            onWritten("MATCH (m:Movie) RETURN m.released", [
+              { kind: "entity", key: "Movie" },
+              { kind: "property", key: "released" },
+            ])
+          }
+        />
+      </>
     );
   },
+}));
+
+vi.mock("../build/build-launcher", () => ({
+  showsBuild: (supported: boolean) => supported,
+  BuildButton: ({ chartType }: { chartType: string }) => (
+    <span data-testid="build-stub" data-chart-type={chartType} />
+  ),
 }));
 
 // Mock schema hooks so they don't make real requests
@@ -155,6 +167,40 @@ describe("QueryEditorPanel", () => {
   beforeEach(() => {
     useWidgetEditorStore.getState().resetForAdd();
   });
+
+  // #2847: the type follows each result while nobody has picked one, but
+  // Describe and Build ask for what the editor opened with.
+  it.each([
+    ["not picked", true, "bar"],
+    ["picked", false, "graph"],
+  ])(
+    "gives Describe and Build the right type when %s",
+    (_name, typeNotPicked, expected) => {
+      useWidgetEditorStore.getState().resetForAdd("bar");
+      useWidgetEditorStore.setState({ chartType: "graph", typeNotPicked });
+      render(
+        <QueryEditorPanel
+          editorLanguage="cypher"
+          build={{
+            supported: true,
+            connectionName: "Store",
+            selectors: undefined,
+          }}
+        />,
+      );
+      expect(screen.getByTestId("describe-stub")).toHaveAttribute(
+        "data-chart-type",
+        expected,
+      );
+      expect(screen.getByTestId("build-stub")).toHaveAttribute(
+        "data-chart-type",
+        expected,
+      );
+      // The store outlives the test.
+      useWidgetEditorStore.getState().resetForAdd();
+      useWidgetEditorStore.getState().markTypePicked();
+    },
+  );
 
   it("keeps the Model button focusable with its reason until a connection is chosen, and a click opens nothing (#1693)", () => {
     const onOpenModel = vi.fn();
@@ -799,6 +845,7 @@ describe("QueryEditorPanel Describe (#2418)", () => {
   });
 
   it("passes the chart type to the row", () => {
+    useWidgetEditorStore.getState().markTypePicked();
     useWidgetEditorStore.getState().setChartType("pie");
     render(<QueryEditorPanel editorLanguage="cypher" />);
     expect(screen.getByTestId("describe-stub")).toHaveAttribute(

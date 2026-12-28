@@ -301,7 +301,11 @@ test.describe("Styling rules — bar chart", () => {
     await page.getByRole("button", { name: "Add Widget" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Add Widget" });
 
-    // Bar Chart is default — select Neo4j connection
+    // A new widget has no type picked, and this one is about a bar chart.
+    await dialog
+      .getByRole("combobox", { name: "Chart Type", exact: true })
+      .click();
+    await page.getByRole("option", { name: "Bar Chart", exact: true }).click();
     await dialog
       .getByRole("combobox", { name: "Connection", exact: true })
       .click();
