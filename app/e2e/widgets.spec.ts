@@ -83,11 +83,15 @@ test.describe("Widget creation", () => {
     await page.getByRole("option").first().click();
     const connectionName = (await connection.textContent()) ?? "";
     expect(connectionName).not.toContain("Select a connection");
-    await expect(chartType).toHaveText(/Bar Chart/);
-
-    await chartType.click();
-    await page.getByRole("option", { name: "Bar Chart", exact: true }).click();
-    await expect(chartType).toHaveText(/Bar Chart/);
+    // Nothing is picked on a new widget (#2847): pick, then pick again.
+    await expect(chartType).toHaveText("Any chart type");
+    for (let pick = 0; pick < 2; pick++) {
+      await chartType.click();
+      await page
+        .getByRole("option", { name: "Bar Chart", exact: true })
+        .click();
+      await expect(chartType).toHaveText(/Bar Chart/);
+    }
 
     await connection.click();
     await page

@@ -122,6 +122,11 @@ export interface WidgetEditorState {
   openedWith: string | null;
   // ── Widget identity ─────────────────────────────────────────────
   chartType: string;
+  /** A new widget nobody has picked a type for: each result sets it (#2847).
+   *  `chartType` stays a real type underneath. Never saved. */
+  typeNotPicked: boolean;
+  /** A result has given it a type; until then the selector says any (#2847). */
+  typeFitted: boolean;
   connectionId: string;
   query: string;
   title: string;
@@ -192,6 +197,7 @@ export interface WidgetEditorState {
 
   // ── Actions ─────────────────────────────────────────────────────
   setChartType: (t: string) => void;
+  markTypePicked: () => void;
   setConnectionId: (id: string) => void;
   setQuery: (q: string) => void;
   /** Put a Describe answer in the editor, keeping the note and the text it replaced. */
@@ -325,6 +331,8 @@ const NOT_EDITS = new Set([
   "describeNote",
   "describeUnrun",
   "openedWith",
+  "typeNotPicked", // the chart type itself is what counts
+  "typeFitted",
 ]);
 
 /**
@@ -359,6 +367,8 @@ function getInitialState() {
   return {
     openedWith: null as string | null,
     chartType: "table",
+    typeNotPicked: false,
+    typeFitted: false,
     connectionId: "",
     query: "",
     title: "",
@@ -410,6 +420,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     if (!chartSupportsClickAction(t)) set({ clickActionEnabled: false });
     if (!chartSupportsStyling(t)) set({ stylingEnabled: false });
   },
+  markTypePicked: () => set({ typeNotPicked: false }),
   // Picks name one connection's Model, so another connection drops them.
   setConnectionId: (id) =>
     set({ connectionId: id, database: undefined, builder: null }),
@@ -505,7 +516,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     set({ queryHistory: [entry, ...prev].slice(0, MAX_QUERY_HISTORY) });
   },
 
-  resetForAdd: () => set(getInitialState()),
+  resetForAdd: () => set({ ...getInitialState(), typeNotPicked: true }),
   clearQueryState: () => set({ query: "", availableFields: [] }),
 
   loadFromWidget: (widget) => {
@@ -552,6 +563,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       describeUnrun: null,
       builder: parseSavedBuild(s.queryBuilder),
       chartType: widget.chartType,
+      typeNotPicked: false,
       connectionId: widget.connectionId,
       query: widget.query,
       title: (s.title as string) ?? "",

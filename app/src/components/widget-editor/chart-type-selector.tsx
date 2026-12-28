@@ -94,7 +94,7 @@ export function ChartTypeSelect({
       value={chartType}
       onChange={onChartTypeChange}
       options={chartTypeOptions}
-      placeholder="Select chart type..."
+      placeholder="Any chart type"
       searchPlaceholder="Search chart types..."
       emptyText="No chart types found."
       className={className}

@@ -1012,3 +1012,39 @@ describe("card options (#2394)", () => {
     );
   });
 });
+
+describe("a new widget's chart type follows the result (#2847)", () => {
+  const getState = () => useWidgetEditorStore.getState();
+  beforeEach(() => getState().resetForAdd());
+
+  it("is not picked yet on a new widget", () => {
+    expect(getState().typeNotPicked).toBe(true);
+    expect(getState().typeFitted).toBe(false);
+  });
+
+  it("is picked once the person picks", () => {
+    getState().markTypePicked();
+    expect(getState().typeNotPicked).toBe(false);
+  });
+
+  it("is picked on a loaded widget, and a new widget opens unpicked again", () => {
+    useWidgetEditorStore.setState({ typeFitted: true });
+    getState().loadFromWidget({
+      id: "w",
+      chartType: "bar",
+      connectionId: "c",
+      query: "q",
+    });
+    expect(getState().typeNotPicked).toBe(false);
+    getState().resetForAdd();
+    expect(getState().typeNotPicked).toBe(true);
+    expect(getState().typeFitted).toBe(false);
+  });
+
+  it("does not count as an unsaved edit", () => {
+    const before = editorSnapshot(getState());
+    getState().markTypePicked();
+    useWidgetEditorStore.setState({ typeFitted: true });
+    expect(editorSnapshot(getState())).toBe(before);
+  });
+});

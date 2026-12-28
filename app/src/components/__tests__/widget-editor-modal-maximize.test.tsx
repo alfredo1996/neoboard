@@ -93,6 +93,7 @@ vi.mock("@neoboard/components", async () => {
   const OpenContext = React.createContext(false);
   return {
     Field: FieldStub,
+    ChoiceChips: () => null,
     Dialog: ({
       open,
       onOpenChange,
@@ -415,6 +416,7 @@ vi.mock("../widget-editor/model-pane", async (orig) => ({
   ),
 }));
 vi.mock("../widget-editor/chart-type-selector", () => ({
+  getChartTypeMeta: (type: string) => ({ label: type, Icon: () => null }),
   ChartTypeSelect: (props: ChartTypeSelectProps) => {
     Object.assign(selector, props);
     return <div />;

@@ -144,7 +144,7 @@ describe("ChartTypeSelect (the editor header)", () => {
   it("calls onChartTypeChange when the type changes", () => {
     const onChartTypeChange = vi.fn();
     renderSelect(onChartTypeChange);
-    fireEvent.change(screen.getByTestId("Select chart type..."), {
+    fireEvent.change(screen.getByTestId("Any chart type"), {
       target: { value: "line" },
     });
     expect(onChartTypeChange).toHaveBeenCalledWith("line");

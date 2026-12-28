@@ -32,13 +32,11 @@ export function useBuildWidgetForSave(
   layout?: DashboardLayoutV2,
   seedOptions?: ParamSelectorOption[] | null,
 ): () => DashboardWidget {
-  const chartType = useWidgetEditorStore((s) => s.chartType);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const query = useWidgetEditorStore((s) => s.query);
   const title = useWidgetEditorStore((s) => s.title);
   const cardBackground = useWidgetEditorStore((s) => s.cardBackground);
   const description = useWidgetEditorStore((s) => s.description);
-  const chartOptions = useWidgetEditorStore((s) => s.chartOptions);
   const formFields = useWidgetEditorStore((s) => s.formFields);
   const enableCache = useWidgetEditorStore((s) => s.enableCache);
   const cacheTtlMinutes = useWidgetEditorStore((s) => s.cacheTtlMinutes);
@@ -58,6 +56,9 @@ export function useBuildWidgetForSave(
   const builder = useWidgetEditorStore((s) => s.builder);
 
   return useCallback(() => {
+    // Read now, not at render: run-and-save sets the type from the result it
+    // is about to save (#2847).
+    const { chartType, chartOptions } = useWidgetEditorStore.getState();
     const isParamSelect = chartType === "parameter-select";
     const isForm = chartType === "form";
     const isContentOnly = chartType === "markdown" || chartType === "iframe";
@@ -150,7 +151,6 @@ export function useBuildWidgetForSave(
     existingWidget,
     layout,
     seedOptions,
-    chartType,
     connectionId,
     database,
     allowWrites,
@@ -158,7 +158,6 @@ export function useBuildWidgetForSave(
     title,
     cardBackground,
     description,
-    chartOptions,
     formFields,
     enableCache,
     cacheTtlMinutes,
