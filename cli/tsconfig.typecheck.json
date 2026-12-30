@@ -1,0 +1,6 @@
+{
+  // `npm run typecheck` reads this, not tsconfig.json (#1628): the build leaves
+  // the tests out of dist/, so only this checks their types.
+  "extends": "./tsconfig.json",
+  "exclude": []
+}

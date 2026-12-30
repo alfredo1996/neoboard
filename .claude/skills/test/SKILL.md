@@ -31,7 +31,7 @@ Run `npm ci`. Nothing else: app tests and `npm run typecheck` resolve connector-
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/`                                                                       | `npm -w app run test`, and `npm -w app exec tsc -- --noEmit -p tsconfig.typecheck.json`                                                                                                  |
 | `component/`                                                                 | `npm -w component run test`                                                                                                                                                              |
-| `connector-sdk/`                                                             | `npm -w connector-sdk run test` (Jest), then the `connection` row. `npm run verify` runs neither suite.                                                                                  |
+| `connector-sdk/`                                                             | `npm -w connector-sdk run test` (Jest), then the `connection` row. `npm run verify` runs this suite.                                                                                     |
 | `connection/`                                                                | `npm -w connection run test`. It needs Docker, and `npm run verify` does NOT run it.                                                                                                     |
 | `cli/`                                                                       | `npm -w cli run test`                                                                                                                                                                    |
 | `scripts/` or `.claude/`                                                     | `npm run test:scripts`. To run one file: `npx vitest run scripts/__tests__/<file> --exclude '**/.claude/**'`, because a path filter also matches the copies inside `.claude/worktrees/`. |
@@ -55,7 +55,7 @@ npm run lint
 
 - `npm run build` before a PR that touches `app/`.
 - Read a Docker failure as a full disk first. The errors never say disk (`Log stream ended`, `409 container … is not running`, slow logins): run `docker system df` before calling anything a flake.
-- `npm run verify` is the local CI mirror: typecheck, lint, unit suites and script tests. It does not include the connection suite or E2E.
+- `npm run verify` runs typecheck, lint, every unit suite except `connection/` (which needs Docker) and the script tests. CI also checks coverage floors, story smoke tests, the build and E2E.
 
 ## 5. Report
 

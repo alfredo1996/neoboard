@@ -8,8 +8,9 @@
  *   npm run sonar:local -- --dry-run   # print the command, change nothing
  *   npm run sonar:local -- --force     # allow a protected branch (dangerous)
  *
- * Prerequisites: coverage must already exist — run `npm run verify` first,
- * otherwise Sonar reports 0% and the gate result is meaningless.
+ * Prerequisites: coverage must already exist — run each package's
+ * `test:coverage` first (`npm run verify` writes none), otherwise Sonar reports
+ * 0% and the gate result is meaningless.
  *
  * NOTE: this deliberately scans SonarCloud rather than a self-hosted server.
  * A local CE server has its own gate config and its own new-code baseline, so
