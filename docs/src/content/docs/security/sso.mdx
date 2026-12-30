@@ -20,7 +20,7 @@ Create a confidential (web) client and allow this redirect URI:
 https://your-neoboard-domain/api/auth/callback/sso-env-oidc
 ```
 
-`sso-env-oidc` is the id of the provider set by environment variables. A provider added in Settings has its own redirect URI: after adding it, copy it from its row in **Settings → Authentication**. Without `NEXTAUTH_URL`, open that page at the address your users sign in on, because the URI follows the address of the request.
+`sso-env-oidc` is the id of the provider set by environment variables. A provider added in Settings has its own redirect URI: after adding it, copy it from its row in **Settings → Authentication**. Set `NEXTAUTH_URL` to the public URL of NeoBoard first: the redirect URI is built from it.
 
 <Aside type="caution" title="Register a single-tenant app">
   An SSO sign-in joins the existing NeoBoard account with the same email

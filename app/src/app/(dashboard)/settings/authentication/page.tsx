@@ -322,11 +322,13 @@ function AddProviderDialog({
 function ProviderRow({
   provider,
   redirectUri,
+  redirectUriFailed,
   onDelete,
   heading,
 }: Readonly<{
   provider: SsoProviderListItem;
   redirectUri: string | undefined;
+  redirectUriFailed: boolean;
   onDelete: (id: string) => void;
   heading: RefObject<HTMLHeadingElement | null>;
 }>) {
@@ -393,6 +395,11 @@ function ProviderRow({
       {/* A row of its own, button first: the table can overrun a tablet (#2842). */}
       <tr className="border-b last:border-b-0">
         <td colSpan={6} className="px-4 pb-3">
+          {redirectUriFailed && (
+            <p className="text-xs text-muted-foreground">
+              The redirect URI could not be loaded. Reload the page.
+            </p>
+          )}
           {redirectUri && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">Redirect URI</span>
@@ -455,13 +462,17 @@ function AuthenticationPageContent() {
   const deleteMutation = useDeleteSsoProvider();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const settingsCrumb = useSettingsCrumb();
-  // Auth.js's own answer (AUTH_URL or the request's headers, sub-path
-  // included), so it matches the redirect_uri a sign-in sends. Its listing has
-  // no disabled provider: take the base from the password entry, always there.
-  const { data: passwordCallback } = useQuery({
+  // Auth.js's own answer, built from NEXTAUTH_URL, so it matches the
+  // redirect_uri a sign-in sends. Its listing has no disabled provider: take
+  // the base from the password entry, always there.
+  const { data: passwordCallback, isError: callbackFailed } = useQuery({
     queryKey: ["auth-password-callback"],
-    queryFn: async () =>
-      (await getProviders())?.credentials.callbackUrl ?? null,
+    queryFn: async () => {
+      // null on any failure: throw, so React Query retries it.
+      const listed = await getProviders();
+      if (!listed) throw new Error("Auth.js did not list its providers");
+      return listed.credentials.callbackUrl;
+    },
   });
 
   const handleDelete = (id: string) => {
@@ -541,6 +552,7 @@ function AuthenticationPageContent() {
                       /credentials$/,
                       ssoProviderId(provider.id),
                     )}
+                    redirectUriFailed={callbackFailed && !passwordCallback}
                     onDelete={handleDelete}
                     heading={headingRef}
                   />

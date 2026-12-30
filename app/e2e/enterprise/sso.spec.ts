@@ -123,7 +123,16 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
 }) => {
   test.setTimeout(90_000);
   const name = `IdP ${uid()}`;
-  const visitor = await browser.newContext();
+  let visitor = await browser.newContext();
+  // A new context, not clearCookies(): a session request still in flight from
+  // the signed-in page would put the cookie back.
+  const signedOutAgain = async () => {
+    await visitor.close();
+    visitor = await browser.newContext();
+    const next = await visitor.newPage();
+    await next.goto("/login");
+    return next;
+  };
   let email: string | undefined;
   let providerId: string | undefined;
   try {
@@ -198,10 +207,9 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     expect(await sessionUser(login)).toMatchObject({ email, role: "reader" });
 
     // The bootstrap admin keeps a password.
-    await visitor.clearCookies();
-    await login.goto("/login");
-    await signInByPassword(login, ALICE);
-    expect(await sessionUser(login)).toMatchObject({ email: ALICE.email });
+    const keeper = await signedOutAgain();
+    await signInByPassword(keeper, ALICE);
+    expect(await sessionUser(keeper)).toMatchObject({ email: ALICE.email });
 
     await page
       .getByRole("button", { name: `Delete ${name}`, exact: true })
@@ -213,11 +221,10 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(0);
     providerId = undefined;
 
-    await visitor.clearCookies();
-    await login.goto("/login");
-    await expect(login.getByLabel("Password", { exact: true })).toBeVisible();
-    await postPassword(login.request, BOB);
-    expect(await sessionUser(login)).toMatchObject({ email: BOB.email });
+    const after = await signedOutAgain();
+    await expect(after.getByLabel("Password", { exact: true })).toBeVisible();
+    await postPassword(after.request, BOB);
+    expect(await sessionUser(after)).toMatchObject({ email: BOB.email });
   } finally {
     if (providerId) {
       await page.request.delete(`/api/sso-providers?id=${providerId}`);

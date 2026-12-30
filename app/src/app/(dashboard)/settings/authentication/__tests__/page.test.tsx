@@ -24,17 +24,18 @@ const mockUseSsoProviders = vi.fn();
 const mockCreateMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 
-// Auth.js's own provider listing: a base with a sub-path, which no hand-built
-// origin string would reproduce (#2842).
+// Auth.js's own provider listing. The sub-path is not a supported deployment:
+// it only rules out a URI built from an origin by hand (#2842).
 const AUTH_BASE = "https://boards.example.com/neoboard/auth/callback/";
+const mockGetProviders = vi.fn();
 vi.mock("next-auth/react", () => ({
-  getProviders: async () => ({
-    credentials: { callbackUrl: AUTH_BASE + "credentials" },
-  }),
+  getProviders: () => mockGetProviders(),
 }));
 
 function render(ui: React.ReactElement) {
-  const client = new QueryClient();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retryDelay: 0 } },
+  });
   return rtlRender(ui, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -252,6 +253,9 @@ describe("AuthenticationPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSsoEnabled = true;
+    mockGetProviders.mockResolvedValue({
+      credentials: { callbackUrl: AUTH_BASE + "credentials" },
+    });
   });
 
   it("renders enterprise-required empty state on community edition", async () => {
@@ -360,6 +364,28 @@ describe("AuthenticationPage", () => {
         screen.getByRole("button", { name: `Copy redirect URI for ${name}` }),
       ).toHaveAttribute("data-value", uri);
     }
+  });
+
+  it("retries a failed provider listing, then says the URI could not be loaded (#2842)", async () => {
+    // getProviders() answers null on any error instead of throwing.
+    mockGetProviders.mockResolvedValue(null);
+    mockUseSsoProviders.mockReturnValue({
+      data: [{ id: "a1", name: "Okta", enabled: true }],
+      isLoading: false,
+    });
+
+    const { default: Page } = await import("../page");
+    render(<Page />);
+
+    expect(
+      await screen.findByText(
+        "The redirect URI could not be loaded. Reload the page.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockGetProviders).toHaveBeenCalledTimes(4);
+    expect(
+      screen.queryByRole("button", { name: /^Copy redirect URI/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("marks the fields the form accepts empty as optional (#2217)", async () => {
