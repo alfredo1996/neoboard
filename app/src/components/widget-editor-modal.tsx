@@ -636,7 +636,7 @@ export function WidgetEditorModal({
       }, 0);
     }
     if (!open) initialTemplateAppliedRef.current = undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyTemplate: a new function every render, and initialTemplateAppliedRef applies a template once anyway. The `connections` it reads are the loaded ones: the workspace keeps the editor closed until they have answered
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyTemplate: a new function every render, and initialTemplateAppliedRef applies a template once anyway. The `connections` it reads are the loaded ones: the workspace keeps the editor closed until they are there or their request has failed
   }, [open, mode, initialTemplate]);
 
   // Build styling config from the store

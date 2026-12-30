@@ -163,10 +163,9 @@ export function DashboardWorkspace({
   const { data: dashboard, isLoading, isFetching } = useDashboard(id);
   const updateDashboard = useUpdateDashboard();
   // The editor's data is dead weight in view mode (#913).
-  const { data: connections, isFetched: connectionsFetched } = useConnections({
-    enabled: editMode,
-  });
-  const { data: allTemplates, isFetched: templatesFetched } =
+  const { data: connections, isFetchedAfterMount: connectionsAnswered } =
+    useConnections({ enabled: editMode });
+  const { data: allTemplates, isFetchedAfterMount: templatesAnswered } =
     useWidgetTemplates(undefined, {
       enabled: editMode,
     });
@@ -588,12 +587,16 @@ export function DashboardWorkspace({
   const focusEditorOpener = () => editorOpener?.focus();
 
   // The ?templateId= template is applied once, over whatever the editor holds,
-  // so the editor opens only when both lists have answered. isFetched, not
-  // isLoading, which a refetch after a failure raises again.
+  // so the editor opens only when both lists have data or have answered since
+  // this mount. Not isFetched, true while a cached failure is being retried,
+  // nor isLoading, which a later refetch of a failed list raises again.
   const awaitingTemplate =
     !!pendingTemplateId &&
     editorMode === "add" &&
-    !(connectionsFetched && templatesFetched);
+    !(
+      (connections !== undefined || connectionsAnswered) &&
+      (allTemplates !== undefined || templatesAnswered)
+    );
 
   const templateMap = useMemo<Record<string, WidgetTemplate>>(
     () => Object.fromEntries((allTemplates ?? []).map((t) => [t.id, t])),

@@ -1103,7 +1103,8 @@ describe("DashboardWorkspace", () => {
 
   // The editor applies the template once, over whatever it holds then, so it
   // does not open before both lists have answered. A list that failed has
-  // answered, and refetching it raises isLoading again.
+  // answered, and refetching it raises isLoading again. A failure cached from
+  // earlier is not this answer: it is being retried on mount (isFetched stays).
   it.each([
     ["connections", mockUseConnections, "t1"],
     ["templates", mockUseWidgetTemplates, "none"],
@@ -1112,20 +1113,32 @@ describe("DashboardWorkspace", () => {
     (_list, mockList, templateWhenFailed) => {
       pathname = "/d1/edit";
       searchParams = new URLSearchParams("templateId=t1");
+      // Fresh cached data is not fetched again, so data alone has to be enough.
       const loaded = { data: [{ id: "t1" }], isFetched: true };
+      const answer = (isFetched: boolean, isFetchedAfterMount: boolean) => ({
+        data: undefined,
+        isFetched,
+        isFetchedAfterMount,
+        isLoading: !isFetchedAfterMount,
+      });
       mockUseConnections.mockReturnValue(loaded);
       mockUseWidgetTemplates.mockReturnValue(loaded);
-      mockList.mockReturnValue({ isFetched: false, isLoading: true });
+      mockList.mockReturnValue(answer(false, false));
       const workspace = () => <DashboardWorkspace id="d1" editMode={true} />;
       const editor = () => screen.queryByTestId("widget-editor-modal");
       const { rerender } = render(workspace());
       expect(editor()).toBeNull();
 
-      mockList.mockReturnValue({ isFetched: true, isLoading: false });
+      // The retry of a cached failure.
+      mockList.mockReturnValue(answer(true, false));
+      rerender(workspace());
+      expect(editor()).toBeNull();
+
+      mockList.mockReturnValue(answer(true, true));
       rerender(workspace());
       expect(editor()).toHaveAttribute("data-template", templateWhenFailed);
 
-      mockList.mockReturnValue({ isFetched: true, isLoading: true });
+      mockList.mockReturnValue({ ...answer(true, true), isLoading: true });
       rerender(workspace());
       expect(editor()).toBeInTheDocument();
 
