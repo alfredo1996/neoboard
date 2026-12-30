@@ -187,7 +187,7 @@ function buildPropertiesTooltip(
   return parts.join("<br/>");
 }
 
-function MapChart({
+function LeafletMap({
   markers = [],
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
@@ -241,7 +241,7 @@ function MapChart({
     () => markersContentKey(finiteMarkers),
     [finiteMarkers],
   );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- finiteMarkers: a new array on every refresh; markersKey is its content, so the array is taken again only when that changes
   const validMarkers = useMemo(() => finiteMarkers, [markersKey]);
 
   // Latest-ref for the click callback so a fresh inline `onMarkerClick`
@@ -319,7 +319,7 @@ function MapChart({
       markersLayerRef.current = null;
       tileLayerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- center, zoom, minZoom, maxZoom, clusterMarkers: the map is built once. The center/zoom effect moves it (auto-fit owns the view otherwise), the markers effect swaps the cluster layer, and MapChart remounts on new zoom limits
   }, []);
 
   // Add the tile layer on mount and swap it when the template changes. The
@@ -526,6 +526,11 @@ function MapChart({
       )}
     </div>
   );
+}
+
+// Leaflet takes the zoom limits when the map is built: new limits, new map.
+function MapChart(props: MapChartProps) {
+  return <LeafletMap key={`${props.minZoom}:${props.maxZoom}`} {...props} />;
 }
 
 export { MapChart };

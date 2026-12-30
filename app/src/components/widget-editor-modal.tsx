@@ -611,7 +611,7 @@ export function WidgetEditorModal({
       seedQueryExecution.reset();
       previewQuery.reset();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- previewQuery, seedQueryExecution: new objects every render, so listing them would reset a running preview on every render; only their reset() is used, which is stable
   }, [open, mode, widget, templateProp]);
 
   // Auto-apply a template when opening in add mode with initialTemplate (Widget Library → Dashboard flow)
@@ -636,7 +636,7 @@ export function WidgetEditorModal({
       }, 0);
     }
     if (!open) initialTemplateAppliedRef.current = undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyTemplate: a new function every render, and initialTemplateAppliedRef applies a template once anyway. It keeps the `connections` of that render; re-running would not re-apply it
   }, [open, mode, initialTemplate]);
 
   // Build styling config from the store

@@ -569,6 +569,21 @@ describe("MapChart", () => {
     });
   });
 
+  it("builds a new map when the zoom limits change", () => {
+    const { rerender } = render(<MapChart minZoom={2} maxZoom={12} />);
+    rerender(<MapChart minZoom={2} maxZoom={8} />);
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(L.map).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ minZoom: 2, maxZoom: 8 }),
+    );
+    rerender(<MapChart minZoom={4} maxZoom={8} />);
+    expect(L.map).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ minZoom: 4, maxZoom: 8 }),
+    );
+  });
+
   it("does not call setView when autoFitBounds is true", () => {
     render(
       <MapChart markers={[{ id: "1", lat: 10, lng: 20 }]} autoFitBounds />,

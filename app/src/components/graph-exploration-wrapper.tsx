@@ -380,7 +380,7 @@ export function GraphExplorationWrapper({
       captionMap: seed?.captionMap,
       positions: seed?.positions,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resultId, seed, storeSetState, widgetId: mount-only. seed is frozen state, the setter is stable, ChartRenderer remounts on another widgetId, and re-running on a new resultId would record the old result's seed under it
   }, []);
   // A toolbar choice made under another saved layout is over.
   useEffect(() => {
@@ -452,7 +452,7 @@ export function GraphExplorationWrapper({
       exploration: exploration.snapshot,
       resultId,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resultId, storeSetState, widgetId: a new resultId makes useGraphExploration reset, which brings a new snapshot; running on resultId alone would record the old snapshot under it. The setter is stable and widgetId is fixed per mount
   }, [exploration.snapshot]);
 
   const handleNodeRightClick = useCallback((e: GraphNodeEvent) => {
