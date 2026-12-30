@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import type { ConfirmDialogProps } from "@neoboard/components";
 import type { PageHeaderProps } from "@neoboard/components/kit";
@@ -16,6 +23,24 @@ import {
 const mockUseSsoProviders = vi.fn();
 const mockCreateMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
+
+// Auth.js's own provider listing: a base with a sub-path, which no hand-built
+// origin string would reproduce (#2842).
+const AUTH_BASE = "https://boards.example.com/neoboard/auth/callback/";
+vi.mock("next-auth/react", () => ({
+  getProviders: async () => ({
+    credentials: { callbackUrl: AUTH_BASE + "credentials" },
+  }),
+}));
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient();
+  return rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 vi.mock("@/hooks/use-sso-providers", () => ({
   useSsoProviders: () => mockUseSsoProviders(),
@@ -79,6 +104,13 @@ vi.mock("../../settings-tabs", () => ({
 }));
 
 vi.mock("@neoboard/components", async () => ({
+  CopyButton: ({
+    value,
+    "aria-label": ariaLabel,
+  }: {
+    value: string;
+    "aria-label"?: string;
+  }) => <button type="button" aria-label={ariaLabel} data-value={value} />,
   Field: (await import("@/__tests__/helpers/field-stub")).FieldStub,
   Button: ({
     children,
@@ -303,6 +335,31 @@ describe("AuthenticationPage", () => {
     expect(screen.getByText("https://idp.example.com")).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toHaveAttribute("data-tone", "good");
     expect(screen.getByText("creator")).toBeInTheDocument();
+  });
+
+  it("shows each provider's redirect URI, ready to copy (#2842)", async () => {
+    // Disabled rows too: Auth.js lists enabled providers only.
+    mockUseSsoProviders.mockReturnValue({
+      data: [
+        { id: "a1", name: "Okta", enabled: true },
+        { id: "b2", name: "Entra", enabled: false },
+      ],
+      isLoading: false,
+    });
+
+    const { default: Page } = await import("../page");
+    render(<Page />);
+
+    for (const [name, id] of [
+      ["Okta", "a1"],
+      ["Entra", "b2"],
+    ]) {
+      const uri = `${AUTH_BASE}sso-${id}`;
+      expect(await screen.findByText(uri)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: `Copy redirect URI for ${name}` }),
+      ).toHaveAttribute("data-value", uri);
+    }
   });
 
   it("marks the fields the form accepts empty as optional (#2217)", async () => {

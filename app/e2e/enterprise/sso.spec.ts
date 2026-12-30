@@ -156,6 +156,17 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     providerId = (await (await created).json()).data.id;
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
 
+    // What the admin registers with the identity provider (#2842).
+    const shown = page.getByText(new RegExp(`/callback/sso-${providerId}$`));
+    await expect(shown).toBeVisible();
+    const redirectUri = await shown.textContent();
+    await expect(
+      page.getByRole("button", {
+        name: `Copy redirect URI for ${name}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+
     // Signed out: the env provider first, then this one, and no form.
     const login = await visitor.newPage();
     await login.goto("/login");
@@ -175,9 +186,14 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
 
     // The provider added in Settings signs in too.
     email = nextSignIn(["readers"]);
+    const authorize = login.waitForRequest((r) =>
+      r.url().startsWith(`${issuer}/authorize`),
+    );
     await login
       .getByRole("button", { name: `Sign in with ${name}`, exact: true })
       .click();
+    const sent = new URL((await authorize).url()).searchParams;
+    expect(sent.get("redirect_uri")).toBe(redirectUri);
     await login.waitForURL("/");
     expect(await sessionUser(login)).toMatchObject({ email, role: "reader" });
 

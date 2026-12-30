@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ssoProviders } from "@/lib/db/schema";
 import type { SsoClaimMapping, UserRole } from "@/lib/db/schema";
 import { decrypt } from "@/lib/crypto/crypto";
+import { ssoProviderId } from "./provider-id";
 
 /**
  * Metadata attached to each loaded SSO provider — used by the signIn callback
@@ -59,7 +60,7 @@ export async function loadSsoProviders(
     );
 
   return rows.map((row) => ({
-    id: "sso-" + row.id,
+    id: ssoProviderId(row.id),
     name: row.name,
     type: "oidc" as const,
     issuer: row.issuer,
