@@ -123,7 +123,16 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
 }) => {
   test.setTimeout(90_000);
   const name = `IdP ${uid()}`;
-  const visitor = await browser.newContext();
+  let visitor = await browser.newContext();
+  // A new context, not clearCookies(): a session request still in flight from
+  // the signed-in page would put the cookie back.
+  const signedOutAgain = async () => {
+    await visitor.close();
+    visitor = await browser.newContext();
+    const next = await visitor.newPage();
+    await next.goto("/login");
+    return next;
+  };
   let email: string | undefined;
   let providerId: string | undefined;
   try {
@@ -156,6 +165,16 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     providerId = (await (await created).json()).data.id;
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
 
+    // What the admin registers with the identity provider (#2842).
+    const redirectUri = `${new URL(page.url()).origin}/api/auth/callback/sso-${providerId}`;
+    await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: `Copy redirect URI for ${name}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+
     // Signed out: the env provider first, then this one, and no form.
     const login = await visitor.newPage();
     await login.goto("/login");
@@ -175,17 +194,21 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
 
     // The provider added in Settings signs in too.
     email = nextSignIn(["readers"]);
+    const authorize = login.waitForRequest((r) =>
+      r.url().startsWith(`${issuer}/authorize`),
+    );
     await login
       .getByRole("button", { name: `Sign in with ${name}`, exact: true })
       .click();
+    const sent = new URL((await authorize).url()).searchParams;
+    expect(sent.get("redirect_uri")).toBe(redirectUri);
     await login.waitForURL("/");
     expect(await sessionUser(login)).toMatchObject({ email, role: "reader" });
 
     // The bootstrap admin keeps a password.
-    await visitor.clearCookies();
-    await login.goto("/login");
-    await signInByPassword(login, ALICE);
-    expect(await sessionUser(login)).toMatchObject({ email: ALICE.email });
+    const keeper = await signedOutAgain();
+    await signInByPassword(keeper, ALICE);
+    expect(await sessionUser(keeper)).toMatchObject({ email: ALICE.email });
 
     await page
       .getByRole("button", { name: `Delete ${name}`, exact: true })
@@ -197,11 +220,10 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(0);
     providerId = undefined;
 
-    await visitor.clearCookies();
-    await login.goto("/login");
-    await expect(login.getByLabel("Password", { exact: true })).toBeVisible();
-    await postPassword(login.request, BOB);
-    expect(await sessionUser(login)).toMatchObject({ email: BOB.email });
+    const after = await signedOutAgain();
+    await expect(after.getByLabel("Password", { exact: true })).toBeVisible();
+    await postPassword(after.request, BOB);
+    expect(await sessionUser(after)).toMatchObject({ email: BOB.email });
   } finally {
     if (providerId) {
       await page.request.delete(`/api/sso-providers?id=${providerId}`);

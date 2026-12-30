@@ -1,14 +1,18 @@
 "use client";
 
 import {
+  Fragment,
   useRef,
   useState,
   type MouseEventHandler,
   type RefObject,
 } from "react";
 import { Plus, Trash2, Globe, ToggleLeft, ToggleRight } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { getProviders } from "next-auth/react";
 import {
   Button,
+  CopyButton,
   Input,
   Status,
   Switch,
@@ -42,6 +46,7 @@ import type {
 import { FeatureGate } from "@/components/feature-gate";
 import { EnterpriseRequiredEmptyState } from "@/components/enterprise-required-empty-state";
 import { returnFocus } from "@/lib/return-focus";
+import { ssoProviderId } from "@/lib/auth/sso/provider-id";
 
 // ---------------------------------------------------------------------------
 // Add Provider Dialog
@@ -316,10 +321,14 @@ function AddProviderDialog({
 
 function ProviderRow({
   provider,
+  redirectUri,
+  redirectUriFailed,
   onDelete,
   heading,
 }: Readonly<{
   provider: SsoProviderListItem;
+  redirectUri: string | undefined;
+  redirectUriFailed: boolean;
   onDelete: (id: string) => void;
   heading: RefObject<HTMLHeadingElement | null>;
 }>) {
@@ -328,60 +337,84 @@ function ProviderRow({
   const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
 
   return (
-    <tr className="border-b last:border-b-0">
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Globe className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-medium">{provider.name}</span>
-        </div>
-      </td>
-      <td className="px-4 py-3 text-sm text-muted-foreground max-w-[200px] truncate">
-        {provider.issuer}
-      </td>
-      <td className="px-4 py-3 text-sm">
-        <Status tone={provider.enabled ? "good" : "none"}>
-          {provider.enabled ? "Enabled" : "Disabled"}
-        </Status>
-      </td>
-      <td className="px-4 py-3 text-sm text-muted-foreground">
-        {provider.defaultRole}
-      </td>
-      <td className="px-4 py-3 text-sm">
-        {provider.enforceSso ? (
-          <ToggleRight className="h-4 w-4 text-primary" />
-        ) : (
-          <ToggleLeft className="h-4 w-4 text-muted-foreground" />
-        )}
-      </td>
-      <td className="px-4 py-3 text-right">
-        <Button
-          variant="danger"
-          size="icon"
-          onClick={(e) => {
-            setReturnFocusTo(e.currentTarget);
-            setConfirmOpen(true);
-          }}
-          aria-label={"Delete " + provider.name}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-        <ConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          action="Delete"
-          object="provider"
-          name={provider.name}
-          consequences="People can no longer sign in with it."
-          returnFocusTo={returnFocusTo}
-          onConfirm={() => {
-            // The row leaves once the list refetches: land on the heading.
-            setReturnFocusTo(heading.current);
-            onDelete(provider.id);
-            setConfirmOpen(false);
-          }}
-        />
-      </td>
-    </tr>
+    <Fragment>
+      <tr>
+        <td className="px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-muted-foreground" />
+            <span className="text-sm font-medium">{provider.name}</span>
+          </div>
+        </td>
+        <td className="px-4 py-3 text-sm text-muted-foreground break-all">
+          {provider.issuer}
+        </td>
+        <td className="px-4 py-3 text-sm">
+          <Status tone={provider.enabled ? "good" : "none"}>
+            {provider.enabled ? "Enabled" : "Disabled"}
+          </Status>
+        </td>
+        <td className="px-4 py-3 text-sm text-muted-foreground">
+          {provider.defaultRole}
+        </td>
+        <td className="px-4 py-3 text-sm">
+          {provider.enforceSso ? (
+            <ToggleRight className="h-4 w-4 text-primary" />
+          ) : (
+            <ToggleLeft className="h-4 w-4 text-muted-foreground" />
+          )}
+        </td>
+        <td className="px-4 py-3 text-right">
+          <Button
+            variant="danger"
+            size="icon"
+            onClick={(e) => {
+              setReturnFocusTo(e.currentTarget);
+              setConfirmOpen(true);
+            }}
+            aria-label={"Delete " + provider.name}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+          <ConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            action="Delete"
+            object="provider"
+            name={provider.name}
+            consequences="People can no longer sign in with it."
+            returnFocusTo={returnFocusTo}
+            onConfirm={() => {
+              // The row leaves once the list refetches: land on the heading.
+              setReturnFocusTo(heading.current);
+              onDelete(provider.id);
+              setConfirmOpen(false);
+            }}
+          />
+        </td>
+      </tr>
+      {/* A row of its own, button first: the table can overrun a tablet (#2842). */}
+      <tr className="border-b last:border-b-0">
+        <td colSpan={6} className="px-4 pb-3">
+          {redirectUriFailed && (
+            <p className="text-xs text-muted-foreground">
+              The redirect URI could not be loaded. Reload the page.
+            </p>
+          )}
+          {redirectUri && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0">Redirect URI</span>
+              <CopyButton
+                value={redirectUri}
+                size="icon-sm"
+                variant="ghost"
+                aria-label={"Copy redirect URI for " + provider.name}
+              />
+              <code className="break-all text-foreground">{redirectUri}</code>
+            </div>
+          )}
+        </td>
+      </tr>
+    </Fragment>
   );
 }
 
@@ -429,6 +462,18 @@ function AuthenticationPageContent() {
   const deleteMutation = useDeleteSsoProvider();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const settingsCrumb = useSettingsCrumb();
+  // Auth.js's own answer, built from NEXTAUTH_URL, so it matches the
+  // redirect_uri a sign-in sends. Its listing has no disabled provider: take
+  // the base from the password entry, always there.
+  const { data: passwordCallback, isError: callbackFailed } = useQuery({
+    queryKey: ["auth-password-callback"],
+    queryFn: async () => {
+      // null on any failure: throw, so React Query retries it.
+      const listed = await getProviders();
+      if (!listed) throw new Error("Auth.js did not list its providers");
+      return listed.credentials.callbackUrl;
+    },
+  });
 
   const handleDelete = (id: string) => {
     deleteMutation.mutate(id);
@@ -503,6 +548,11 @@ function AuthenticationPageContent() {
                   <ProviderRow
                     key={provider.id}
                     provider={provider}
+                    redirectUri={passwordCallback?.replace(
+                      /credentials$/,
+                      ssoProviderId(provider.id),
+                    )}
+                    redirectUriFailed={callbackFailed && !passwordCallback}
                     onDelete={handleDelete}
                     heading={headingRef}
                   />
