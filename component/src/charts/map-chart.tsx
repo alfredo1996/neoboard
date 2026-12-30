@@ -187,27 +187,48 @@ function buildPropertiesTooltip(
   return parts.join("<br/>");
 }
 
+/** What `MapChart` hands down: the props it defaults are always there. */
+type ResolvedMapChartProps = MapChartProps &
+  Required<
+    Pick<
+      MapChartProps,
+      | "markers"
+      | "center"
+      | "zoom"
+      | "minZoom"
+      | "maxZoom"
+      | "invertTilesInDarkMode"
+      | "autoFitBounds"
+      | "fitBoundsPadding"
+      | "markerSize"
+      | "clusterMarkers"
+      | "showPopup"
+      | "loading"
+      | "error"
+    >
+  >;
+
 function LeafletMap({
-  markers = [],
-  center = DEFAULT_CENTER,
-  zoom = DEFAULT_ZOOM,
-  minZoom = 0,
-  maxZoom = 18,
+  markers,
+  center,
+  zoom,
+  minZoom,
+  maxZoom,
   tileLayer,
   attribution,
-  invertTilesInDarkMode = true,
-  autoFitBounds = false,
-  fitBoundsPadding = DEFAULT_FIT_PADDING,
-  markerSize = 6,
-  clusterMarkers = false,
-  showPopup = true,
-  loading = false,
-  error = null,
+  invertTilesInDarkMode,
+  autoFitBounds,
+  fitBoundsPadding,
+  markerSize,
+  clusterMarkers,
+  showPopup,
+  loading,
+  error,
   onMarkerClick,
   stylingRules,
   paramValues,
   className,
-}: MapChartProps) {
+}: Readonly<ResolvedMapChartProps>) {
   const dark = useDarkMode();
   const locale = useFormatLocale();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -533,8 +554,42 @@ function LeafletMap({
 // auto-fit, and the cluster layer reads the limits only when added or cleared.
 // The cost: each change of a limit (the editor preview, as the author types it)
 // drops the pan and zoom, closes an open popup and loads the tiles again.
-function MapChart(props: Readonly<MapChartProps>) {
-  return <LeafletMap key={`${props.minZoom}:${props.maxZoom}`} {...props} />;
+// The defaults live here, on the export, where Storybook autodocs reads them.
+function MapChart({
+  markers = [],
+  center = DEFAULT_CENTER,
+  zoom = DEFAULT_ZOOM,
+  minZoom = 0,
+  maxZoom = 18,
+  invertTilesInDarkMode = true,
+  autoFitBounds = false,
+  fitBoundsPadding = DEFAULT_FIT_PADDING,
+  markerSize = 6,
+  clusterMarkers = false,
+  showPopup = true,
+  loading = false,
+  error = null,
+  ...rest
+}: Readonly<MapChartProps>) {
+  return (
+    <LeafletMap
+      key={`${minZoom}:${maxZoom}`}
+      {...rest}
+      markers={markers}
+      center={center}
+      zoom={zoom}
+      minZoom={minZoom}
+      maxZoom={maxZoom}
+      invertTilesInDarkMode={invertTilesInDarkMode}
+      autoFitBounds={autoFitBounds}
+      fitBoundsPadding={fitBoundsPadding}
+      markerSize={markerSize}
+      clusterMarkers={clusterMarkers}
+      showPopup={showPopup}
+      loading={loading}
+      error={error}
+    />
+  );
 }
 
 export { MapChart };
