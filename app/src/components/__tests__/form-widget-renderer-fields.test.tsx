@@ -1268,6 +1268,38 @@ describe("FormWidgetRenderer — after a successful submit (#2779)", () => {
     ]);
   });
 
+  it.each([
+    ["nobody touched sends the new full range", false, 5, [0, 5]],
+    ["somebody moved keeps their value", true, 50, [10, 20]],
+    ["somebody moved keeps their value, clamped", true, 5, [5, 5]],
+  ])("a slider %s after its max changes (#2858)", (_what, move, max, range) => {
+    const form = (rangeMax: number) => (
+      <FormWidgetRenderer
+        connectionId="c1"
+        query="CREATE (n)"
+        settings={{
+          formFields: [
+            makeField({
+              parameterName: "rating",
+              parameterType: "number-range",
+              rangeMin: 0,
+              rangeMax,
+            }),
+          ],
+        }}
+      />
+    );
+    const { rerender } = render(form(100));
+    if (move) fireEvent.click(screen.getByTestId("nrs-change-rating"));
+    rerender(form(max));
+    submit();
+
+    expect(mockMutate.mock.calls[0][0].params).toEqual({
+      param_rating_min: range[0],
+      param_rating_max: range[1],
+    });
+  });
+
   it("goes back to the dashboard parameter a field started from", () => {
     succeed();
     externalParams = { name: "seeded" };

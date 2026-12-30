@@ -494,7 +494,8 @@ export function FormWidgetRenderer({
   const fieldKey = fields
     .map(
       (f) =>
-        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}`,
+        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}` +
+        `:${f.rangeMin ?? ""}:${f.rangeMax ?? ""}`,
     )
     .join(",");
   const lastSeed = useRef<FormSeed>({ fields: [], dashboardValues: {} });
@@ -506,7 +507,7 @@ export function FormWidgetRenderer({
     setLocalValues((prev) =>
       seedFormValues(prev, seen, now, touchedFields.current),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type and dashboard value; rangeMin and rangeMax are in neither, so an untouched slider keeps its old full range (#2858)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type, slider bounds and dashboard value, all the seeding reads
   }, [fieldKey, paramSeedKey]);
 
   const handleFieldChange = useCallback(

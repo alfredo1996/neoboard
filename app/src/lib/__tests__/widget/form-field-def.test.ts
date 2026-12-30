@@ -501,3 +501,54 @@ describe("seedFormValues (#2779)", () => {
     expect(next).toEqual(expected);
   });
 });
+
+describe("seedFormValues and a slider's bounds (#2858)", () => {
+  const slider = (rangeMin?: number, rangeMax?: number) =>
+    [
+      {
+        parameterName: "r",
+        parameterType: "number-range",
+        rangeMin,
+        rangeMax,
+      },
+    ] as FormFieldDef[];
+  const rebound = (
+    value: unknown,
+    touched: string[],
+    was: FormFieldDef[],
+    is: FormFieldDef[],
+  ) =>
+    seedFormValues(
+      { r: value },
+      { fields: was, dashboardValues: {} },
+      { fields: is, dashboardValues: {} },
+      new Set(touched),
+    ).r;
+
+  it.each([
+    ["max", slider(0, 5), [0, 5]],
+    ["min", slider(20, 100), [20, 100]],
+  ])("restarts an untouched one when its %s changes", (_what, is, expected) => {
+    expect(rebound([0, 100], [], slider(0, 100), is)).toEqual(expected);
+  });
+
+  it.each([
+    ["inside the new bounds", [20, 30], [20, 30]],
+    ["outside them", [5, 80], [10, 50]],
+    ["entirely above them", [60, 80], [50, 50]],
+  ])("keeps a moved one's value %s, clamped", (_what, value, expected) => {
+    expect(rebound(value, ["r"], slider(0, 100), slider(10, 50))).toEqual(
+      expected,
+    );
+  });
+
+  it("gives a slider that was reset the new full range", () => {
+    expect(rebound(undefined, [], slider(0, 100), slider(0, 5))).toEqual([
+      0, 5,
+    ]);
+  });
+
+  it("changes nothing when an unset bound is written out as its default", () => {
+    expect(rebound([10, 20], [], slider(), slider(0, 100))).toEqual([10, 20]);
+  });
+});

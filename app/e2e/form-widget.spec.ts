@@ -970,6 +970,58 @@ test.describe("Form field labels, database errors and text drafts (#1409, #1410,
     await dashboardCleanup?.();
   });
 
+  test("an untouched slider takes a new maximum from the editor (#2858)", async ({
+    page,
+  }) => {
+    await openForm(page, {
+      id: "w-bounds",
+      chartType: "form",
+      connectionId: "conn-neo4j-001",
+      query: "RETURN $param_score_min, $param_score_max",
+      settings: {
+        title: "Bounds",
+        formFields: [
+          {
+            id: "f-score",
+            label: "Score",
+            parameterName: "score",
+            parameterType: "number-range",
+            rangeMin: 0,
+            rangeMax: 100,
+          },
+        ],
+      },
+    });
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const card = page.locator("[data-widget-id='w-bounds']");
+    const shownMax = card.getByRole("spinbutton", {
+      name: "Score maximum",
+      exact: true,
+    });
+    await expect(shownMax).toHaveValue("100");
+
+    await card.hover();
+    await card
+      .getByRole("button", { name: "Widget actions", exact: true })
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Edit Widget", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Edit Widget",
+      exact: true,
+    });
+    await dialog
+      .getByRole("spinbutton", { name: "Max", exact: true })
+      .fill("5");
+    await dialog
+      .getByRole("button", { name: "Save Changes", exact: true })
+      .click();
+    await expect(dialog).toBeHidden();
+
+    await expect(shownMax).toHaveValue("5");
+  });
+
   test("each field shows one label, the author's, attached to its control", async ({
     page,
   }) => {

@@ -26,6 +26,12 @@ export interface FormFieldDef {
   searchable?: boolean;
 }
 
+/** A slider's [min, max], with the defaults it is drawn with. */
+const rangeBounds = (f: FormFieldDef): [number, number] => [
+  f.rangeMin ?? 0,
+  f.rangeMax ?? 100,
+];
+
 /** Each field's dashboard parameter, else a slider's full range, else nothing. */
 function startingValues(
   fields: FormFieldDef[],
@@ -35,7 +41,7 @@ function startingValues(
   for (const f of fields) {
     let value = dashboardValues[f.parameterName];
     if (value === undefined && f.parameterType === "number-range") {
-      value = [f.rangeMin ?? 0, f.rangeMax ?? 100];
+      value = rangeBounds(f);
     }
     values[f.parameterName] = value;
   }
@@ -150,8 +156,9 @@ export interface FormSeed {
 /**
  * The fields' values after the dashboard parameters or the field definitions
  * change. An untouched field follows its parameter when that parameter's own
- * value moved; every other value on screen stays, an emptied one too. Then the
- * cascade rule has the last word (#2779).
+ * value moved, and an untouched slider follows its bounds; every other value on
+ * screen stays, an emptied one too (a moved slider's clamped into new bounds,
+ * #2858). Then the cascade rule has the last word (#2779).
  */
 export function seedFormValues(
   prev: Record<string, unknown>,
@@ -189,9 +196,19 @@ export function seedFormValues(
     if (moved.has(name) || isNew || retyped) brought.add(name);
     // A restarted field holds nothing of the viewer's: it follows again.
     if (isNew || retyped) touched.delete(name);
+    const [min, max] = rangeBounds(field);
+    const rebounded =
+      field.parameterType === "number-range" &&
+      String(rangeBounds(old)) !== String([min, max]);
     const restarts =
-      isNew || retyped || (moved.has(name) && !touched.has(name));
-    next[name] = restarts ? start[name] : prev[name];
+      isNew ||
+      retyped ||
+      ((moved.has(name) || rebounded) && !touched.has(name));
+    let value = restarts ? start[name] : prev[name];
+    if (!restarts && rebounded && Array.isArray(value)) {
+      value = value.map((v) => Math.min(Math.max(Number(v), min), max));
+    }
+    next[name] = value;
   }
   const offer = { dashboard: start, brought, edited };
   return cascade(fields, prev, next, touched, offer);
