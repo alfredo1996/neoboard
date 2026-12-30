@@ -32,6 +32,28 @@ const rangeBounds = (f: FormFieldDef): [number, number] => [
   f.rangeMax ?? 100,
 ];
 
+/** Whether a slider's bounds differ from the ones it had. */
+const boundsChanged = (old: FormFieldDef, f: FormFieldDef) =>
+  f.parameterType === "number-range" &&
+  String(rangeBounds(old)) !== String(rangeBounds(f));
+
+/**
+ * A field's starting value if it restarts, else the one it holds, pulled inside
+ * a slider's new bounds; an emptied one stays empty.
+ */
+function nextValue(
+  field: FormFieldDef,
+  restarts: boolean,
+  rebounded: boolean,
+  start: unknown,
+  held: unknown,
+): unknown {
+  if (restarts) return start;
+  if (!rebounded || !Array.isArray(held)) return held;
+  const [min, max] = rangeBounds(field);
+  return held.map((v) => Math.min(Math.max(Number(v), min), max));
+}
+
 /** Each field's dashboard parameter, else a slider's full range, else nothing. */
 function startingValues(
   fields: FormFieldDef[],
@@ -196,19 +218,12 @@ export function seedFormValues(
     if (moved.has(name) || isNew || retyped) brought.add(name);
     // A restarted field holds nothing of the viewer's: it follows again.
     if (isNew || retyped) touched.delete(name);
-    const [min, max] = rangeBounds(field);
-    const rebounded =
-      field.parameterType === "number-range" &&
-      String(rangeBounds(old)) !== String([min, max]);
+    const rebounded = boundsChanged(old, field);
     const restarts =
       isNew ||
       retyped ||
       ((moved.has(name) || rebounded) && !touched.has(name));
-    let value = restarts ? start[name] : prev[name];
-    if (!restarts && rebounded && Array.isArray(value)) {
-      value = value.map((v) => Math.min(Math.max(Number(v), min), max));
-    }
-    next[name] = value;
+    next[name] = nextValue(field, restarts, rebounded, start[name], prev[name]);
   }
   const offer = { dashboard: start, brought, edited };
   return cascade(fields, prev, next, touched, offer);

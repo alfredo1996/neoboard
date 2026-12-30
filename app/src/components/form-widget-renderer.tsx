@@ -619,7 +619,10 @@ export function FormWidgetRenderer({
             for (const handle of textInputRefs.current.values()) {
               handle.cancel();
             }
-            setLocalValues(formInitialValues(fields, allParamsRef.current));
+            // lastSeed, not `fields`: a bound may have changed by now too.
+            setLocalValues(
+              formInitialValues(lastSeed.current.fields, allParamsRef.current),
+            );
           }
           // Widget queries are keyed by what they run, never by widget id
           // (#1799): resolve each id to its widget and invalidate the prefix
