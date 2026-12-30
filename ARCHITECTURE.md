@@ -186,7 +186,7 @@ app/src/
 │   ├── transforms/         # Data transform functions
 │   └── settings/           # Zod settings schemas
 ├── lib/
-│   ├── ai/                 # Model provider: complete(), provider adapters, key handling (#2417)
+│   ├── ai/                 # AI provider: complete(), provider adapters, key handling (#2417)
 │   ├── api/                # API client, response helpers, OpenAPI
 │   ├── auth/               # Session, API key, signup, bootstrap
 │   ├── connector/          # Connection adapter, types, schema prefetch
@@ -259,4 +259,4 @@ api_key              widget_template
 
 **Multi-tenancy:** Every application table includes `tenantId` (the Auth.js adapter tables do not). The filter is written per query, in the route — `eq(table.tenantId, session.tenantId)` with the id taken from `requireSession()`, never from the request body. Nothing enforces it at runtime: `app/src/lib/db/index.ts` is a plain Drizzle client with no middleware. The safety net is a build-time ratchet, `app/src/lib/db/__tests__/tenant-scope.test.ts`, which fails the build on an unscoped query against a tenant table.
 
-**Encryption:** Connection credentials, SSO client secrets and model provider keys use AES-256-GCM with the `ENCRYPTION_KEY` (a 64-character hex string = 32 bytes) as the key directly (no HKDF derivation, no envelope wrapping); ciphertext is stored as `iv:authTag:ciphertext` (base64), with key rotation via `ENCRYPTION_KEY_OLD`. Lost `ENCRYPTION_KEY` = all credentials unrecoverable.
+**Encryption:** Connection credentials, SSO client secrets and AI provider keys use AES-256-GCM with the `ENCRYPTION_KEY` (a 64-character hex string = 32 bytes) as the key directly (no HKDF derivation, no envelope wrapping); ciphertext is stored as `iv:authTag:ciphertext` (base64), with key rotation via `ENCRYPTION_KEY_OLD`. Lost `ENCRYPTION_KEY` = all credentials unrecoverable.

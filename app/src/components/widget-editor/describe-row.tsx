@@ -12,10 +12,10 @@ import {
 
 /** What a sentence sends; the Build window's row says it too (#2663). */
 export const DESCRIBE_HELP =
-  "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's model provider.";
+  "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's AI provider.";
 
 const NO_PROVIDER =
-  "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
+  "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.";
 
 /** The one note under the row that Describe and Build both point at. */
 export const OVERRIDE_ID = "describe-override-note";

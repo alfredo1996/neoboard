@@ -81,8 +81,28 @@ describe("fillPicks (#2663)", () => {
       "You have described several charts in a row. Try again in a minute.",
     ],
     [500, undefined, "The picks could not be filled. Try again."],
-  ])("words a %s %s", async (status, reason, words) => {
-    reply(status, { error: { details: { reason } } });
+    [
+      400,
+      "not_configured",
+      "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.",
+    ],
+    [504, "timeout", "The AI provider did not answer in time. Try again."],
+    [
+      502,
+      "provider",
+      "The AI provider rejected its key. An admin can check it in Settings → AI provider.",
+      "auth",
+    ],
+    [
+      502,
+      "provider",
+      "The AI provider does not know its saved model. An admin can check it in Settings → AI provider.",
+      "model",
+    ],
+    [502, "provider", "The AI provider could not be reached.", "unreachable"],
+    [502, "provider", "The AI provider failed.", "other"],
+  ])("words a %s %s", async (status, reason, words, code?: string) => {
+    reply(status, { error: { details: { reason, code } } });
     await expect(fillPicks(input, signal)).rejects.toThrow(
       new DescribeError(words),
     );

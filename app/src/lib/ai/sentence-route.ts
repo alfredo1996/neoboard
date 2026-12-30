@@ -101,7 +101,7 @@ export async function refusedCall({ userId, tenantId }: Session) {
     );
   }
   if (!(await getProviderRow(tenantId))) {
-    return refuse("BAD_REQUEST", "No model provider is saved.", {
+    return refuse("BAD_REQUEST", "No AI provider is saved.", {
       reason: "not_configured",
     });
   }
@@ -153,11 +153,11 @@ function providerFailure(e: ProviderError) {
   if (e.code === "timeout") {
     return refuse(
       "PROVIDER_TIMEOUT",
-      "The model provider did not answer in time.",
+      "The AI provider did not answer in time.",
       { reason: "timeout" },
     );
   }
-  return refuse("CONNECTOR_UNAVAILABLE", "The model provider failed.", {
+  return refuse("CONNECTOR_UNAVAILABLE", "The AI provider failed.", {
     reason: "provider",
     code: e.code,
   });
@@ -172,7 +172,7 @@ export function sentenceFailure(
   // Nobody is listening: the cancel is not a server error (#2444).
   if (request.signal?.aborted) return new Response(null, { status: 499 });
   if (e instanceof ModelProviderNotConfiguredError) {
-    return refuse("BAD_REQUEST", "No model provider is saved.", {
+    return refuse("BAD_REQUEST", "No AI provider is saved.", {
       reason: "not_configured",
     });
   }

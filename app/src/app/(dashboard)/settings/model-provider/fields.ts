@@ -1,5 +1,5 @@
 /**
- * The Model provider tab's form rules (#2417). Pure, so the page stays about
+ * The AI provider tab's form rules (#2417). Pure, so the page stays about
  * layout and the rules can be read (and tested) on their own.
  */
 

@@ -20,7 +20,7 @@ export const COMPLETE_MAX_TOKENS = 16_000;
 /** Thrown by `complete()` when the tenant has saved no provider. */
 export class ModelProviderNotConfiguredError extends Error {
   constructor() {
-    super("No model provider is configured for this workspace.");
+    super("No AI provider is configured for this workspace.");
     this.name = "ModelProviderNotConfiguredError";
   }
 }

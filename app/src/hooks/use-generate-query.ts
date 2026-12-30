@@ -34,10 +34,10 @@ export interface GeneratedQuery {
 export class DescribeError extends Error {}
 
 const PROVIDER_WORDS: Record<string, string> = {
-  auth: "The model provider rejected its key. An admin can check it in Settings → Model provider.",
+  auth: "The AI provider rejected its key. An admin can check it in Settings → AI provider.",
   model:
-    "The model provider does not know its saved model. An admin can check it in Settings → Model provider.",
-  unreachable: "The model provider could not be reached.",
+    "The AI provider does not know its saved model. An admin can check it in Settings → AI provider.",
+  unreachable: "The AI provider could not be reached.",
 };
 
 function messageFor(
@@ -47,7 +47,7 @@ function messageFor(
 ): string {
   switch (details?.reason) {
     case "not_configured":
-      return "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
+      return "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.";
     case "not_picks":
       return "The model’s answer could not be used. Try other words.";
     case "cannot_draw":
@@ -61,9 +61,9 @@ function messageFor(
     case "structure":
       return "This connection's structure cannot be read, so there is nothing to base a query on.";
     case "timeout":
-      return "The model provider did not answer in time. Try again.";
+      return "The AI provider did not answer in time. Try again.";
     case "provider":
-      return PROVIDER_WORDS[details.code ?? ""] ?? "The model provider failed.";
+      return PROVIDER_WORDS[details.code ?? ""] ?? "The AI provider failed.";
     default:
       return status === 404 ? "This connection was not found." : fallback;
   }

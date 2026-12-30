@@ -1101,7 +1101,7 @@ const SPEC = {
     "/api/model-provider": {
       get: {
         tags: ["Settings"],
-        summary: "Get the workspace's model provider",
+        summary: "Get the workspace's AI provider",
         description:
           "Admin only (#2417). `configured: false` when none is saved. The key is write-only: the response says `hasKey` " +
           "and whether it can still be decrypted (`keyReadable`), never the key or its ciphertext.",
@@ -1117,7 +1117,7 @@ const SPEC = {
       },
       put: {
         tags: ["Settings"],
-        summary: "Save the workspace's model provider",
+        summary: "Save the workspace's AI provider",
         description:
           "Admin only. One provider per workspace; this replaces it. A blank `apiKey` keeps the stored key, but only when " +
           "`kind` and the `baseUrl` origin are both unchanged. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
@@ -1134,7 +1134,7 @@ const SPEC = {
       },
       delete: {
         tags: ["Settings"],
-        summary: "Remove the workspace's model provider",
+        summary: "Remove the workspace's AI provider",
         description:
           "Admin only. Deletes the provider and its saved key; AI features turn off for everyone. Writes one " +
           "`model_provider.delete` audit entry.",
@@ -1149,7 +1149,7 @@ const SPEC = {
     "/api/model-provider/test": {
       post: {
         tags: ["Settings"],
-        summary: "Test a model provider with the form's values",
+        summary: "Test an AI provider with the form's values",
         description:
           "Admin only. Sends one tiny completion with the body's values, saved or not, and answers inside 15 seconds. " +
           "Answers 200 once the body is valid: `success` and a `code` (`ok`, `auth`, `model`, `unreachable`, `timeout`, " +
@@ -1172,7 +1172,7 @@ const SPEC = {
     "/api/ai/generate-query": {
       get: {
         tags: ["Settings"],
-        summary: "Whether the workspace has a model provider saved",
+        summary: "Whether the workspace has an AI provider saved",
         description:
           "Any signed-in user (#2418). Yes or no, nothing else: the Describe row in the widget editor uses it to explain itself.",
         responses: {
@@ -1189,7 +1189,7 @@ const SPEC = {
         summary: "Write one read query from one sentence",
         description:
           "Not for a reader, and not for a form widget (#2418). Sends the sentence and the connection's model (names, types, " +
-          "descriptions and joins; never rows, credentials or hidden terms) to the workspace's model provider in one completion, " +
+          "descriptions and joins; never rows, credentials or hidden terms) to the workspace's AI provider in one completion, " +
           "and answers the one query in its reply, with the model's names found in it. Runs no user query and reads no rows. At most 10 " +
           "per user per minute (503 `rate_limited`), a sentence of at most 500 characters, 60 seconds for the provider. A refusal " +
           "carries `error.details.reason`: `not_configured`, `not_a_query` (422), `model_too_large` (413, with `terms`), " +
@@ -1202,7 +1202,7 @@ const SPEC = {
             "#/components/schemas/GeneratedQuery",
           ),
           400: describeRefusal(
-            "Not a valid request (the form chart type, an empty or over-long sentence), `error.details.reason` is `not_configured` (the workspace has no model provider saved), or `database_override`: the body names a `database`, and the model is the connection's default database's.",
+            "Not a valid request (the form chart type, an empty or over-long sentence), `error.details.reason` is `not_configured` (the workspace has no AI provider saved), or `database_override`: the body names a `database`, and the model is the connection's default database's.",
           ),
           401: R.unauthorized,
           403: R.forbidden,
@@ -1220,7 +1220,7 @@ const SPEC = {
             "`error.details.reason` is `rate_limited`: more than 10 descriptions by this user in a minute. `Retry-After` says how long to wait.",
           ),
           504: describeRefusal(
-            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
+            "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
           ),
           500: R.serverError,
         },
@@ -1233,7 +1233,7 @@ const SPEC = {
         description:
           "Not for a reader, and not for a form widget (#2663). Sends what `/api/ai/generate-query` sends (the sentence and the " +
           "connection's model: names, types, descriptions and joins; never rows, credentials or hidden terms) to the workspace's " +
-          "model provider, and believes of the answer only picks that name visible terms and that the connector's builder takes. " +
+          "AI provider, and believes of the answer only picks that name visible terms and that the connector's builder takes. " +
           "Answers `{ picks, unsaidRows }` (`unsaidRows`: the sentence named no number, so `picks.rows` is 1000), or " +
           "`{ misfit: { part, reason } }` when the picks cannot say the whole sentence; both are 200. Writes no query and reads no " +
           "rows. The limit of 10 per user per minute is shared with `/api/ai/generate-query`. Writes one `query.generate` audit " +
@@ -1245,7 +1245,7 @@ const SPEC = {
             "#/components/schemas/FilledPicks",
           ),
           400: describeRefusal(
-            "Not a valid request (the form chart type, an empty or over-long sentence), or `error.details.reason` is `not_configured` (no model provider saved), `database_override` (the body names a `database`) or `cannot_draw` (Build writes nothing for this chart on this connection; no model is called and the limit is not used).",
+            "Not a valid request (the form chart type, an empty or over-long sentence), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`) or `cannot_draw` (Build writes nothing for this chart on this connection; no model is called and the limit is not used).",
           ),
           401: R.unauthorized,
           403: R.forbidden,
@@ -1263,7 +1263,7 @@ const SPEC = {
             "`error.details.reason` is `rate_limited`: more than 10 sentences by this user in a minute, across this route and Describe. `Retry-After` says how long to wait.",
           ),
           504: describeRefusal(
-            "`error.details.reason` is `timeout`: the model provider did not answer within 60 seconds.",
+            "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
           ),
           500: R.serverError,
         },
