@@ -38,7 +38,9 @@ function makeChild() {
 beforeEach(() => {
   vi.clearAllMocks();
   process.exitCode = 0;
-  mockSpawn.mockImplementation(() => makeChild() as ReturnType<typeof spawn>);
+  mockSpawn.mockImplementation(
+    () => makeChild() as unknown as ReturnType<typeof spawn>,
+  );
 });
 
 describe("runLogs", () => {

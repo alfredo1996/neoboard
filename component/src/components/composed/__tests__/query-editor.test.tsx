@@ -712,6 +712,14 @@ describe("QueryEditor — controlled value sync", () => {
     });
   });
 
+  it("opens on the value that arrived while CodeMirror was loading", async () => {
+    const { rerender } = render(<QueryEditor language="sql" value="" />);
+    rerender(<QueryEditor language="sql" value="SELECT 2" />);
+    await flushAsync();
+
+    expect(lastStateConfig).toHaveProperty("doc", "SELECT 2");
+  });
+
   it("does not dispatch when value matches CM doc", async () => {
     const { rerender } = render(<QueryEditor language="sql" value="" />);
     await flushAsync();

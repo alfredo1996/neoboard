@@ -467,7 +467,7 @@ function MarkdownWidget({
   // Re-compute when highlighterReady changes so code blocks get highlighted.
   const html = React.useMemo(
     () => (content ? parseMarkdown(content) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- highlighterReady: listed although not read here, because parseMarkdown reads the loaded highlighter; without it code blocks stay plain
     [content, highlighterReady],
   );
 

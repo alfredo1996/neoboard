@@ -133,7 +133,7 @@ function PieChart({
   const dark = useDarkMode();
   const locale = useFormatLocale();
   const hlKey = JSON.stringify(highlighted ?? []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- hlKey is the value
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- highlighted: the app builds a new array every render; hlKey is its content
   const selected = useMemo(() => highlighted, [hlKey]);
 
   // EChartsOption from modular imports may not include 'graphic' —

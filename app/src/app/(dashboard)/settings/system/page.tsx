@@ -77,7 +77,7 @@ export default function SystemPage() {
       }
     })();
   }, []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load: a useCallback with no dependencies, so this runs once, on mount
   useEffect(load, []);
 
   /** The value in force, in the units the page shows. */

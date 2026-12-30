@@ -442,7 +442,7 @@ function QueryEditor({
   // Create the CodeMirror editor — unified path for all languages
   // -------------------------------------------------------------------------
   const initEditor = React.useCallback(
-    async (docValue: string, abortSignal: { aborted: boolean }) => {
+    async (abortSignal: { aborted: boolean }) => {
       // Cancel any previous in-flight init so we don't end up with two editors.
       initAbortRef.current.aborted = true;
       initAbortRef.current = abortSignal;
@@ -534,7 +534,12 @@ function QueryEditor({
 
       if (abortSignal.aborted || !containerRef.current) return;
 
-      const state = EditorState.create({ doc: docValue, extensions });
+      // The value as it is now: one that arrived during the imports found no
+      // view to be synced into.
+      const state = EditorState.create({
+        doc: currentValueRef.current,
+        extensions,
+      });
       viewRef.current = new EditorView({ state, parent: containerRef.current });
 
       // If the schema arrived while we were awaiting imports, reconfigure now.
@@ -581,14 +586,14 @@ function QueryEditor({
         ).__cmView = viewRef.current;
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isControlled: a caller passes `value` for the editor's whole life or never, and a new callback would not rebuild the editor
     [],
   );
 
   // Initial mount
   React.useEffect(() => {
     const abortSignal = { aborted: false };
-    initEditor(currentValue, abortSignal);
+    void initEditor(abortSignal);
     return () => {
       abortSignal.aborted = true;
       destroyEditor();
@@ -600,7 +605,7 @@ function QueryEditor({
       }
     };
     // Only runs once; language/readOnly changes are handled by effects.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initEditor: a useCallback with no dependencies, so it never changes
   }, []);
 
   // Language change: reconfigure the language compartment in place.

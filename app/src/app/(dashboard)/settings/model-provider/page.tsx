@@ -67,7 +67,7 @@ export default function ModelProviderPage() {
       }
     })();
   }, []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load: a useCallback with no dependencies, so this runs once, on mount
   useEffect(load, []);
 
   // Bumped on every edit, so a Test answer for an older draft is dropped.

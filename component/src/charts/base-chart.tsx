@@ -212,7 +212,7 @@ function BaseChart({
       chartRef.current = null;
       appliedRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onChartReady: announces a new instance; re-running on a new callback identity would dispose and rebuild the chart
   }, [dark, locale]);
 
   // Update options

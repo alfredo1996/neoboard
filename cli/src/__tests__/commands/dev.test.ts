@@ -73,7 +73,7 @@ describe("runDev", () => {
         if (_event === "close") cb();
       }),
     };
-    mockSpawn.mockReturnValue(mockChild as ReturnType<typeof spawn>);
+    mockSpawn.mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
 
     await runDev();
     expect(mockSpawn).toHaveBeenCalledWith(
@@ -96,7 +96,7 @@ describe("runDev", () => {
         if (event === "close") cb();
       }),
     };
-    mockSpawn.mockReturnValue(mockChild as ReturnType<typeof spawn>);
+    mockSpawn.mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
 
     await runDev();
 

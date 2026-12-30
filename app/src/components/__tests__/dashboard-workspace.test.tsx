@@ -198,6 +198,7 @@ vi.mock("@/components/widget-editor-modal", () => ({
     widget,
     onSave,
     onSaveAsTemplate,
+    initialTemplate,
   }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -206,11 +207,13 @@ vi.mock("@/components/widget-editor-modal", () => ({
     widget?: unknown;
     onSave?: (w: unknown) => void;
     onSaveAsTemplate?: (w: unknown) => void;
+    initialTemplate?: { id: string };
   }) => {
     useCloseAutoFocus(onCloseAutoFocus, open);
     return open ? (
       <div
         data-testid="widget-editor-modal"
+        data-template={initialTemplate?.id ?? "none"}
         data-preview={
           initialPreviewData ? JSON.stringify(initialPreviewData.data) : "none"
         }
@@ -1098,12 +1101,52 @@ describe("DashboardWorkspace", () => {
     expect(screen.getByTestId("widget-editor-modal")).toBeInTheDocument();
   });
 
-  it("opens the widget editor straight away for ?templateId=", () => {
-    pathname = "/d1/edit";
-    searchParams = new URLSearchParams("templateId=t1");
-    render(<DashboardWorkspace id="d1" editMode={true} />);
-    expect(screen.getByTestId("widget-editor-modal")).toBeInTheDocument();
-  });
+  // The editor applies the template once, over whatever it holds then, so it
+  // does not open before both lists have answered. A list that failed has
+  // answered, and refetching it raises isLoading again. A failure cached from
+  // earlier is not this answer: it is being retried on mount (isFetched stays).
+  it.each([
+    ["connections", mockUseConnections, "t1"],
+    ["templates", mockUseWidgetTemplates, "none"],
+  ])(
+    "opens the ?templateId= editor once the %s have answered",
+    (_list, mockList, templateWhenFailed) => {
+      pathname = "/d1/edit";
+      searchParams = new URLSearchParams("templateId=t1");
+      // Fresh cached data is not fetched again, so data alone has to be enough.
+      const loaded = { data: [{ id: "t1" }], isFetched: true };
+      const answer = (isFetched: boolean, isFetchedAfterMount: boolean) => ({
+        data: undefined,
+        isFetched,
+        isFetchedAfterMount,
+        isLoading: !isFetchedAfterMount,
+      });
+      mockUseConnections.mockReturnValue(loaded);
+      mockUseWidgetTemplates.mockReturnValue(loaded);
+      mockList.mockReturnValue(answer(false, false));
+      const workspace = () => <DashboardWorkspace id="d1" editMode={true} />;
+      const editor = () => screen.queryByTestId("widget-editor-modal");
+      const { rerender } = render(workspace());
+      expect(editor()).toBeNull();
+
+      // The retry of a cached failure.
+      mockList.mockReturnValue(answer(true, false));
+      rerender(workspace());
+      expect(editor()).toBeNull();
+
+      mockList.mockReturnValue(answer(true, true));
+      rerender(workspace());
+      expect(editor()).toHaveAttribute("data-template", templateWhenFailed);
+
+      mockList.mockReturnValue({ ...answer(true, true), isLoading: true });
+      rerender(workspace());
+      expect(editor()).toBeInTheDocument();
+
+      mockList.mockReturnValue(loaded);
+      rerender(workspace());
+      expect(editor()).toHaveAttribute("data-template", "t1");
+    },
+  );
 
   // ── Auto-refresh (view mode only) ────────────────────────────────────
   it("persists a custom auto-refresh interval", async () => {

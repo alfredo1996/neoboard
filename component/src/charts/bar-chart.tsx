@@ -118,7 +118,7 @@ function BarChart({
   const locale = useFormatLocale();
   // Same marks, same identity: the app builds a fresh array per render.
   const selectedKey = JSON.stringify(highlighted ?? []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- selectedKey is the value
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- highlighted: the app builds a new array every render; selectedKey is its content
   const selectedNames = useMemo(() => highlighted ?? [], [selectedKey]);
 
   const options = useMemo((): EChartsOption => {

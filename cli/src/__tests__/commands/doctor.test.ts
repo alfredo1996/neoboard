@@ -307,8 +307,10 @@ describe("runDoctor", () => {
 // that was not up yet, and a busy port warned and carried on into Compose,
 // which then died with docker-modem's "port is already allocated" trace.
 describe("runDoctor preflight (#2057)", () => {
-  const byName = (results: { name: string }[], name: string) =>
-    results.find((r) => r.name === name);
+  const byName = (
+    results: Awaited<ReturnType<typeof runDoctor>>,
+    name: string,
+  ) => results.find((r) => r.name === name);
 
   beforeEach(() => {
     vi.mocked(getMode).mockReturnValue("docker");
