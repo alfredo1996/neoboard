@@ -1101,30 +1101,39 @@ describe("DashboardWorkspace", () => {
     expect(screen.getByTestId("widget-editor-modal")).toBeInTheDocument();
   });
 
-  it("opens the widget editor straight away for ?templateId=", () => {
-    pathname = "/d1/edit";
-    searchParams = new URLSearchParams("templateId=t1");
-    render(<DashboardWorkspace id="d1" editMode={true} />);
-    expect(screen.getByTestId("widget-editor-modal")).toBeInTheDocument();
-  });
+  // The editor applies the template once, over whatever it holds then, so it
+  // does not open before both lists have answered. A list that failed has
+  // answered, and refetching it raises isLoading again.
+  it.each([
+    ["connections", mockUseConnections, "t1"],
+    ["templates", mockUseWidgetTemplates, "none"],
+  ])(
+    "opens the ?templateId= editor once the %s have answered",
+    (_list, mockList, templateWhenFailed) => {
+      pathname = "/d1/edit";
+      searchParams = new URLSearchParams("templateId=t1");
+      const loaded = { data: [{ id: "t1" }], isFetched: true };
+      mockUseConnections.mockReturnValue(loaded);
+      mockUseWidgetTemplates.mockReturnValue(loaded);
+      mockList.mockReturnValue({ isFetched: false, isLoading: true });
+      const workspace = () => <DashboardWorkspace id="d1" editMode={true} />;
+      const editor = () => screen.queryByTestId("widget-editor-modal");
+      const { rerender } = render(workspace());
+      expect(editor()).toBeNull();
 
-  // The editor applies the template once, with the connections it has then.
-  it("holds the ?templateId= template back while the connections load", () => {
-    pathname = "/d1/edit";
-    searchParams = new URLSearchParams("templateId=t1");
-    mockUseWidgetTemplates.mockReturnValue({ data: [{ id: "t1" }] });
-    mockUseConnections.mockReturnValue({ data: undefined, isLoading: true });
-    const workspace = () => <DashboardWorkspace id="d1" editMode={true} />;
-    const template = () =>
-      screen.getByTestId("widget-editor-modal").getAttribute("data-template");
-    const { rerender } = render(workspace());
-    expect(template()).toBe("none");
+      mockList.mockReturnValue({ isFetched: true, isLoading: false });
+      rerender(workspace());
+      expect(editor()).toHaveAttribute("data-template", templateWhenFailed);
 
-    // A failed request has no data either, and must not block it forever.
-    mockUseConnections.mockReturnValue({ data: undefined, isLoading: false });
-    rerender(workspace());
-    expect(template()).toBe("t1");
-  });
+      mockList.mockReturnValue({ isFetched: true, isLoading: true });
+      rerender(workspace());
+      expect(editor()).toBeInTheDocument();
+
+      mockList.mockReturnValue(loaded);
+      rerender(workspace());
+      expect(editor()).toHaveAttribute("data-template", "t1");
+    },
+  );
 
   // ── Auto-refresh (view mode only) ────────────────────────────────────
   it("persists a custom auto-refresh interval", async () => {

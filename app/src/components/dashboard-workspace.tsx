@@ -163,12 +163,13 @@ export function DashboardWorkspace({
   const { data: dashboard, isLoading, isFetching } = useDashboard(id);
   const updateDashboard = useUpdateDashboard();
   // The editor's data is dead weight in view mode (#913).
-  const { data: connections, isLoading: connectionsLoading } = useConnections({
+  const { data: connections, isFetched: connectionsFetched } = useConnections({
     enabled: editMode,
   });
-  const { data: allTemplates } = useWidgetTemplates(undefined, {
-    enabled: editMode,
-  });
+  const { data: allTemplates, isFetched: templatesFetched } =
+    useWidgetTemplates(undefined, {
+      enabled: editMode,
+    });
   const { data: session, status: sessionStatus } = useSession();
   const systemRole = session?.user?.role ?? "creator";
   // Expand sends query text, which the server refuses a reader (#1794).
@@ -586,6 +587,14 @@ export function DashboardWorkspace({
   const [editorOpener, setEditorOpener] = useState<HTMLElement | null>(null);
   const focusEditorOpener = () => editorOpener?.focus();
 
+  // The ?templateId= template is applied once, over whatever the editor holds,
+  // so the editor opens only when both lists have answered. isFetched, not
+  // isLoading, which a refetch after a failure raises again.
+  const awaitingTemplate =
+    !!pendingTemplateId &&
+    editorMode === "add" &&
+    !(connectionsFetched && templatesFetched);
+
   const templateMap = useMemo<Record<string, WidgetTemplate>>(
     () => Object.fromEntries((allTemplates ?? []).map((t) => [t.id, t])),
     [allTemplates],
@@ -981,7 +990,7 @@ export function DashboardWorkspace({
         {editMode && (
           <>
             <WidgetEditorModal
-              open={editorOpen}
+              open={editorOpen && !awaitingTemplate}
               onOpenChange={(open) => {
                 setEditorOpen(open);
                 if (!open && pendingTemplateId) {
@@ -995,11 +1004,8 @@ export function DashboardWorkspace({
               connections={connections ?? []}
               onSave={handleEditorSave}
               layout={layout}
-              // The editor applies it once, so not before the connections.
               initialTemplate={
-                pendingTemplateId && !connectionsLoading
-                  ? templateMap[pendingTemplateId]
-                  : undefined
+                pendingTemplateId ? templateMap[pendingTemplateId] : undefined
               }
               initialPreviewData={
                 editorMode === "edit" ? cachedPreviewData : undefined
