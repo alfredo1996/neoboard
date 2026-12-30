@@ -16,7 +16,7 @@ function makeFakeElement(hidden = false) {
     // Record only. This stub used to invoke the callback immediately with no
     // argument, which no real listener ever does — the handler now reads
     // `event.target`, and nothing here needs the event to fire. The highlight
-    // lifecycle is asserted against a real DOM in the sibling `.test.tsx`.
+    // lifecycle is asserted against a real DOM in the sibling `.dom.test.tsx`.
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   };
@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe("scrollAndHighlight", () => {
   // The scroll/highlight/cleanup behaviour is asserted against a real DOM in
-  // `src/lib/widget/__tests__/scroll-to-widget.test.tsx` (jsdom project). The
+  // `src/lib/widget/__tests__/scroll-to-widget.dom.test.tsx` (jsdom project). The
   // mock-based versions that used to live here asserted only that a stubbed
   // `addEventListener` had invoked its own callback, which stayed green
   // whether or not the highlight was ever cleared (#1458). What remains here

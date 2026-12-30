@@ -74,7 +74,7 @@ beforeEach(() => {
     { name: "neoboard-postgres", state: "running", status: "Up" },
     { name: "neoboard-neo4j", state: "running", status: "Up" },
   ]);
-  mockIsPgReady.mockReturnValue(true);
+  mockIsPgReady.mockResolvedValue(true);
   mockIsNeo4jReady.mockReturnValue(true);
   // Set explicitly: clearAllMocks drops recorded calls but NOT an
   // implementation, so a probe stubbed by one test would leak into the next.
@@ -116,7 +116,7 @@ describe("runStatus", () => {
   });
 
   it("shows stopped services", async () => {
-    mockIsPgReady.mockReturnValue(false);
+    mockIsPgReady.mockResolvedValue(false);
     mockIsNeo4jReady.mockReturnValue(false);
     await runStatus();
     expect(info).toHaveBeenCalledWith(

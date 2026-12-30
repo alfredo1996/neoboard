@@ -105,6 +105,9 @@ jobs:
       - name: Type-check app
         run: npm -w app exec tsc -- --noEmit -p tsconfig.typecheck.json
 
+      - name: Type-check cli
+        run: npm -w cli exec tsc -- --noEmit -p tsconfig.typecheck.json
+
   # ── Job 0b: Lint ────────────────────────────────────────────────────────────
   # Husky/lint-staged is bypassable with --no-verify; gate errors in CI (#975).
   lint:
