@@ -63,7 +63,7 @@ export default function ProfilePage() {
         }),
       )
       .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once; toast identity is not a trigger
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toast: a module function that never changes, so this loads once, on mount
   }, []);
 
   async function handleSaveName(e: React.SubmitEvent<HTMLFormElement>) {

@@ -459,6 +459,28 @@ describe("FormWidgetRenderer — FieldInput per type", () => {
     expect(shown()).toEqual(["2026-01-01", "2026-01-31"]);
   });
 
+  // Unset, "" and null are different dashboard values: the last two are values.
+  it.each([
+    ["an empty string", ""],
+    ["null", null],
+  ])("an untouched field follows a cleared parameter set to %s", (_, set) => {
+    const settings = {
+      formFields: [makeField({ parameterName: "name", parameterType: "text" })],
+    };
+    const form = () => (
+      <FormWidgetRenderer connectionId="c" query="q" settings={settings} />
+    );
+    const input = () => screen.getByTestId<HTMLInputElement>("input-name");
+    externalParams = { name: "Ada" };
+    const { rerender } = render(form());
+    externalParams = {};
+    rerender(form());
+    expect(input().value).toBe("Ada");
+    externalParams = { name: set };
+    rerender(form());
+    expect(input().value).toBe("");
+  });
+
   it("renders DateRelativePicker for parameterType='date-relative'", () => {
     renderForm([
       makeField({

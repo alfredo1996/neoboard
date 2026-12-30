@@ -163,10 +163,12 @@ export function DashboardWorkspace({
   const { data: dashboard, isLoading, isFetching } = useDashboard(id);
   const updateDashboard = useUpdateDashboard();
   // The editor's data is dead weight in view mode (#913).
-  const { data: connections } = useConnections({ enabled: editMode });
-  const { data: allTemplates } = useWidgetTemplates(undefined, {
-    enabled: editMode,
-  });
+  const { data: connections, isFetchedAfterMount: connectionsAnswered } =
+    useConnections({ enabled: editMode });
+  const { data: allTemplates, isFetchedAfterMount: templatesAnswered } =
+    useWidgetTemplates(undefined, {
+      enabled: editMode,
+    });
   const { data: session, status: sessionStatus } = useSession();
   const systemRole = session?.user?.role ?? "creator";
   // Expand sends query text, which the server refuses a reader (#1794).
@@ -558,7 +560,7 @@ export function DashboardWorkspace({
     toast({
       title: `Dashboard updated by ${dashboardUpdatedBy ?? "someone"}`,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only fire on version change
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dashboardUpdatedBy, id, toast: only a new version fires this. The name arrives with it, the layout keys the workspace by id, and toast never changes
   }, [dashboardVersion, editMode]);
 
   // ── Editor (edit mode) ──────────────────────────────────────────────
@@ -583,6 +585,18 @@ export function DashboardWorkspace({
   // back to what opened the editor (#2146).
   const [editorOpener, setEditorOpener] = useState<HTMLElement | null>(null);
   const focusEditorOpener = () => editorOpener?.focus();
+
+  // The ?templateId= template is applied once, over whatever the editor holds,
+  // so the editor opens only when both lists have data or have answered since
+  // this mount. Not isFetched, true while a cached failure is being retried,
+  // nor isLoading, which a later refetch of a failed list raises again.
+  const awaitingTemplate =
+    !!pendingTemplateId &&
+    editorMode === "add" &&
+    !(
+      (connections !== undefined || connectionsAnswered) &&
+      (allTemplates !== undefined || templatesAnswered)
+    );
 
   const templateMap = useMemo<Record<string, WidgetTemplate>>(
     () => Object.fromEntries((allTemplates ?? []).map((t) => [t.id, t])),
@@ -979,7 +993,7 @@ export function DashboardWorkspace({
         {editMode && (
           <>
             <WidgetEditorModal
-              open={editorOpen}
+              open={editorOpen && !awaitingTemplate}
               onOpenChange={(open) => {
                 setEditorOpen(open);
                 if (!open && pendingTemplateId) {

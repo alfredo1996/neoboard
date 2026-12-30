@@ -187,27 +187,48 @@ function buildPropertiesTooltip(
   return parts.join("<br/>");
 }
 
-function MapChart({
-  markers = [],
-  center = DEFAULT_CENTER,
-  zoom = DEFAULT_ZOOM,
-  minZoom = 0,
-  maxZoom = 18,
+/** What `MapChart` hands down: the props it defaults are always there. */
+type ResolvedMapChartProps = MapChartProps &
+  Required<
+    Pick<
+      MapChartProps,
+      | "markers"
+      | "center"
+      | "zoom"
+      | "minZoom"
+      | "maxZoom"
+      | "invertTilesInDarkMode"
+      | "autoFitBounds"
+      | "fitBoundsPadding"
+      | "markerSize"
+      | "clusterMarkers"
+      | "showPopup"
+      | "loading"
+      | "error"
+    >
+  >;
+
+function LeafletMap({
+  markers,
+  center,
+  zoom,
+  minZoom,
+  maxZoom,
   tileLayer,
   attribution,
-  invertTilesInDarkMode = true,
-  autoFitBounds = false,
-  fitBoundsPadding = DEFAULT_FIT_PADDING,
-  markerSize = 6,
-  clusterMarkers = false,
-  showPopup = true,
-  loading = false,
-  error = null,
+  invertTilesInDarkMode,
+  autoFitBounds,
+  fitBoundsPadding,
+  markerSize,
+  clusterMarkers,
+  showPopup,
+  loading,
+  error,
   onMarkerClick,
   stylingRules,
   paramValues,
   className,
-}: MapChartProps) {
+}: Readonly<ResolvedMapChartProps>) {
   const dark = useDarkMode();
   const locale = useFormatLocale();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -241,7 +262,7 @@ function MapChart({
     () => markersContentKey(finiteMarkers),
     [finiteMarkers],
   );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- finiteMarkers: a new array on every refresh; markersKey is its content, so the array is taken again only when that changes
   const validMarkers = useMemo(() => finiteMarkers, [markersKey]);
 
   // Latest-ref for the click callback so a fresh inline `onMarkerClick`
@@ -319,7 +340,7 @@ function MapChart({
       markersLayerRef.current = null;
       tileLayerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- center, zoom, minZoom, maxZoom, clusterMarkers: the map is built once. The center/zoom effect moves it while auto-fit is off (with it on, a new center or zoom is ignored, markers or not), the markers effect swaps the cluster layer, and MapChart remounts on new zoom limits
   }, []);
 
   // Add the tile layer on mount and swap it when the template changes. The
@@ -525,6 +546,49 @@ function MapChart({
         </div>
       )}
     </div>
+  );
+}
+
+// New zoom limits, new map. Leaflet has setMinZoom/setMaxZoom, but a limit past
+// the current zoom moves the map, which reads as the viewer's move and stops
+// auto-fit, and the cluster layer reads the limits only when added or cleared.
+// The cost: each change of a limit (the editor preview, as the author types it)
+// drops the pan and zoom, closes an open popup and loads the tiles again.
+// The defaults live here, on the export, where Storybook autodocs reads them.
+function MapChart({
+  markers = [],
+  center = DEFAULT_CENTER,
+  zoom = DEFAULT_ZOOM,
+  minZoom = 0,
+  maxZoom = 18,
+  invertTilesInDarkMode = true,
+  autoFitBounds = false,
+  fitBoundsPadding = DEFAULT_FIT_PADDING,
+  markerSize = 6,
+  clusterMarkers = false,
+  showPopup = true,
+  loading = false,
+  error = null,
+  ...rest
+}: Readonly<MapChartProps>) {
+  return (
+    <LeafletMap
+      key={`${minZoom}:${maxZoom}`}
+      {...rest}
+      markers={markers}
+      center={center}
+      zoom={zoom}
+      minZoom={minZoom}
+      maxZoom={maxZoom}
+      invertTilesInDarkMode={invertTilesInDarkMode}
+      autoFitBounds={autoFitBounds}
+      fitBoundsPadding={fitBoundsPadding}
+      markerSize={markerSize}
+      clusterMarkers={clusterMarkers}
+      showPopup={showPopup}
+      loading={loading}
+      error={error}
+    />
   );
 }
 

@@ -482,8 +482,12 @@ export function FormWidgetRenderer({
 
   // Stable key of external param values for fields in this form. JSON, not a
   // template literal: a date range is an object and read "[object Object]" (#2103).
+  // An unset parameter has no second entry, so it differs from "" and null.
   const paramSeedKey = JSON.stringify(
-    fields.map((f) => [f.parameterName, allParams[f.parameterName] ?? ""]),
+    fields.map((f) => {
+      const value = allParams[f.parameterName];
+      return value === undefined ? [f.parameterName] : [f.parameterName, value];
+    }),
   );
 
   // Sync local values when fields change OR when matching external params change.
@@ -502,7 +506,7 @@ export function FormWidgetRenderer({
     setLocalValues((prev) =>
       seedFormValues(prev, seen, now, touchedFields.current),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type and dashboard value; rangeMin and rangeMax are in neither, so an untouched slider keeps its old full range (#2858)
   }, [fieldKey, paramSeedKey]);
 
   const handleFieldChange = useCallback(

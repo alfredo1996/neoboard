@@ -143,7 +143,7 @@ function useFocusAfterChange(deps: React.DependencyList) {
     if (target && (!active || active === document.body)) {
       target()?.focus({ preventScroll: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's list
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deps: the caller's list, not an array literal; the effect reads only a ref, so nothing is omitted
   }, deps);
   return React.useCallback((target: FocusTarget) => {
     pending.current = target;

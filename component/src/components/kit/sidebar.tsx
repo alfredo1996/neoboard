@@ -206,8 +206,7 @@ function Sidebar({
     if (defaultCollapsed !== undefined) return;
     try {
       if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true") {
-        // Read after mount so server and first client render agree.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount, so server and first client render agree
         setCollapsed(true);
       }
     } catch {
