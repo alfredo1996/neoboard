@@ -593,7 +593,7 @@ function QueryEditor({
   // Initial mount
   React.useEffect(() => {
     const abortSignal = { aborted: false };
-    initEditor(abortSignal);
+    void initEditor(abortSignal);
     return () => {
       abortSignal.aborted = true;
       destroyEditor();

@@ -319,7 +319,7 @@ function LeafletMap({
       markersLayerRef.current = null;
       tileLayerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- center, zoom, minZoom, maxZoom, clusterMarkers: the map is built once. The center/zoom effect moves it (auto-fit owns the view otherwise), the markers effect swaps the cluster layer, and MapChart remounts on new zoom limits
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- center, zoom, minZoom, maxZoom, clusterMarkers: the map is built once. The center/zoom effect moves it while auto-fit is off (with it on, a new center or zoom is ignored, markers or not), the markers effect swaps the cluster layer, and MapChart remounts on new zoom limits
   }, []);
 
   // Add the tile layer on mount and swap it when the template changes. The
@@ -528,8 +528,12 @@ function LeafletMap({
   );
 }
 
-// Leaflet takes the zoom limits when the map is built: new limits, new map.
-function MapChart(props: MapChartProps) {
+// New zoom limits, new map. Leaflet has setMinZoom/setMaxZoom, but a limit past
+// the current zoom moves the map, which reads as the viewer's move and stops
+// auto-fit, and the cluster layer reads the limits only when added or cleared.
+// The cost: each change of a limit (the editor preview, as the author types it)
+// drops the pan and zoom, closes an open popup and loads the tiles again.
+function MapChart(props: Readonly<MapChartProps>) {
   return <LeafletMap key={`${props.minZoom}:${props.maxZoom}`} {...props} />;
 }
 

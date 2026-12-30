@@ -506,7 +506,7 @@ export function FormWidgetRenderer({
     setLocalValues((prev) =>
       seedFormValues(prev, seen, now, touchedFields.current),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry what a re-seed acts on (each field's name, parent, type and dashboard value); both objects also change for things that move no value
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type and dashboard value; rangeMin and rangeMax are in neither, so an untouched slider keeps its old full range (#2858)
   }, [fieldKey, paramSeedKey]);
 
   const handleFieldChange = useCallback(

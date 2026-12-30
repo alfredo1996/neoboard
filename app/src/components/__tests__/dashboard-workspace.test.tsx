@@ -198,6 +198,7 @@ vi.mock("@/components/widget-editor-modal", () => ({
     widget,
     onSave,
     onSaveAsTemplate,
+    initialTemplate,
   }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -206,11 +207,13 @@ vi.mock("@/components/widget-editor-modal", () => ({
     widget?: unknown;
     onSave?: (w: unknown) => void;
     onSaveAsTemplate?: (w: unknown) => void;
+    initialTemplate?: { id: string };
   }) => {
     useCloseAutoFocus(onCloseAutoFocus, open);
     return open ? (
       <div
         data-testid="widget-editor-modal"
+        data-template={initialTemplate?.id ?? "none"}
         data-preview={
           initialPreviewData ? JSON.stringify(initialPreviewData.data) : "none"
         }
@@ -1103,6 +1106,24 @@ describe("DashboardWorkspace", () => {
     searchParams = new URLSearchParams("templateId=t1");
     render(<DashboardWorkspace id="d1" editMode={true} />);
     expect(screen.getByTestId("widget-editor-modal")).toBeInTheDocument();
+  });
+
+  // The editor applies the template once, with the connections it has then.
+  it("holds the ?templateId= template back while the connections load", () => {
+    pathname = "/d1/edit";
+    searchParams = new URLSearchParams("templateId=t1");
+    mockUseWidgetTemplates.mockReturnValue({ data: [{ id: "t1" }] });
+    mockUseConnections.mockReturnValue({ data: undefined, isLoading: true });
+    const workspace = () => <DashboardWorkspace id="d1" editMode={true} />;
+    const template = () =>
+      screen.getByTestId("widget-editor-modal").getAttribute("data-template");
+    const { rerender } = render(workspace());
+    expect(template()).toBe("none");
+
+    // A failed request has no data either, and must not block it forever.
+    mockUseConnections.mockReturnValue({ data: undefined, isLoading: false });
+    rerender(workspace());
+    expect(template()).toBe("t1");
   });
 
   // ── Auto-refresh (view mode only) ────────────────────────────────────

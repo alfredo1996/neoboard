@@ -163,7 +163,9 @@ export function DashboardWorkspace({
   const { data: dashboard, isLoading, isFetching } = useDashboard(id);
   const updateDashboard = useUpdateDashboard();
   // The editor's data is dead weight in view mode (#913).
-  const { data: connections } = useConnections({ enabled: editMode });
+  const { data: connections, isLoading: connectionsLoading } = useConnections({
+    enabled: editMode,
+  });
   const { data: allTemplates } = useWidgetTemplates(undefined, {
     enabled: editMode,
   });
@@ -558,7 +560,7 @@ export function DashboardWorkspace({
     toast({
       title: `Dashboard updated by ${dashboardUpdatedBy ?? "someone"}`,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only fire on version change
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dashboardUpdatedBy, id, toast: only a new version fires this. The name arrives with it, the layout keys the workspace by id, and toast never changes
   }, [dashboardVersion, editMode]);
 
   // ── Editor (edit mode) ──────────────────────────────────────────────
@@ -993,8 +995,11 @@ export function DashboardWorkspace({
               connections={connections ?? []}
               onSave={handleEditorSave}
               layout={layout}
+              // The editor applies it once, so not before the connections.
               initialTemplate={
-                pendingTemplateId ? templateMap[pendingTemplateId] : undefined
+                pendingTemplateId && !connectionsLoading
+                  ? templateMap[pendingTemplateId]
+                  : undefined
               }
               initialPreviewData={
                 editorMode === "edit" ? cachedPreviewData : undefined

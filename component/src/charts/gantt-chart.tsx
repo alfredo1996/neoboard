@@ -475,7 +475,7 @@ function GanttChart({
       animationDuration: 500,
       animationEasingUpdate: "cubicOut",
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontReady re-measures text once the face loads
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontReady: listed although not read here, so text is measured again once the face loads
   }, [
     data,
     showTodayLine,

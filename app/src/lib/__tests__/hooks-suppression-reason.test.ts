@@ -12,9 +12,10 @@ const ROOT = join(
   "../../../..", // __tests__ → lib → src → app → repo root
 );
 
-// Group 1 is the body of a line comment, group 2 of a block comment.
+// Group 1 is the body of a line comment, group 2 of a block comment: a disable
+// directive, or an `eslint` comment that sets a rule.
 const DIRECTIVE =
-  /\/\/\s*eslint-disable(?:-next-line|-line)?(?![\w-])(.*)|\/\*\s*eslint-disable(?:-next-line|-line)?(?![\w-])([\s\S]*?)\*\//g;
+  /\/\/\s*eslint-disable(?:-next-line|-line)?(?![\w-])(.*)|\/\*\s*eslint(?:-disable(?:-next-line|-line)?(?![\w-])|(?=\s))([\s\S]*?)\*\//g;
 
 /** Line numbers of the directives that turn a hooks rule off without a reason. */
 function unreasoned(source: string): number[] {
@@ -47,6 +48,7 @@ describe("react-hooks suppressions", () => {
     `// eslint-disable-next-line ${RULE} —- reason`,
     `/* eslint-disable */`,
     `// eslint-disable-next-line`,
+    `/* eslint ${RULE}: "off" */`,
   ])("flags %j", (source) => {
     expect(unreasoned(source)).toEqual([1]);
   });

@@ -570,9 +570,17 @@ describe("MapChart", () => {
   });
 
   it("builds a new map when the zoom limits change", () => {
-    const { rerender } = render(<MapChart minZoom={2} maxZoom={12} />);
-    rerender(<MapChart minZoom={2} maxZoom={8} />);
+    const markers = [{ id: "1", lat: 10, lng: 20 }];
+    const { rerender } = render(
+      <MapChart markers={markers} minZoom={2} maxZoom={12} />,
+    );
+    vi.mocked(L.circleMarker).mockClear();
+    vi.mocked(L.tileLayer).mockClear();
+    rerender(<MapChart markers={markers} minZoom={2} maxZoom={8} />);
     expect(mockRemove).toHaveBeenCalledTimes(1);
+    // The new map gets the markers and the tiles, not only the limits.
+    expect(L.circleMarker).toHaveBeenCalledTimes(1);
+    expect(L.tileLayer).toHaveBeenCalledTimes(1);
     expect(L.map).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ minZoom: 2, maxZoom: 8 }),
