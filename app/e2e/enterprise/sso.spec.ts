@@ -166,9 +166,8 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
 
     // What the admin registers with the identity provider (#2842).
-    const shown = page.getByText(new RegExp(`/callback/sso-${providerId}$`));
-    await expect(shown).toBeVisible();
-    const redirectUri = await shown.textContent();
+    const redirectUri = `${new URL(page.url()).origin}/api/auth/callback/sso-${providerId}`;
+    await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(
       page.getByRole("button", {
         name: `Copy redirect URI for ${name}`,
