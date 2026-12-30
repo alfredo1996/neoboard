@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { scrollAndHighlight } from "../scroll-to-widget";
 
 /**
- * `.tsx` on purpose: `app/`'s vitest routes `.test.ts` to the node project and
+ * `.dom` because a `.test.tsx` beside `scroll-to-widget.test.ts` is left out
+ * of the type-check: tsc keeps one file per name. `.tsx` on purpose: `app/`'s vitest routes `.test.ts` to the node project and
  * `.test.tsx` to jsdom, and these assertions need a DOM.
  */
 describe("scrollAndHighlight", () => {

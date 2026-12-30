@@ -55,7 +55,7 @@ npm run lint
 
 - `npm run build` before a PR that touches `app/`.
 - Read a Docker failure as a full disk first. The errors never say disk (`Log stream ended`, `409 container … is not running`, slow logins): run `docker system df` before calling anything a flake.
-- `npm run verify` runs typecheck, lint, every unit suite except `connection/` (which needs Docker) and the script tests. CI also checks coverage floors, story smoke tests, the build and E2E.
+- `npm run verify` runs typecheck, lint, every unit suite except `connection/` and the script tests. It needs Docker (app's migration test starts PostgreSQL); `connection/` is skipped because that suite is container-heavy. CI also checks the CLI integration tests (`.github/workflows/cli-integration.yml`, on the paths it lists), coverage floors, story smoke tests, the build, E2E and the SonarCloud gate.
 
 ## 5. Report
 

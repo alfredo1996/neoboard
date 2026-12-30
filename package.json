@@ -27,7 +27,7 @@
     "dev:enterprise": "bash scripts/setup-enterprise.sh && npm run dev",
     "prepare": "husky",
     "postinstall": "[ ! -f scripts/postinstall.sh ] || sh scripts/postinstall.sh",
-    "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run test:scripts && echo 'Not run here: connection (needs Docker: npm -w connection run test). CI also checks coverage floors, story smoke tests, the build and E2E.'",
+    "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run test:scripts && echo 'Not run here: connection (container-heavy: npm -w connection run test). CI also checks CLI integration, coverage floors, story smoke tests, the build, E2E and Sonar.'",
     "typecheck": "npm -w connector-sdk exec tsc -- --noEmit && npm -w connection exec tsc -- --noEmit && npm -w component exec tsc -- --noEmit && npm -w app exec tsc -- --noEmit -p tsconfig.typecheck.json && npm -w cli exec tsc -- --noEmit -p tsconfig.typecheck.json",
     "sonar:local": "node scripts/sonar-local.mjs",
     "base": "node scripts/base.mjs",

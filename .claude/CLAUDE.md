@@ -19,7 +19,7 @@ Before editing any file, check which package it belongs to and respect its bound
 All commands run from the repo root unless noted.
 
 ```bash
-npm run verify                       # Typecheck + lint + every unit suite except connection/ (needs Docker); no E2E
+npm run verify                       # Needs Docker. Typecheck, lint, unit suites; not connection/ (container-heavy), CLI integration or E2E
 npm run sonar:local                  # Scan the current branch against SonarCloud (real gate)
 npm run review:local                 # CodeRabbit review of committed changes vs the active release branch
 npm run dev                          # Dev server (Turbopack, proxies to app/)

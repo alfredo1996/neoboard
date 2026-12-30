@@ -3,7 +3,10 @@
  * say (#2603), and a workspace added to the repo must not be left out of
  * `test`, `typecheck` or CI's type-check job without anyone noticing (#1628).
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -44,7 +47,7 @@ describe("npm run verify", () => {
     expect(message).toMatch(/^echo /);
     // The list alone: the command in brackets names a workspace too.
     const list = /Not run here: ([^(]+) \(/.exec(message)?.[1] ?? "";
-    expect(sorted(list.split(", "))).toEqual(notRun);
+    expect(sorted(list ? list.split(", ") : [])).toEqual(notRun);
   });
 
   it("ends with the command for exactly those suites", () => {
@@ -62,6 +65,28 @@ describe("every workspace", () => {
     const names = typechecks(expand("typecheck")).map((c) => c.split(" ")[2]);
     expect(names).toEqual(sorted(workspaces));
   });
+
+  it("is type-checked with its tests in the program", () => {
+    const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+    const leftOut = typechecks(expand("typecheck")).flatMap((command) => {
+      const workspace = command.split(" ")[2];
+      const cwd = fileURLToPath(
+        new URL(`../../${workspace}/`, import.meta.url),
+      );
+      const run = (file: string, args: string[]) =>
+        execFileSync(file, args, { cwd, encoding: "utf8" });
+      const project = / -p (\S+)/.exec(command)?.[1] ?? "tsconfig.json";
+      const { files } = JSON.parse(
+        run(process.execPath, [tsc, "--showConfig", "-p", project]),
+      ) as { files: string[] };
+      const checked = new Set(files.map((f) => posix.normalize(f)));
+      return run("git", ["ls-files"])
+        .split("\n")
+        .filter((f) => /\.(test|spec)\.tsx?$/.test(f) && !checked.has(f))
+        .map((f) => `${workspace}/${f}`);
+    });
+    expect(leftOut).toEqual([]);
+  }, 60_000);
 
   it("is type-checked in CI with the same commands", () => {
     const job = /^ {2}typecheck:\n([\s\S]*?)^ {2}[\w-]+:$/m.exec(
