@@ -85,7 +85,12 @@ function messageFor(
   status: number,
   details: { reason?: string; terms?: number; code?: string } | undefined,
   fallback: string,
+  /** The person picked the model, so can pick another (#2854). */
+  picked: boolean,
 ): string {
+  if (picked && details?.reason === "provider" && details.code === "model") {
+    return "The AI provider does not know this model. Pick another one, or an admin can check it in Settings → AI provider.";
+  }
   switch (details?.reason) {
     case "not_configured":
       return "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.";
@@ -154,7 +159,7 @@ async function send<T>(
   const invalid: string | undefined =
     body?.error?.code === "VALIDATION_ERROR" ? body.error.message : undefined;
   throw new DescribeError(
-    messageFor(res.status, details, invalid ?? fallback),
+    messageFor(res.status, details, invalid ?? fallback, "model" in input),
     details?.reason,
     invalid !== undefined || FINAL_REASONS.has(details?.reason),
   );

@@ -253,11 +253,14 @@ describe("POST /api/ai/chat: the model asked for (#2854)", () => {
   });
 
   it.each([
-    ["one that is not ticked", ticked.models],
-    ["any, with none ticked", []],
-  ])("refuses %s, and asks the provider nothing", async (_n, models) => {
+    ["one that is not ticked", ticked.models, undefined],
+    ["any, with none ticked", [], undefined],
+    ["a prefix of a ticked one", ticked.models, "sec"],
+    ["a ticked one in other case", ticked.models, "SECOND"],
+    ["a ticked one with spaces around", ticked.models, " second "],
+  ])("refuses %s, and asks the provider nothing", async (_n, models, asked) => {
     m.row.mockResolvedValue({ id: "p", models });
-    const res = await post(body({ model: "third" }));
+    const res = await post(body({ model: asked ?? "third" }));
     expect(res.status).toBe(400);
     expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
     expect(m.complete).not.toHaveBeenCalled();

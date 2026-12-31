@@ -9,6 +9,7 @@ import { sameTarget } from "./same-target";
 import {
   completeWith,
   ProviderError,
+  type ModelChoice,
   type ProviderConfig,
   type ProviderKind,
 } from "./provider";
@@ -95,7 +96,14 @@ export async function getProviderRow(tenantId: string) {
     )
     .where(eq(modelProviders.tenantId, tenantId))
     .limit(1);
-  return row ?? null;
+  return row ? { ...row, models: ticks(row.models) } : null;
+}
+
+/** The stored ticks. A hand-edited value of another shape is "none ticked". */
+function ticks(stored: ModelChoice[]): ModelChoice[] {
+  return Array.isArray(stored)
+    ? stored.filter((m) => typeof m?.id === "string")
+    : [];
 }
 export type ProviderRow = NonNullable<
   Awaited<ReturnType<typeof getProviderRow>>

@@ -22,6 +22,7 @@ import { unwrapResponse } from "@/lib/api/api-client";
 import { SettingsTabs } from "../settings-tabs";
 import {
   KINDS,
+  asListed,
   draftFrom,
   isDirty,
   keyHelp,
@@ -52,6 +53,8 @@ export default function ModelProviderPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [test, setTest] = useState<TestState>(IDLE);
   const [saving, setSaving] = useState(false);
+  // A new key can list other models: the list loaded with the old one goes.
+  const [keySaves, setKeySaves] = useState(0);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const load = useCallback(() => {
@@ -145,6 +148,7 @@ export default function ModelProviderPage() {
         await fetch("/api/model-provider"),
       );
       setData(fresh);
+      if (sent.apiKey) setKeySaves((n) => n + 1);
       // Edits typed while the save ran are kept.
       setDraft((d) => (d === sent ? draftFrom(fresh) : d));
       resetTest();
@@ -432,13 +436,13 @@ export default function ModelProviderPage() {
                   </p>
                 </div>
                 <ModelTicks
-                  key={`${data.kind} ${data.baseUrl}`}
+                  key={`${data.kind} ${data.baseUrl} ${keySaves}`}
                   ticked={draft.models}
-                  unsaved={
-                    draft.apiKey !== "" ||
-                    draft.baseUrl !== (data.baseUrl ?? "")
-                  }
+                  unsaved={draft.apiKey !== ""}
                   onChange={(models) => edit({ models })}
+                  onListed={(listed) =>
+                    setDraft((d) => d && { ...d, models: asListed(d, listed) })
+                  }
                 />
               </>
             )}

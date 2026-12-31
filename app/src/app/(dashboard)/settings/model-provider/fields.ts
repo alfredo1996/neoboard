@@ -4,7 +4,7 @@
  */
 
 import type { ModelChoice } from "@/lib/ai/provider";
-import { sameTarget } from "@/lib/ai/same-target";
+import { sameEndpoint, sameTarget } from "@/lib/ai/same-target";
 
 export type Kind = "anthropic" | "openai-compatible";
 
@@ -87,14 +87,21 @@ export const draftFrom = (data: ProviderData): Draft =>
 
 /** The draft still names the saved endpoint: its list and ticks are about it. */
 export const savedEndpoint = (data: ProviderData, d: Draft) =>
-  data.configured && sameTarget(data, d);
+  data.configured && sameEndpoint(data, d);
 
-const ids = (models: ModelChoice[] = []) =>
-  JSON.stringify(models.map((m) => m.id));
+/** The ticked models, under the names the endpoint gives them now. */
+export function asListed(d: Draft, listed: ModelChoice[]): ModelChoice[] {
+  const byId = new Map(listed.map((m) => [m.id, m]));
+  return d.models.map((m) => byId.get(m.id) ?? m);
+}
+
+/** Names too: a model renamed at the endpoint is a change to save. */
+const ticks = (models: ModelChoice[] = []) =>
+  JSON.stringify(models.map((m) => [m.id, m.name]));
 
 /** A blank key keeps the saved one, but only for the same kind and address origin. */
 export const keepsSavedKey = (data: ProviderData, d: Draft) =>
-  data.configured && data.hasKey && savedEndpoint(data, d);
+  data.configured && data.hasKey && sameTarget(data, d);
 
 export interface Errors {
   baseUrl?: string;
@@ -124,7 +131,7 @@ export function isDirty(data: ProviderData, d: Draft): boolean {
     d.kind !== data.kind ||
     d.baseUrl !== (data.baseUrl ?? "") ||
     d.model !== data.model ||
-    ids(d.models) !== ids(data.models) ||
+    ticks(d.models) !== ticks(data.models) ||
     d.allowSummaries !== !!data.allowSummaries ||
     d.apiKey !== ""
   );

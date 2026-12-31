@@ -1,7 +1,7 @@
 import { requireAdmin } from "@/lib/auth/session";
 import { apiSuccess, apiError } from "@/lib/api/api-response";
 import { handleRouteError } from "@/lib/api/api-utils";
-import { listModelsWith } from "@/lib/ai/provider";
+import { listModelsWith, MAX_LISTED } from "@/lib/ai/provider";
 import {
   decryptKey,
   getProviderRow,
@@ -31,9 +31,12 @@ export async function GET(request: Request) {
         config,
         AbortSignal.any([request.signal, AbortSignal.timeout(TEST_TIMEOUT_MS)]),
       );
-      return apiSuccess({ models });
+      return apiSuccess({
+        models: models.slice(0, MAX_LISTED),
+        cut: models.length > MAX_LISTED,
+      });
     } catch {
-      return apiSuccess({ models: [] });
+      return apiSuccess({ models: [], cut: false });
     }
   } catch (e) {
     return handleRouteError(e);

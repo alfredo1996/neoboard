@@ -10,7 +10,11 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
-import { KIND_USES_ADDRESS, sameTarget } from "@/lib/ai/same-target";
+import {
+  KIND_USES_ADDRESS,
+  sameEndpoint,
+  sameTarget,
+} from "@/lib/ai/same-target";
 import { decryptKey, getProviderRow, providerBodySchema } from "@/lib/ai/store";
 
 /**
@@ -73,19 +77,23 @@ export async function PUT(request: Request) {
       return apiError("VALIDATION_ERROR", "Enter the API key.");
     }
     const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
+    const moved = !!stored && !sameEndpoint(stored, body);
 
-    const sameEndpoint = !!stored && sameTarget(stored, body);
     const values = {
       tenantId,
       kind: body.kind,
       baseUrl,
       credentialsEncrypted,
       model: body.model,
-      // Ticks belong to an endpoint. None sent: the saved ones stay (undefined
-      // is left out of the write), unless the endpoint changed.
-      models: body.models ?? (sameEndpoint ? undefined : []),
-      // Rows go to an endpoint too: a new one starts with summaries off (#2852).
-      allowSummaries: body.allowSummaries ?? (sameEndpoint ? undefined : false),
+      // Ticks belong to an endpoint: a changed one clears them, whatever is
+      // sent. None sent for the same one: the saved ones stay (undefined is
+      // left out of the write).
+      models: moved ? [] : (body.models ?? (stored ? undefined : [])),
+      // Rows go to an endpoint too: a changed one turns summaries off, whatever
+      // is sent (#2852). A new row starts with them off.
+      allowSummaries: moved
+        ? false
+        : (body.allowSummaries ?? (stored ? undefined : false)),
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read

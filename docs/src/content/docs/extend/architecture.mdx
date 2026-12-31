@@ -29,27 +29,27 @@ Working on the code? Read [Development setup](/extend/setup), [Code style](/exte
             +----------------+   +------------------+
 ```
 
-| Package | What it does | What it must NOT do |
-|---------|-------------|---------------------|
-| `app/` | API routes, pages, stores, hooks, plugins. Orchestrates the other two. | -- |
-| `component/` | React UI components, charts, forms. Viewable in Storybook. | No business logic. No API calls. No imports from `app/`. |
+| Package       | What it does                                                                                                                                                                           | What it must NOT do                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `app/`        | API routes, pages, stores, hooks, plugins. Orchestrates the other two.                                                                                                                 | --                                                       |
+| `component/`  | React UI components, charts, forms. Viewable in Storybook.                                                                                                                             | No business logic. No API calls. No imports from `app/`. |
 | `connection/` | The connector registry and the built-in Neo4j and PostgreSQL connectors: drivers, schema introspection, query parsing. Built on `connector-sdk/`, the contract a connector implements. | No UI. No React. No imports from `app/` or `component/`. |
-| `cli/` | Setup, migrations, dev server management. | Standalone Node.js tool. |
+| `cli/`        | Setup, migrations, dev server management.                                                                                                                                              | Standalone Node.js tool.                                 |
 
 ## Tech Stack
 
-| Layer | Technology |
-|-------|-----------|
-| Framework | Next.js 16 (App Router) |
-| UI | React 19, shadcn/ui, Tailwind CSS |
-| Charts | ECharts (modular imports) |
-| Graph | Neo4j NVL |
-| Maps | Leaflet |
-| State | Zustand (8 stores), TanStack Query |
-| Auth | Auth.js v5 (JWT sessions) |
-| ORM | Drizzle (PostgreSQL) |
-| Testing | Vitest, Playwright, Testcontainers |
-| Build | npm workspaces, Turbopack (dev), webpack (build) |
+| Layer     | Technology                                       |
+| --------- | ------------------------------------------------ |
+| Framework | Next.js 16 (App Router)                          |
+| UI        | React 19, shadcn/ui, Tailwind CSS                |
+| Charts    | ECharts (modular imports)                        |
+| Graph     | Neo4j NVL                                        |
+| Maps      | Leaflet                                          |
+| State     | Zustand (8 stores), TanStack Query               |
+| Auth      | Auth.js v5 (JWT sessions)                        |
+| ORM       | Drizzle (PostgreSQL)                             |
+| Testing   | Vitest, Playwright, Testcontainers               |
+| Build     | npm workspaces, Turbopack (dev), webpack (build) |
 
 ## How Connectors Describe Themselves
 
@@ -81,6 +81,7 @@ When a widget renders its data, here is the full path. Where each limit is enfor
    - shedding: once the queue passes a fill threshold, new P3 requests are refused to protect P1 and P2.
 
    The caps are runtime settings (see [Runtime Settings, Editions and Extensions](#runtime-settings-editions-and-extensions)).
+
 8. **Query executor** (`app/src/lib/query/query-executor.ts`) gets or creates the connector module and passes the row limit and the access mode. No caller sets a timeout, so the connector applies its own default.
 9. **Connector** runs the query: Cypher for Neo4j, SQL for PostgreSQL. This is where the safety rules are enforced, at the driver level and never by editing the query: a read-only transaction or session, a timeout, and a row cap that reads one row past the limit to know the result was cut. See [Query safety](/security/query-safety).
 10. **Executor backstop.** If a connector ignores its row limit or never answers, the executor cuts the result and rejects at its own deadline (#2060). It acts on the result or the clock, never on the query.
@@ -101,16 +102,16 @@ See [Roles](/security/roles) and [Form widget](/charts/form).
 
 NeoBoard uses **Zustand** for client-only state and **TanStack Query** for server state:
 
-| Store | Purpose | Persistence |
-|-------|---------|-------------|
-| Dashboard Store | Layout, pages, widgets, grid positions | API (saved on user action) |
-| Widget Editor Store | Current widget being edited (chart type, query, options) | Ephemeral (modal lifetime) |
-| Parameter Store | Dashboard parameter values | localStorage per dashboard |
-| Connection Store | Active connection ID, widget-to-connection mapping | Ephemeral |
-| Schema Store | Cached database schemas by connection ID | Ephemeral |
-| Graph Widget Store | Graph exploration state (nodes, edges, layout) | Ephemeral |
-| Widget Run Store | Which manual-run widgets have had Run Query clicked, so an evicted dashboard page comes back with its result | Ephemeral |
-| Connection Status Store | Live connection-test results (status and error) keyed by connection ID, kept across client-side navigation | Ephemeral (tab lifetime, deliberately not persisted) |
+| Store                   | Purpose                                                                                                      | Persistence                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| Dashboard Store         | Layout, pages, widgets, grid positions                                                                       | API (saved on user action)                           |
+| Widget Editor Store     | Current widget being edited (chart type, query, options)                                                     | Ephemeral (modal lifetime)                           |
+| Parameter Store         | Dashboard parameter values                                                                                   | localStorage per dashboard                           |
+| Connection Store        | Active connection ID, widget-to-connection mapping                                                           | Ephemeral                                            |
+| Schema Store            | Cached database schemas by connection ID                                                                     | Ephemeral                                            |
+| Graph Widget Store      | Graph exploration state (nodes, edges, layout)                                                               | Ephemeral                                            |
+| Widget Run Store        | Which manual-run widgets have had Run Query clicked, so an evicted dashboard page comes back with its result | Ephemeral                                            |
+| Connection Status Store | Live connection-test results (status and error) keyed by connection ID, kept across client-side navigation   | Ephemeral (tab lifetime, deliberately not persisted) |
 
 **TanStack Query** manages all API data: dashboards list, connections, users, API keys, widget templates. A mutation that changes data invalidates the affected queries after the server confirms success, and the list refetches then. The one exception is saving ontology terms (`useSaveTerms`), which updates the cache at once and rolls back on error.
 
@@ -148,19 +149,19 @@ The application tables carry a `tenant_id` column. The Auth.js adapter tables (`
 
 The application keeps its own state in PostgreSQL through Drizzle: 18 tables declared in `app/src/lib/db/schema.ts`, grouped here by purpose.
 
-| Purpose | Tables |
-|---------|--------|
-| Identity | `user`, `account`, `session`, `verificationToken`, `revoked_session`, `sso_provider`, `api_key` |
-| Data sources | `connection` |
-| Dashboards | `dashboard`, `dashboard_share`, `widget_template` |
-| Ontology | `ontology_term`, `ontology_concept`, `ontology_concept_side` |
-| Operations | `audit_log`, `settings`, `model_provider`, `mcp_tool` |
+| Purpose      | Tables                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| Identity     | `user`, `account`, `session`, `verificationToken`, `revoked_session`, `sso_provider`, `api_key` |
+| Data sources | `connection`                                                                                    |
+| Dashboards   | `dashboard`, `dashboard_share`, `widget_template`                                               |
+| Ontology     | `ontology_term`, `ontology_concept`, `ontology_concept_side`                                    |
+| Operations   | `audit_log`, `settings`, `model_provider`, `mcp_tool`                                           |
 
 Migrations live in `app/drizzle/migrations/` and only move forward; the latest is `0016_mysterious_vector`. Write them so running one twice does nothing, because nothing checks that for you. Boot migrations are opt-in: the server runs them only when `MIGRATE_ON_START` is `1` or `true`, which the production image sets; from source, run `npm run db:migrate`. `MIGRATE_ON_START=0` boots without migrating. Backups and restores are in [Backup and restore](/deploy/backup-restore).
 
 ## Ontology and Grounding
 
-The ontology describes what a connection's data *means*, in the words of the people who use it. The structure itself is never stored. It is read from the connector when needed.
+The ontology describes what a connection's data _means_, in the words of the people who use it. The structure itself is never stored. It is read from the connector when needed.
 
 - **Terms** (`ontology_term`). A creator's display name, description or hidden flag for one part of a connection's structure (an entity, a property). A row exists only once someone describes or hides a term. It is matched to the live structure by kind, key and parent key on every read, so a term the connection no longer reports shows as orphaned.
 - **Concepts** (`ontology_concept`, `ontology_concept_side`). One idea that spans connections, such as a customer that is a node in one database and a table in another. Each side names an entity and its key on one connection. A concept carries a parameter name (`$param_<name>`).
@@ -191,7 +192,7 @@ A workspace can save one AI provider, which an admin manages (#2417). The code i
 - The provider is either Anthropic or any OpenAI-compatible address.
 - An admin can tick models from the endpoint's list (#2854): `GET /api/model-provider/models` (admin only) asks the saved provider, and the ticked `{ id, name }` pairs are stored on the provider row, the default first. The chat route takes a `model` only if it is one of the caller's tenant's ticks.
 - Rows of data go to the provider on one path only (#2852): `POST /api/ai/summary`, while `allow_summaries` on the provider row is on (off by default, checked in the route). It runs the query itself through the read path, takes no rows from the request, and sends at most 200.
-- `complete(system, prompt, signal)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
+- `complete(system, prompt, signal, model?)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
 - The key is write-only: it is encrypted like connection credentials, and the API says whether one is saved, never what it is. The admin rotate-key endpoint re-encrypts AI provider keys with the other credentials.
 
 ## Security

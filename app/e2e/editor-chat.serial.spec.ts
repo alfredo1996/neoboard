@@ -408,7 +408,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
             .getByRole("option", { name: "Stub Large", exact: true })
             .click();
           await ask(dialog, "How many movies came out each year?");
-          await expect(log(dialog).getByText(/^\d+ rows$/)).toBeVisible({
+          await expect(log(dialog).getByTestId("chat-rows")).toBeVisible({
             timeout: 15_000,
           });
           expect(stub.last().model).toBe("stub-large");

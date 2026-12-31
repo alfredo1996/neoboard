@@ -332,14 +332,26 @@ describe("the models offered in the chat (#2854)", () => {
   const LIST = [{ id: "m-a", name: "Model A" }, { id: "m-b" }];
   const CANNOT =
     "This endpoint does not list its models. The model above is used.";
-  function withList(models: unknown, saved: object = SAVED) {
+  function withList(
+    models: unknown,
+    saved: object = SAVED,
+    answer: () => unknown = () => envelope({ models, cut: false }),
+  ) {
     const calls = stub(saved);
     const base = global.fetch;
     global.fetch = vi.fn(async (url: string, init?: RequestInit) =>
-      url.endsWith("/models") ? envelope({ models }) : base(url, init),
+      url.endsWith("/models") ? answer() : base(url, init),
     ) as never;
     return calls;
   }
+  const COMPAT = {
+    ...SAVED,
+    kind: "openai-compatible",
+    baseUrl: "https://gw.example/openai/v1",
+    models: [{ id: "m-b" }],
+  };
+  const sentModels = (calls: ReturnType<typeof stub>) =>
+    calls.find((c) => c.method === "PUT")?.body?.models;
   const load = () =>
     fireEvent.click(screen.getByRole("button", { name: "Load models" }));
   const tick = (name: string) =>
@@ -419,6 +431,110 @@ describe("the models offered in the chat (#2854)", () => {
     withList(LIST, NOT_SET);
     await loaded();
     expect(screen.queryByRole("button", { name: "Load models" })).toBeNull();
+  });
+
+  it.each([
+    ["another path on the same host", "https://gw.example/mistral/v1"],
+    ["another host", "https://other.example/openai/v1"],
+  ])("drops the ticks and Load models for %s", async (_n, address) => {
+    const calls = withList(LIST, COMPAT);
+    await loaded();
+    expect(screen.getByRole("checkbox", { name: "m-b" })).toBeChecked();
+    type("Address", address);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load models" })).toBeNull();
+    save();
+    await waitFor(() => expect(sentModels(calls)).toEqual([]));
+  });
+
+  it("brings the saved ticks back with the saved kind", async () => {
+    withList(LIST, COMPAT);
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /Anthropic/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(screen.getByRole("checkbox", { name: "m-b" })).toBeChecked();
+  });
+
+  it("marks only the first ticked as Default", async () => {
+    withList(LIST, { ...SAVED, models: [{ id: "one" }, { id: "two" }] });
+    await loaded();
+    const row = (name: string) =>
+      within(screen.getByRole("listitem", { name }));
+    expect(row("one").getByText("Default")).toBeInTheDocument();
+    expect(row("two").queryByText("Default")).toBeNull();
+  });
+
+  it.each([
+    ["our own route refuses", () => envelope(null, 500)],
+    [
+      "the request does not go out",
+      () => {
+        throw new TypeError("offline");
+      },
+    ],
+  ])("says the list could not be loaded when %s", async (_n, answer) => {
+    withList(LIST, SAVED, answer);
+    await loaded();
+    load();
+    expect(
+      await screen.findByText("The list could not be loaded. Try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(CANNOT)).toBeNull();
+    expect(screen.getByRole("button", { name: "Load models" })).toBeEnabled();
+  });
+
+  it("says when the list was cut", async () => {
+    withList(LIST, SAVED, () => envelope({ models: LIST, cut: true }));
+    await loaded();
+    load();
+    expect(
+      await screen.findByText(/more than 1,000 models/),
+    ).toBeInTheDocument();
+  });
+
+  it("takes a ticked model's new name from the list, ready to save", async () => {
+    const calls = withList(LIST, {
+      ...SAVED,
+      models: [{ id: "m-a", name: "Old name" }],
+    });
+    await loaded();
+    const button = within(form()).getByRole("button", { name: "Save" });
+    expect(button).toBeDisabled();
+    load();
+    await waitFor(() => expect(button).toBeEnabled());
+    save();
+    await waitFor(() =>
+      expect(sentModels(calls)).toEqual([{ id: "m-a", name: "Model A" }]),
+    );
+  });
+
+  it("drops the list loaded with the old key once a new key is saved", async () => {
+    withList(LIST);
+    await loaded();
+    load();
+    await screen.findByRole("checkbox", { name: "Model A" });
+    type(/API key/, "sk-ant-new");
+    save();
+    await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+    expect(screen.getByRole("button", { name: "Load models" })).toBeEnabled();
+  });
+
+  it("tells two models of one name apart by id, and titles each row", async () => {
+    withList([
+      { id: "v1", name: "Twin" },
+      { id: "v2", name: "Twin" },
+      { id: "solo", name: "Solo" },
+    ]);
+    await loaded();
+    load();
+    expect(
+      await screen.findByRole("checkbox", { name: /Twin.*v1/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: /Twin.*v2/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Solo" })).toBeInTheDocument();
+    expect(screen.getByTitle("Solo (solo)")).toBeInTheDocument();
   });
 });
 

@@ -48,7 +48,7 @@ On **Ask AI**, ask in your own words ("How many movies came out each year?"). Th
 - The conversation is not saved. A widget saves its query and chart type, and a saved widget opens on **Ask AI** with a new conversation that starts from its query.
 - A question is at most 500 characters, and a user can ask 10 a minute.
 - The chat works on the connection's default database, not on a widget with its own **Database**, and not on a model too large to send in one request. It is not there for form, filter, markdown and web page widgets, and does not write Gantt, choropleth or radar charts yet. **Write query** works in all these cases.
-- The chat was tried with Claude Haiku and Claude Sonnet; other models are untried. An answer from any model is checked the same way, so one that cannot do the job gets "could not be used", not a wrong chart.
+- The chat was tried with Claude Haiku and Claude Sonnet; other models are untried. An answer from any model is checked the same way: it must hold one query, a known chart type and only the dashboard's filters, or nothing changes. The check does not tell whether the query answers your question.
 
 ### Summarise the rows
 
@@ -68,7 +68,7 @@ An admin saves one provider for everyone under **Settings → AI provider**: its
 
 To let people choose a model in the chat, save the provider first, press **Load models**, tick the models to offer and press **Save**. The first one ticked is the default (marked **Default**). With more than one ticked, a **Model** picker shows beside the question box, and each browser remembers the choice; a remembered model that is no longer ticked falls back to the default. With one ticked, the chat uses it; with none, it uses the model typed above, as do the other AI features.
 
-An endpoint that cannot list its models (no `/models`, an error, an empty list) says so, and the typed model is used. Changing the kind or the address clears the ticks.
+An endpoint that cannot list its models (no `/models`, an error, an empty list) says so, and the typed model is used. Changing the kind or the address clears the ticks. A list of more than 1,000 models is cut, and the page says so.
 
 ## Card Options
 

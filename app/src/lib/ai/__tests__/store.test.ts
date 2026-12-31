@@ -30,8 +30,12 @@ vi.mock("../provider", async (orig) => ({
   completeWith: mockCompleteWith,
 }));
 
-const { complete, ModelProviderNotConfiguredError, providerBodySchema } =
-  await import("../store");
+const {
+  complete,
+  getProviderRow,
+  ModelProviderNotConfiguredError,
+  providerBodySchema,
+} = await import("../store");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -82,6 +86,35 @@ describe("complete()", () => {
     expect(mockCompleteWith.mock.calls[0][0].baseUrl).toBe(
       "http://host.docker.internal:11434/v1",
     );
+  });
+});
+
+describe("the ticked models (#2854)", () => {
+  const row = (models: unknown) => ({
+    kind: "anthropic",
+    baseUrl: null,
+    credentialsEncrypted: encrypt("sk-ant-saved"),
+    model: "claude-x",
+    models,
+  });
+
+  it.each([
+    ["the model asked for", "picked", "picked"],
+    ["the typed one with none asked", undefined, "claude-x"],
+  ])("complete() sends %s", async (_n, model, want) => {
+    mockRows.mockResolvedValue([row([])]);
+    await complete("s", "p", new AbortController().signal, model);
+    expect(mockCompleteWith.mock.calls[0][0].model).toBe(want);
+  });
+
+  it.each([
+    ["an object", { id: "a" }, []],
+    ["a string", "a", []],
+    ["null", null, []],
+    ["a list with strays", [null, "a", { id: 5 }, { id: "a" }], [{ id: "a" }]],
+  ])("reads a stored value that is %s", async (_n, stored, want) => {
+    mockRows.mockResolvedValue([row(stored)]);
+    expect((await getProviderRow("t-1"))?.models).toEqual(want);
   });
 });
 

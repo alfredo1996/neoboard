@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { trimTrailingSlashes } from "./same-target";
 
 /**
  * The model-provider adapters (#2417). One interface: `complete`, which sends
@@ -92,12 +93,6 @@ function hostOf(url: string): string {
   } catch {
     return ""; // an unparseable base URL is reported without a host
   }
-}
-
-function trimTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s[end - 1] === "/") end--;
-  return s.slice(0, end);
 }
 
 const apiUrl = (config: ProviderConfig, path: string) =>
@@ -272,9 +267,34 @@ export function completeWith(
   return ADAPTERS[config.kind].complete(config, req, signal);
 }
 
-export function listModelsWith(
+/** How many listed models are offered for ticking. */
+export const MAX_LISTED = 1_000;
+/** The save's own limit for an id and a name. */
+const MAX_TEXT = 200;
+
+/**
+ * An endpoint's list is shown to an admin and, ticked, to everyone: nothing that
+ * carries the key, nothing the save would refuse, one row per id. It stops one
+ * past `MAX_LISTED`, so the caller can tell that the list was cut.
+ */
+function offerable(models: ModelChoice[], key: string | null): ModelChoice[] {
+  const echoes = (s: string) => !!key && s.includes(key);
+  const kept = new Map<string, ModelChoice>();
+  for (const { id, name = "" } of models) {
+    if (kept.size > MAX_LISTED) break;
+    if (!id.trim() || id.length > MAX_TEXT || echoes(id) || kept.has(id)) {
+      continue;
+    }
+    const shown = name.trim() && !echoes(name) ? name.slice(0, MAX_TEXT) : "";
+    kept.set(id, choice(id, shown));
+  }
+  return [...kept.values()];
+}
+
+export async function listModelsWith(
   config: ProviderConfig,
   signal: AbortSignal,
 ): Promise<ModelChoice[]> {
-  return ADAPTERS[config.kind].listModels(config, signal);
+  const listed = await ADAPTERS[config.kind].listModels(config, signal);
+  return offerable(listed, config.apiKey);
 }
