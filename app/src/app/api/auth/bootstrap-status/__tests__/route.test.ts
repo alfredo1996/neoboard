@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 
 // ---------------------------------------------------------------------------
@@ -112,6 +113,17 @@ describe("GET /api/auth/bootstrap-status", () => {
     expect(body.data.bootstrapRequired).toBe(true);
     expect(body.data.registrationEnabled).toBe(false);
     delete process.env.REGISTRATION_ENABLED;
+  });
+
+  it("answers a failed user count itself, without it (#2862)", async () => {
+    mockAreUsersEmpty.mockRejectedValueOnce(
+      new DrizzleQueryError("select $1", ["zq9-planted"], new Error("zq")),
+    );
+    const res = await GET(authReq());
+    expect(res.status).toBe(500);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain("zq9-planted");
+    expect(body).not.toContain("select $1");
   });
 
   it("offers no sign-up, the first admin's included, under Enforce SSO (#2690)", async () => {

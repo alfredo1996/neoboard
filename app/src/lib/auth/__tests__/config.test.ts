@@ -7,6 +7,13 @@ import {
   beforeEach,
   afterAll,
 } from "vitest";
+import {
+  CallbackRouteError,
+  CredentialsSignin,
+  JWTSessionError,
+} from "@auth/core/errors";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { redactSecrets } from "@/lib/log-redact";
 
 // ---------------------------------------------------------------------------
 // vi.hoisted runs BEFORE vi.mock factories, so these are available there.
@@ -66,7 +73,11 @@ const {
     mockInsertValues,
     mockDeleteWhere,
     loggedEvents,
-    captured: { adapter: null as unknown, pages: null as unknown },
+    captured: {
+      adapter: null as unknown,
+      pages: null as unknown,
+      logger: null as null | { error: (e: Error) => void },
+    },
     mockUpdateSet: vi.fn(),
     sso: {
       claimMappings: null as null | { claimKey: string },
@@ -80,6 +91,8 @@ const {
   };
 });
 
+const logEnv = vi.hoisted(() => ({ anonymize: false }));
+
 vi.mock("@/lib/logger", () => {
   const make = (level: string) => (obj: Record<string, unknown>, msg: string) =>
     loggedEvents.push({ level, obj, msg });
@@ -90,6 +103,9 @@ vi.mock("@/lib/logger", () => {
     debug: make("debug"),
   };
   return {
+    get LOG_ANONYMIZE() {
+      return logEnv.anonymize;
+    },
     logger: child,
     authLogger: child,
     queryLogger: child,
@@ -109,6 +125,7 @@ vi.mock("next-auth", () => ({
       callbacks.signIn = config.callbacks.signIn;
       captured.adapter = config.adapter;
       captured.pages = config.pages;
+      captured.logger = config.logger ?? null;
       events.signOut = config.events?.signOut ?? null;
       authorize.fn = config.providers[0].authorize;
     };
@@ -817,5 +834,117 @@ describe("Auth event logging", () => {
         { lt: "rs.expiresAt", value: new Date(1_000_000) },
       ]);
     });
+  });
+});
+
+describe("Auth.js errors (#2862)", () => {
+  it("go to the app's logger, not to the console with their parameters", () => {
+    const failed = new DrizzleQueryError(
+      "select $1",
+      ["planted.zq9@example.test"],
+      new Error("zq cause"),
+    );
+    const before = loggedEvents.length;
+    // How Auth.js builds it: the thrown error becomes `cause.err`.
+    const Wrapping = CallbackRouteError as unknown as new (
+      err: Error,
+      options: { provider: string },
+    ) => Error;
+    captured.logger?.error(new Wrapping(failed, { provider: "credentials" }));
+    captured.logger?.error(new CallbackRouteError("no inner error"));
+    const [withCause, without] = loggedEvents.slice(before);
+    const out = JSON.stringify(redactSecrets(withCause.obj));
+    expect(out).not.toContain("planted.zq9");
+    expect(out).toContain("Failed query: select $1");
+    expect(withCause.obj).toMatchObject({
+      event: "auth_error",
+      authError: "CallbackRouteError",
+      provider: "credentials",
+    });
+    expect(JSON.stringify(redactSecrets(without.obj))).toContain(
+      "no inner error",
+    );
+  });
+});
+
+describe("Auth.js error lines (#2862)", () => {
+  const Wrapping = CallbackRouteError as unknown as new (
+    err: Error,
+    options: { provider: string },
+  ) => Error;
+
+  it("says why the identity provider refused, and nothing else of the cause", () => {
+    const body = {
+      error: "invalid_client",
+      error_description: "AADSTS7000215: Invalid client secret provided",
+      access_token: "zq-planted-token",
+      claims: { sub: "zq-planted-claim" },
+      params: ["zq-planted-parameter"],
+    };
+    // oauth4webapi's ResponseBodyError: the parsed body is its `cause`, which
+    // Auth.js spreads into its own.
+    const refused = Object.assign(
+      new Error("server responded with an error in the response body"),
+      { cause: body, error: body.error },
+    );
+    const before = loggedEvents.length;
+    captured.logger?.error(new Wrapping(refused, { provider: "sso-x" }));
+    const line = JSON.stringify(redactSecrets(loggedEvents[before].obj));
+    expect(loggedEvents[before].obj).toMatchObject({
+      provider: "sso-x",
+      providerError: "invalid_client",
+      providerErrorDescription: body.error_description,
+    });
+    expect(line).not.toContain("zq-planted");
+  });
+
+  const describedAs = (description: string) => {
+    const refused = Object.assign(new Error("refused"), {
+      cause: { error_description: description },
+    });
+    const before = loggedEvents.length;
+    captured.logger?.error(new Wrapping(refused, { provider: "sso-x" }));
+    return redactSecrets(loggedEvents[before].obj) as {
+      providerErrorDescription: string;
+    };
+  };
+
+  it.each([
+    [false, "'planted.zq9@example.test'"],
+    [true, "'[value]'"],
+  ])(
+    "keeps the provider's words and, with LOG_ANONYMIZE=%s, logs a quoted value as %s",
+    (anonymize, logged) => {
+      logEnv.anonymize = anonymize;
+      try {
+        const line = describedAs(
+          "AADSTS50034: account 'planted.zq9@example.test' does not exist",
+        );
+        expect(line.providerErrorDescription).toBe(
+          `AADSTS50034: account ${logged} does not exist`,
+        );
+      } finally {
+        logEnv.anonymize = false;
+      }
+    },
+  );
+
+  it("caps the provider's words, after the password in a URL is masked", () => {
+    // Cut first, the `@` is lost and the password is no longer recognised.
+    const line = describedAs(
+      `${"a".repeat(480)} https://u:zq-planted-password@idp.example.test/x`,
+    );
+    expect(line.providerErrorDescription).toHaveLength(500);
+    expect(line.providerErrorDescription).not.toContain("zq-pla");
+  });
+
+  it.each([
+    ["warn", new CredentialsSignin()],
+    ["warn", new JWTSessionError("bad token")],
+    ["error", new CallbackRouteError("broken")],
+  ])("logs at %s for %s", (level, error) => {
+    const before = loggedEvents.length;
+    captured.logger?.error(error);
+    expect(loggedEvents[before].level).toBe(level);
   });
 });
