@@ -209,6 +209,15 @@ describe("AskAi after the review (#2845)", () => {
     ).toBeTruthy();
   });
 
+  it("lets the keyboard reach a refused query's error, under its name", () => {
+    show({
+      turns: [turn({ ...written, kind: "refused", error: "Type mismatch" })],
+    });
+    const error = screen.getByRole("region", { name: "Database error" });
+    expect(error.getAttribute("tabindex")).toBe("0");
+    expect(error.textContent).toBe("Type mismatch");
+  });
+
   const failed = { kind: "failed", message: "No." } as const;
   it.each<[string, Partial<AskAiProps>]>([
     ["the box is off", { turns: [turn(failed)], blocked: "Choose." }],

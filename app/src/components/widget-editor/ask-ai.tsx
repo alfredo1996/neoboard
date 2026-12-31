@@ -132,13 +132,16 @@ function Outcome({ reply }: Readonly<{ reply: Written }>) {
           <p className="text-destructive">The database refused this query:</p>
           {/* A database's error can run to a page: it scrolls in its own
               three lines, so the query under it stays in view. */}
-          <pre
-            tabIndex={0}
+          <section
+            // A scrollable region must be focusable or keyboard users cannot
+            // scroll it (axe scrollable-region-focusable); Sonar's S6845
+            // accepts no truthful role here, as in markdown-widget.
+            tabIndex={0} // NOSONAR
             aria-label="Database error"
             className={`max-h-[4.125rem] overflow-y-auto ${BLOCK}`}
           >
             {reply.error}
-          </pre>
+          </section>
           <p className={MUTED}>
             Ask again in other words, or edit the query. The error text is not
             sent to the AI.
