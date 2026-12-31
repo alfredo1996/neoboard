@@ -25,9 +25,11 @@ import { ModelName, repeatedNames } from "../model-name";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
-  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values";
-/** What changes where an admin allows summaries (#2852). */
-const UNLESS_PRESSED = ", unless you press Summarise";
+  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider.";
+const NEVER = "Never rows or filter values.";
+/** Where an admin allows summaries (#2852), a press sends rows. */
+const NEVER_UNPRESSED =
+  "Never filter values, and rows only when you press Summarise.";
 
 export interface AskAiProps {
   readonly turns: readonly ChatTurn[];
@@ -501,8 +503,7 @@ export function AskAi(props: AskAiProps) {
         )}
       </div>
       <p id="ask-ai-sends" className={MUTED}>
-        {SENDS}
-        {props.summaries ? UNLESS_PRESSED : ""}.
+        {SENDS} {props.summaries ? NEVER_UNPRESSED : NEVER}
       </p>
     </div>
   );

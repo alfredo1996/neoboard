@@ -28,9 +28,9 @@ const QUESTION = "Count to three hundred";
 const QUERY = "UNWIND range(1, 300) AS n RETURN n";
 const OFF =
   "Summaries are off. An admin can turn them on in Settings → AI provider.";
-/** The line under the question box, and what a press adds to it. */
-const NEVER =
-  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values";
+/** The line under the question box, before how it ends. */
+const SENDS =
+  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider.";
 
 let stub: StubModelServer;
 test.beforeAll(async () => {
@@ -139,7 +139,9 @@ test.describe("Summarise in the editor chat (#2852)", () => {
       async ({ creator, connectionId, askForChart }) => {
         const dialog = await askForChart();
         await expect(dialog.getByText(OFF, { exact: true })).toBeVisible();
-        await expect(dialog.locator("#ask-ai-sends")).toHaveText(`${NEVER}.`);
+        await expect(dialog.locator("#ask-ai-sends")).toHaveText(
+          `${SENDS} Never rows or filter values.`,
+        );
         await expect(
           dialog.getByRole("button", { name: "Summarise", exact: true }),
         ).toHaveCount(0);
@@ -190,7 +192,7 @@ test.describe("Summarise in the editor chat (#2852)", () => {
       });
       await expect(summarise).toBeVisible();
       await expect(dialog.locator("#ask-ai-sends")).toHaveText(
-        `${NEVER}, unless you press Summarise.`,
+        `${SENDS} Never filter values, and rows only when you press Summarise.`,
       );
       await expectChatFits(creator, dialog, [
         summarise,

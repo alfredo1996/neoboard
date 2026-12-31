@@ -79,6 +79,9 @@ export async function PUT(request: Request) {
     const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
     const moved = !!stored && !sameEndpoint(stored, body);
 
+    // No switch sent: a saved row keeps its own, a new one starts with it off.
+    const unsentSwitch = stored ? undefined : false;
+
     const values = {
       tenantId,
       kind: body.kind,
@@ -90,10 +93,8 @@ export async function PUT(request: Request) {
       // left out of the write).
       models: moved ? [] : (body.models ?? (stored ? undefined : [])),
       // Rows go to an endpoint too: a changed one turns summaries off, whatever
-      // is sent (#2852). A new row starts with them off.
-      allowSummaries: moved
-        ? false
-        : (body.allowSummaries ?? (stored ? undefined : false)),
+      // is sent (#2852).
+      allowSummaries: moved ? false : (body.allowSummaries ?? unsentSwitch),
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read

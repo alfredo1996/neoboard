@@ -367,7 +367,7 @@ describe("AskAi: the Summarise button (#2852)", () => {
   it("says in the footnote that only the press sends rows", () => {
     const { container, rerender, props } = show({ summaries: true });
     expect(container.textContent).toContain(
-      "Never rows or filter values, unless you press Summarise.",
+      "Never filter values, and rows only when you press Summarise.",
     );
     rerender(<AskAi {...props} summaries={false} />);
     expect(container.textContent).not.toContain("press Summarise");
