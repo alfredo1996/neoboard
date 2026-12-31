@@ -102,6 +102,76 @@ const box = (dialog: Locator) =>
 const log = (dialog: Locator) =>
   dialog.getByRole("log", { name: "Conversation", exact: true });
 
+const SIZES = [
+  { width: 1180, height: 820 },
+  { width: 768, height: 1024 },
+];
+
+async function rect(of: Locator) {
+  const r = (await of.boundingBox())!;
+  return { ...r, bottom: r.y + r.height };
+}
+
+/** At both sizes the box, Send and what is sent are whole above the footer,
+ * and the model picker too when there is one (#2854). */
+async function expectChatFits(page: Page, dialog: Locator) {
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await expect(async () => {
+      const pane = await rect(dialog.getByTestId("editor-pane"));
+      const footer = await rect(dialog.getByTestId("editor-footer"));
+      expect(pane.bottom).toBeLessThanOrEqual(footer.y);
+      for (const part of [
+        log(dialog),
+        box(dialog),
+        dialog.getByRole("button", { name: "Send", exact: true }),
+        dialog.locator("#ask-ai-sends"),
+        ...(await dialog
+          .getByRole("combobox", { name: "Model", exact: true })
+          .all()),
+      ]) {
+        const at = await rect(part);
+        expect(at.y).toBeGreaterThanOrEqual(pane.y);
+        expect(at.bottom).toBeLessThanOrEqual(pane.bottom);
+      }
+      expect((await rect(log(dialog))).height).toBeGreaterThanOrEqual(160);
+    }).toPass({ timeout: 10_000 });
+  }
+  await page.setViewportSize(SIZES[0]);
+}
+
+/** A refusal's heading, its query and the way to edit it, in view together. */
+async function expectRefusalWhole(page: Page, dialog: Locator) {
+  const error = log(dialog).getByLabel("Database error", { exact: true });
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    // The newest reply's end is where the conversation rests.
+    await log(dialog).evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(async () => {
+      const view = await rect(log(dialog));
+      for (const part of [
+        log(dialog).getByText("The database refused this query:", {
+          exact: true,
+        }),
+        log(dialog).locator("pre").last(),
+        log(dialog).getByRole("button", {
+          name: "Edit this query",
+          exact: true,
+        }),
+      ]) {
+        const at = await rect(part);
+        expect(at.y).toBeGreaterThanOrEqual(view.y);
+        expect(at.bottom).toBeLessThanOrEqual(view.bottom);
+      }
+    }).toPass({ timeout: 10_000 });
+    // The whole error is still there, under its own scroll.
+    expect(
+      await error.evaluate((el) => el.scrollHeight > el.clientHeight),
+    ).toBe(true);
+  }
+  await page.setViewportSize(SIZES[0]);
+}
+
 async function ask(dialog: Locator, question: string) {
   await box(dialog).fill(question);
   await box(dialog).press("Enter");
@@ -116,12 +186,12 @@ const doc = (dialog: Locator) =>
     );
 
 async function queryInEditor(dialog: Locator) {
-  await dialog.getByRole("radio", { name: "Write query" }).click();
+  await dialog.getByRole("radio", { name: "Write query", exact: true }).click();
   await expect(
     dialog.locator("[data-testid='codemirror-container']"),
   ).toBeVisible();
   const text = await doc(dialog);
-  await dialog.getByRole("radio", { name: "Ask AI" }).click();
+  await dialog.getByRole("radio", { name: "Ask AI", exact: true }).click();
   return text;
 }
 
@@ -145,7 +215,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
 
         // Ask AI is where a new widget opens; Describe and Build are gone.
         await expect(
-          dialog.getByRole("radio", { name: "Ask AI" }),
+          dialog.getByRole("radio", { name: "Ask AI", exact: true }),
         ).toBeChecked();
         await expect(box(dialog)).toBeDisabled();
         await expect(
@@ -153,38 +223,76 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         ).toBeVisible();
         await chooseGraph(page, dialog);
         await expect(box(dialog)).toBeEnabled();
-        await expect(box(dialog)).toBeInViewport();
+        await expectChatFits(page, dialog);
+        // Another database turns the box off and says why; it still fits.
+        const database = dialog.getByRole("combobox", {
+          name: "Database (optional)",
+          exact: true,
+        });
+        await database.click();
+        await page.getByRole("option", { name: "neo4j", exact: true }).click();
+        await expect(box(dialog)).toBeDisabled();
+        await expectChatFits(page, dialog);
+        await database.click();
+        await page
+          .getByRole("option", { name: "Connection default", exact: true })
+          .click();
+        await expect(box(dialog)).toBeEnabled();
         await expect(
           dialog.getByRole("button", { name: "Build…", exact: true }),
         ).toHaveCount(0);
         await expect(
-          dialog.getByRole("textbox", { name: "Describe the chart you want" }),
+          dialog.getByRole("textbox", {
+            name: "Describe the chart you want",
+            exact: true,
+          }),
         ).toHaveCount(0);
 
         // A question to a chart, with no other press.
-        await ask(dialog, "How many movies came out each year?");
+        await box(dialog).fill("How many movies came out each year?");
+        await dialog.getByRole("button", { name: "Send", exact: true }).click();
+        await expect(box(dialog)).toBeFocused();
         await expect(
           log(dialog).getByText(
             "Counted the movies for each release year, oldest first.",
+            { exact: true },
           ),
         ).toBeVisible({ timeout: 15_000 });
-        await expect(log(dialog).getByText(/^\d+ rows$/)).toBeVisible();
+        await expect(
+          log(dialog).getByText("18 rows", { exact: true }),
+        ).toBeVisible();
         await expect(getPreview(dialog).locator("canvas").first()).toBeVisible({
           timeout: 15_000,
         });
+        await expect(getPreview(dialog)).toContainText(
+          "Preview shows up to 1,000 rows",
+        );
+        const drawnAs = dialog.getByRole("radiogroup", {
+          name: "Drawn as",
+          exact: true,
+        });
         await expect(
-          dialog.getByText(/^Preview shows up to 1,000 rows/),
-        ).toBeVisible();
-        const drawnAs = dialog.getByRole("radiogroup", { name: "Drawn as" });
-        await expect(
-          drawnAs.getByRole("radio", { name: "Line Chart" }),
+          drawnAs.getByRole("radio", { name: "Line Chart", exact: true }),
         ).toBeChecked();
         await expect(
-          drawnAs.getByRole("radio", { name: "Bar Chart" }),
+          drawnAs.getByRole("radio", { name: "Bar Chart", exact: true }),
         ).toBeVisible();
         await expect(
           dialog.getByRole("combobox", { name: "Chart Type", exact: true }),
         ).toContainText("Line Chart");
+
+        await expectChatFits(page, dialog);
+        // "Drawn as" is beside its chips, which are one row at desktop size.
+        const label = await rect(
+          log(dialog).getByText("Drawn as", { exact: true }),
+        );
+        const chips = [];
+        for (const chip of await drawnAs.getByRole("radio").all()) {
+          chips.push(await rect(chip));
+        }
+        expect(new Set(chips.map((c) => c.y)).size).toBe(1);
+        expect(label.y).toBeGreaterThanOrEqual(chips[0].y);
+        expect(label.bottom).toBeLessThanOrEqual(chips[0].bottom);
 
         // What left NeoBoard: words and names; no filter value, no rows.
         let sent = stub.lastBody();
@@ -197,7 +305,9 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         // A follow-up changes that chart's query; no earlier message goes.
         await ask(dialog, "Only since 1995");
         await expect(
-          log(dialog).getByText("Same chart, only since 1995."),
+          log(dialog).getByText("Same chart, only since 1995.", {
+            exact: true,
+          }),
         ).toBeVisible({ timeout: 15_000 });
         // The run's end: 1995 on has 13 years.
         await expect(
@@ -214,61 +324,90 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         await ask(dialog, "Make the bars red");
         await expect(
           log(dialog).getByText(
-            "chart settings are changed in the editor's Style tab.",
+            "Chart settings are changed in the editor's Style tab.",
+            { exact: true },
           ),
         ).toBeVisible({ timeout: 15_000 });
         await ask(dialog, "Movies of the chosen city");
         await expect(
-          log(dialog).getByText(/The AI’s answer could not be used/),
+          log(dialog).getByText(
+            "The AI’s answer could not be used, so nothing changed. Ask in other words.",
+            { exact: true },
+          ),
         ).toBeVisible({ timeout: 15_000 });
         await ask(dialog, "Break the query");
         await expect(
-          log(dialog).getByText("The database refused this query:"),
+          log(dialog).getByText("The database refused this query:", {
+            exact: true,
+          }),
         ).toBeVisible({ timeout: 15_000 });
         // The refused query is open, with the way into the editor.
         await expect(
-          log(dialog).getByRole("button", { name: "Edit this query" }),
+          log(dialog).getByRole("button", {
+            name: "Edit this query",
+            exact: true,
+          }),
         ).toBeVisible();
         await expect(
           getPreview(dialog).locator("canvas").first(),
         ).toBeVisible();
+        await expectRefusalWhole(page, dialog);
         expect(await queryInEditor(dialog)).toBe(changed);
 
         // A filter is used by name: bound by the run, or waited for.
         await ask(dialog, "Movies of the chosen actor");
         await expect(
-          log(dialog).getByText("The chosen actor's movies."),
+          log(dialog).getByText("The chosen actor's movies.", { exact: true }),
         ).toBeVisible({ timeout: 15_000 });
         await expect(
-          getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
+          getPreview(dialog)
+            .getByRole("cell", { name: "The Matrix", exact: true })
+            .first(),
         ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          log(dialog).getByText("Filter: actor", { exact: true }),
+        ).toBeVisible();
         const actors = await queryInEditor(dialog);
 
         // Waiting for a value changes neither the query nor the chart.
         await ask(dialog, "Movies of the chosen year");
         await expect(
-          log(dialog).getByText("Waiting for a value in the filter “year”."),
+          log(dialog).getByText("Waiting for a value in the filter “year”.", {
+            exact: true,
+          }),
         ).toBeVisible({ timeout: 15_000 });
         await expect(
-          getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
+          getPreview(dialog)
+            .getByRole("cell", { name: "The Matrix", exact: true })
+            .first(),
         ).toBeVisible();
         expect(await queryInEditor(dialog)).toBe(actors);
 
         await ask(dialog, "Only since 1995");
         await expect(
-          log(dialog).getByText("Same chart, only since 1995.").last(),
+          log(dialog)
+            .getByText("Same chart, only since 1995.", { exact: true })
+            .last(),
         ).toBeVisible({ timeout: 15_000 });
         await expect(getPreview(dialog).locator("canvas").first()).toBeVisible({
           timeout: 15_000,
         });
         // The way back: the actor's query and its table, and forward again.
         await log(dialog)
-          .getByRole("button", { name: "Restore previous query" })
+          .getByRole("button", { name: "Restore previous query", exact: true })
           .last()
           .click();
         await expect(
-          getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
+          getPreview(dialog)
+            .getByRole("cell", { name: "The Matrix", exact: true })
+            .first(),
         ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          log(dialog).getByText("Previous query restored.", { exact: true }),
+        ).toBeVisible();
+        await expect(getPreview(dialog)).toContainText(
+          "Preview shows up to 1,000 rows",
+        );
         expect(await queryInEditor(dialog)).toBe(actors);
 
         await ask(dialog, "Only since 1995");
@@ -308,13 +447,24 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
           name: "Edit Widget",
           exact: true,
         });
-        await expect(edit.getByRole("radio", { name: "Ask AI" })).toBeChecked();
+        await expect(
+          edit.getByRole("radio", { name: "Ask AI", exact: true }),
+        ).toBeChecked();
         await expect(box(edit)).toHaveAttribute(
           "placeholder",
           "Ask for a change to this chart…",
         );
-        await expect(log(edit).locator("p")).toHaveCount(1);
+        await expect(log(edit).locator("p")).toHaveText(
+          "This chart’s query is loaded. Ask for a change, for example “only the top five”.",
+        );
         expect(await queryInEditor(edit)).toContain("m.released >= 1995");
+        // A chart type the chat does not write: off, said, and still whole.
+        await edit
+          .getByRole("combobox", { name: "Chart Type", exact: true })
+          .click();
+        await page.getByRole("option", { name: "Gantt", exact: true }).click();
+        await expect(box(edit)).toBeDisabled();
+        await expectChatFits(page, edit);
       } finally {
         await cleanup();
       }
@@ -329,11 +479,30 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         exact: true,
       });
       await chooseGraph(page, template);
-      await page.mouse.move(0, 0);
+      await expect(box(template)).toBeEnabled();
+      await expectChatFits(page, template);
+      await ask(template, "How many movies came out each year?");
+      await expect(
+        log(template).getByText("18 rows", { exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
+      await expectChatFits(page, template);
+      // "Edit this query" hands the keyboard to the editor.
+      await log(template)
+        .getByRole("button", { name: "Query", exact: true })
+        .click();
+      await log(template)
+        .getByRole("button", { name: "Edit this query", exact: true })
+        .click();
+      await expect(template.locator(".cm-content")).toBeFocused();
       await template
-        .getByRole("textbox", { name: "Template Name", exact: true })
-        .scrollIntoViewIfNeeded();
-      await expect(box(template)).toBeInViewport({ ratio: 1 });
+        .getByRole("radio", { name: "Ask AI", exact: true })
+        .click();
+      await template
+        .getByRole("combobox", { name: "Chart Type", exact: true })
+        .click();
+      await page.getByRole("option", { name: "Gantt", exact: true }).click();
+      await expect(box(template)).toBeDisabled();
+      await expectChatFits(page, template);
     } finally {
       await page.request.delete("/api/model-provider");
     }
@@ -402,6 +571,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
           });
           // The first ticked is the default.
           await expect(picker).toHaveText("stub-model");
+          await expectChatFits(creator, dialog);
           await picker.click();
           await expect(creator.getByRole("option")).toHaveCount(2);
           await creator
@@ -412,6 +582,25 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
             timeout: 15_000,
           });
           expect(stub.last().model).toBe("stub-large");
+          await expectChatFits(creator, dialog);
+
+          // The Widget Library's editor has the least room for the chat.
+          await creator.goto("/widget-library");
+          await creator
+            .getByRole("button", { name: "New template", exact: true })
+            .click();
+          const template = creator.getByRole("dialog", {
+            name: "Create Template",
+            exact: true,
+          });
+          await template
+            .getByRole("combobox", { name: "Connection", exact: true })
+            .click();
+          await creator.getByRole("option", { name }).click();
+          await expect(
+            template.getByRole("combobox", { name: "Model", exact: true }),
+          ).toHaveText("Stub Large");
+          await expectChatFits(creator, template);
 
           await creator.reload();
           const again = await chooseModelAndAsk();
@@ -494,13 +683,13 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         dialog.locator("[data-testid='codemirror-container']"),
       ).toBeVisible();
       expect(await doc(dialog)).toBe(query);
-      await expect(dialog.getByRole("radio", { name: "Ask AI" })).toHaveCount(
-        0,
-      );
+      await expect(
+        dialog.getByRole("radio", { name: "Ask AI", exact: true }),
+      ).toHaveCount(0);
       await expect(
         dialog.getByRole("button", { name: "Build…", exact: true }),
       ).toHaveCount(0);
-      await expect(dialog.getByText(/AI/)).toHaveCount(0);
+      await expect(dialog).not.toContainText("AI");
 
       await dialog
         .getByRole("button", { name: "Save Changes", exact: true })

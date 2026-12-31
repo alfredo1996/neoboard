@@ -54,7 +54,8 @@ const CHAT: Record<string, string> = {
     "Cannot: chart settings are changed in the editor's Style tab.",
   "Break the query": chart(
     "table",
-    "MATCH (m:Movie) RETURN length(m.released) AS broken",
+    // A type error: the database answers it with a long message.
+    "MATCH (m:Movie)\nRETURN m.released AS year, avg(length(m.tagline)) AS letters\nORDER BY year",
     "A query the database refuses.",
   ),
 };

@@ -2036,9 +2036,12 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
     preview.mutate.mockClear();
     await act(async () => click("Restore previous query"));
     expect(editor()).toMatchObject({ query: "SELECT 1", chartType: "table" });
+    // The chat's row cap, as the answer it replaces ran (#2845).
     expect(preview.mutate.mock.calls.at(-1)?.[0]).toMatchObject({
       query: "SELECT 1",
+      rowLimit: 1_000,
     });
+    expect(screen.getByText("Previous query restored.")).toBeTruthy();
   });
 
   it("restores the earlier answer's type, not the best fit for its rows", async () => {

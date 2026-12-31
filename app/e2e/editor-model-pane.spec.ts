@@ -184,6 +184,8 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       ),
     ).toBeVisible();
     // With no AI provider saved nothing AI is in the editor (#2845).
-    await expect(dialog.getByRole("radio", { name: "Ask AI" })).toHaveCount(0);
+    await expect(
+      dialog.getByRole("radio", { name: "Ask AI", exact: true }),
+    ).toHaveCount(0);
   });
 });

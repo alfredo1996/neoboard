@@ -85,7 +85,7 @@ import {
 import { useBuildWidgetForSave } from "./widget-editor/use-widget-save";
 import { QueryEditorPanel } from "./widget-editor/query-editor-panel";
 import { AskAi } from "./widget-editor/ask-ai";
-import { useAskAi } from "./widget-editor/use-ask-ai";
+import { CHAT_ROW_LIMIT, useAskAi } from "./widget-editor/use-ask-ai";
 import {
   tooLargeMessage,
   useDescribeAvailable,
@@ -811,7 +811,8 @@ export function WidgetEditorModal({
     const input = buildRunInput(useWidgetEditorStore.getState().query);
     if (!input) return;
     adoptRun(input);
-    previewQuery.mutate(input);
+    // The chat's row cap, as the answer it replaces ran.
+    previewQuery.mutate({ ...input, rowLimit: CHAT_ROW_LIMIT });
   }
   const askAi = aiOn ? (
     <AskAi
@@ -823,14 +824,14 @@ export function WidgetEditorModal({
       blocked={blockedReason()}
       drawn={drawn}
       chartType={chartType}
-      compact={isLabMode}
+      // Under the Library's template fields: bring the chat into view.
+      reveal={isLabMode && !!connectionId}
       onSend={chat.ask}
       onStop={chat.stop}
       onAskAgain={chat.askAgain}
-      onEdit={(id, text) => {
-        useWidgetEditorStore.getState().editChatQuery(id, text);
-        setAskView("write");
-      }}
+      onEdit={(id, text) =>
+        useWidgetEditorStore.getState().editChatQuery(id, text)
+      }
       onRestore={restoreQuery}
       onPickType={pickChartType}
     />
@@ -1028,6 +1029,8 @@ export function WidgetEditorModal({
       ? [
           {
             name: "Query" as const,
+            // The chat's conversation takes what the pane has left.
+            fill: asking,
             render: () => (
               <>
                 {/* Connector-changed warning */}

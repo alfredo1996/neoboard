@@ -187,6 +187,7 @@ export function QueryEditorPanel({
   const chartType = useWidgetEditorStore((s) => s.chartType);
   const askView = useWidgetEditorStore((s) => s.askView);
   const setAskView = useWidgetEditorStore((s) => s.setAskView);
+  const focusQuery = useWidgetEditorStore((s) => s.focusQuery);
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
@@ -409,6 +410,7 @@ export function QueryEditorPanel({
       <QueryEditor
         ref={editorRef}
         value={query}
+        autoFocus={focusQuery}
         aria-labelledby="editor-query-label"
         onChange={onQueryChange}
         onRun={onRun}
@@ -439,7 +441,14 @@ export function QueryEditorPanel({
 
   if (!ask) return write;
   return (
-    <div className="min-w-0 space-y-2.5">
+    // Ask AI passes the pane's height on to the conversation.
+    <div
+      className={
+        askView === "ask"
+          ? "flex min-h-0 min-w-0 flex-1 flex-col gap-2.5"
+          : "min-w-0 space-y-2.5"
+      }
+    >
       <SegmentedControl
         aria-label="How to make the chart"
         options={[

@@ -11,7 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@neoboard/components";
+import { queryParameterNames } from "@/lib/parameter/collect-parameter-names";
 import {
+  STOPPED,
   useWidgetEditorStore,
   type ChatTurn,
 } from "@/stores/widget-editor-store";
@@ -32,8 +34,8 @@ export interface AskAiProps {
   /** The types the last reply's rows can be drawn as, while it is shown. */
   readonly drawn: readonly ChartType[];
   readonly chartType: string;
-  /** Shorter conversation, under the Widget Library's template fields. */
-  readonly compact?: boolean;
+  /** The chat sits below other fields: scroll to it when it is in use. */
+  readonly reveal?: boolean;
   /** The ticked models; a picker shows with more than one (#2854). */
   readonly models?: readonly { id: string; name: string }[];
   readonly model?: string;
@@ -61,7 +63,7 @@ function rowsText(rows: number, truncated: boolean) {
 
 const MUTED = "text-xs text-muted-foreground";
 const BLOCK =
-  "rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words";
+  "rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-snug whitespace-pre-wrap break-words";
 
 function QueryBlock({
   reply,
@@ -74,8 +76,15 @@ function QueryBlock({
     reply.kind === "running" || (reply.kind === "drawn" && reply.rows > 0);
   const open = toggled ?? !taken;
   const Chevron = open ? ChevronDown : ChevronRight;
+  const block = useRef<HTMLDivElement>(null);
+  // Opened by hand, its end and "Edit this query" come into view.
+  useEffect(() => {
+    if (toggled) block.current?.scrollIntoView?.({ block: "nearest" });
+  }, [toggled]);
+  const filters = [...new Set(queryParameterNames(reply.query))];
+  const uses = `Uses ${reply.terms.map((t) => t.key).join(", ")}`;
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div ref={block} className="min-w-0 space-y-1.5">
       <div className={`flex min-w-0 items-center gap-3 ${MUTED}`}>
         <button
           type="button"
@@ -91,9 +100,12 @@ function QueryBlock({
             {rowsText(reply.rows, reply.truncated)}
           </span>
         )}
+        {filters.length > 0 && (
+          <span className="shrink-0">Filter: {filters.join(", ")}</span>
+        )}
         {reply.terms.length > 0 && (
-          <span className="min-w-0 truncate">
-            Uses {reply.terms.map((t) => t.key).join(", ")}
+          <span className="min-w-0 truncate" title={uses}>
+            {uses}
           </span>
         )}
       </div>
@@ -131,7 +143,15 @@ function Outcome({ reply }: Readonly<{ reply: Written }>) {
       return (
         <>
           <p className="text-destructive">The database refused this query:</p>
-          <pre className={BLOCK}>{reply.error}</pre>
+          {/* A database's error can run to a page: it scrolls in its own
+              three lines, so the query under it stays in view. */}
+          <pre
+            tabIndex={0}
+            aria-label="Database error"
+            className={`max-h-[4.125rem] overflow-y-auto ${BLOCK}`}
+          >
+            {reply.error}
+          </pre>
           <p className={MUTED}>
             Ask again in other words, or edit the query. The error text is not
             sent to the AI.
@@ -156,6 +176,20 @@ interface ReplyCardProps {
   readonly props: AskAiProps;
 }
 
+function AskAgain({ turn, last, props }: ReplyCardProps) {
+  if (!last || props.blocked) return null;
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => props.onAskAgain(turn)}
+    >
+      Ask again
+    </Button>
+  );
+}
+
 function ReplyCard({ turn, last, props }: ReplyCardProps) {
   const { reply } = turn;
   if (reply.kind === "asking") {
@@ -164,8 +198,17 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
   if (reply.kind === "cannot") {
     return (
       <>
-        <p>{reply.why}</p>
+        {/* The capital is for the screen only. */}
+        <p>{reply.why.charAt(0).toUpperCase() + reply.why.slice(1)}</p>
         <p className={MUTED}>Nothing was changed.</p>
+      </>
+    );
+  }
+  if (reply.kind === "failed" && reply.message === STOPPED) {
+    return (
+      <>
+        <p className={MUTED}>{reply.message}</p>
+        <AskAgain turn={turn} last={last} props={props} />
       </>
     );
   }
@@ -175,16 +218,7 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
         <p role="alert" className="text-destructive">
           {reply.message}
         </p>
-        {last && !reply.final && !props.blocked && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => props.onAskAgain(turn)}
-          >
-            Ask again
-          </Button>
-        )}
+        {!reply.final && <AskAgain turn={turn} last={last} props={props} />}
       </>
     );
   }
@@ -195,6 +229,8 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
       {last && (
         <ChoiceChips
           label="Drawn as"
+          // The chips follow the label on its line and wrap under it.
+          className="gap-1.5 [&>[role=radiogroup]]:contents [&_button]:px-2"
           options={props.drawn.map((type) => {
             const { label, Icon } = getChartTypeMeta(type);
             return { value: type, label, icon: Icon };
@@ -208,6 +244,7 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
         last={last}
         onEdit={() => props.onEdit(turn.id, reply.query)}
       />
+      {turn.restored && <p className={MUTED}>Previous query restored.</p>}
       {turn.undo?.query.trim() && (
         <button
           type="button"
@@ -226,20 +263,44 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
  * conversation is shown only; what it asks and runs is `useAskAi`'s.
  */
 export function AskAi(props: AskAiProps) {
-  const { turns, hasQuery, blocked, compact, onSend, onStop } = props;
+  const { turns, hasQuery, blocked, reveal, onSend, onStop } = props;
   const words = useWidgetEditorStore((s) => s.chatDraft);
   const setWords = useWidgetEditorStore((s) => s.setChatDraft);
+  const root = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const pending = isPending(turns.at(-1)?.reply);
   // The newest reply stays in view.
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [turns, props.drawn.length]);
+  useEffect(() => {
+    if (reveal) {
+      root.current
+        ?.closest("[data-group]")
+        ?.scrollIntoView?.({ block: "start" });
+    }
+  }, [reveal, turns.length]);
+
+  // What was pressed leaves the screen or turns into something else.
+  const toBox = () => box.current?.focus();
+  const inReply: AskAiProps = {
+    ...props,
+    onAskAgain: (turn) => {
+      props.onAskAgain(turn);
+      toBox();
+    },
+    onRestore: (id) => {
+      props.onRestore(id);
+      toBox();
+    },
+  };
 
   function stop(event: MouseEvent) {
     // Send turns into Stop under the pointer: a double-click must not undo it.
     if (event.detail >= 2) return;
     onStop();
+    toBox();
   }
 
   function send() {
@@ -247,24 +308,26 @@ export function AskAi(props: AskAiProps) {
     if (!sentence || pending || blocked) return;
     setWords("");
     onSend(sentence);
+    toBox();
   }
 
   return (
-    <div className="min-w-0 space-y-2" data-testid="ask-ai">
+    <div
+      ref={root}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
+      data-testid="ask-ai"
+    >
       <div
         ref={log}
         role="log"
         aria-label="Conversation"
-        className={`flex min-w-0 flex-col gap-2.5 overflow-y-auto rounded-md border border-rule bg-muted/40 p-3 [&>*]:shrink-0 ${
-          compact
-            ? "h-[clamp(120px,calc(90vh-610px),220px)]"
-            : "h-[clamp(200px,calc(90vh-440px),360px)]"
-        }`}
+        // Takes what the box and the line under it leave, 160px at least.
+        className="flex min-h-40 min-w-0 flex-1 basis-0 flex-col gap-2.5 overflow-y-auto rounded-md border border-rule bg-muted/40 p-3 [&>*]:shrink-0"
       >
         {turns.length === 0 && (
           <p className="m-auto max-w-[300px] text-center text-[13px] leading-relaxed text-muted-foreground">
             {hasQuery
-              ? "Ask for a change to this chart. The AI reads its query."
+              ? "This chart’s query is loaded. Ask for a change, for example “only the top five”."
               : "Ask a question about this connection. The AI writes the query and the chart is drawn beside it. Then ask for changes."}
           </p>
         )}
@@ -273,11 +336,11 @@ export function AskAi(props: AskAiProps) {
             <p className="ml-auto max-w-[85%] break-words rounded-lg bg-foreground px-3 py-1.5 text-[13px] text-background">
               {turn.words}
             </p>
-            <div className="min-w-0 space-y-2 break-words rounded-lg border border-rule bg-card px-3 py-2.5 text-[13px]">
+            <div className="min-w-0 space-y-1.5 break-words rounded-lg border border-rule bg-card px-3 py-2.5 text-[13px]">
               <ReplyCard
                 turn={turn}
                 last={turn === turns.at(-1)}
-                props={props}
+                props={inReply}
               />
             </div>
           </div>
@@ -293,6 +356,7 @@ export function AskAi(props: AskAiProps) {
       )}
       <div className="flex items-end gap-2 rounded-md border border-input bg-card p-1.5 focus-within:ring-1 focus-within:ring-ring">
         <textarea
+          ref={box}
           aria-label="Ask for a chart"
           aria-describedby={blocked ? "ask-ai-blocked" : "ask-ai-sends"}
           rows={2}
