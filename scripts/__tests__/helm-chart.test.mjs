@@ -231,6 +231,17 @@ describe.skipIf(!HAS_HELM)("helm chart (#2441)", () => {
     expect(ing).toContain("secretName: r-neoboard-tls");
   });
 
+  // #2691: a sub-path app must not claim the rest of a shared host.
+  it.each([
+    ["", "/"],
+    ["/reports", "/reports"],
+  ])("basePath %j makes the Ingress claim %j", (basePath, path) => {
+    const [ing] = render({ basePath, "ingress.enabled": true }).Ingress;
+    expect(ing.match(/path: .*\n +pathType: \w+/g)).toEqual([
+      expect.stringMatching(new RegExp(`^path: ${path}\n +pathType: Prefix$`)),
+    ]);
+  });
+
   it("wires METRICS_TOKEN and the ServiceMonitor bearer token from one Secret", () => {
     const k = render({
       "metrics.enabled": true,

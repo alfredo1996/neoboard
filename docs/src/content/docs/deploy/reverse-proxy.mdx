@@ -128,7 +128,8 @@ image serves only the root: build your own from the source.
 - The proxy must **keep** the prefix when it passes a request on. A gateway that
   can only remove it is not supported.
 - Health checks and metrics move too: `/reports/api/health`,
-  `/reports/api/metrics`. In the Helm chart, set `basePath: /reports`.
+  `/reports/api/metrics`. In the Helm chart, set `basePath: /reports`;
+  its Ingress then claims only that path.
 - With single sign-on, register
   `https://host.example.com/reports/api/auth/callback/<id>` with the provider.
   Settings, Authentication shows the address.

@@ -10,8 +10,8 @@ image:
 replicaCount: 1
 
 # The sub-path the image was BUILT for (its BASE_PATH build argument), such as
-# /reports; "" for the published image. It only points the probes and the
-# metrics scrape there: it cannot move the app.
+# /reports; "" for the published image. It only points the probes, the metrics
+# scrape and the Ingress path there: it cannot move the app.
 basePath: ""
 
 # Secrets. Either let the chart create a Secret from `secrets`, or point
