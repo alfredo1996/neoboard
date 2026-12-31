@@ -3,6 +3,7 @@ import {
   redactSecrets,
   redactString,
   scrubQuotedValues,
+  isFailedStatement,
 } from "@/lib/log-redact";
 import { ConnectorErrorType, wrapError } from "@neoboard/connector-sdk";
 import { QueueRejectedError } from "@/lib/query/scheduler";
@@ -741,14 +742,66 @@ describe("redactSecrets — the parameters of a failed statement (#2862)", () =>
     const err = Object.freeze(failed());
     const { message, stack } = err;
     expect(leaked({ err }, true)).toEqual([]);
+    expect(lineOf({ err }, true)).toContain("Failed query: insert into");
     expect([err.message, err.stack]).toEqual([message, stack]);
     expect(err.params).toEqual(PLANTED);
   });
 
   it("drops them when the message was rewritten after the stack was taken", () => {
     const err = failed();
-    err.message = `again: ${err.message}`;
+    // V8 formats a stack on first read: read it before the rewrite.
+    expect(err.stack).toContain("Zq9PlantedHash");
+    err.message = "gone";
     expect(leaked({ err })).toEqual([]);
+  });
+
+  it("drops every copy a wrapper made", () => {
+    const inner = failed();
+    const err = new Error(`${inner.message} / ${inner.message}`, {
+      cause: inner,
+    });
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("finds a failed statement three causes down", () => {
+    let err: Error = failed();
+    for (const name of ["c", "b", "a"]) {
+      err = new Error(`${name}: ${err.message}`, { cause: err });
+    }
+    expect(leaked({ err })).toEqual([]);
+    expect(isFailedStatement(err)).toBe(true);
+  });
+
+  // By shape, not by class name: a production build minifies that (#1957).
+  it("knows a failed statement by its query and params, whatever its class", () => {
+    const err = Object.assign(new Error(`bad values ${PLANTED.join(",")}`), {
+      query: SQL,
+      params: PLANTED,
+    });
+    expect(isFailedStatement(err)).toBe(true);
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("counts an error it cannot read as a failed statement", () => {
+    const err = new Error("x");
+    Object.defineProperty(err, "cause", {
+      get: () => {
+        throw new Error("nope");
+      },
+    });
+    expect(isFailedStatement(err)).toBe(true);
+  });
+
+  it("does not blame the database for an error it cannot read", () => {
+    const err = new Error("x");
+    Object.defineProperty(err, "message", {
+      get: () => {
+        throw new Error("nope");
+      },
+    });
+    expect(redactSecrets({ err })).toEqual({
+      err: { type: "Error", message: "[unreadable error]" },
+    });
   });
 
   it("survives a circular cause", () => {

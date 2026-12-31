@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import {
   makeSelectChain,
   makeDeleteChain,
@@ -1722,6 +1723,23 @@ describe("PUT /api/dashboards/[id] — who can make a dashboard public", () => {
     );
     expect(res.status).toBe(409);
     expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  // `return` without `await` would leave the route's try (#2862).
+  it("answers a failed re-read of a no-op save itself", async () => {
+    asShare("editor");
+    const reads = [
+      [OWNER_DASHBOARD],
+      [{ dashboardId: "d1", userId: "user-2", role: "editor" }],
+    ];
+    mockDb.select.mockImplementation(() => {
+      const rows = reads[mockDb.select.mock.calls.length - 1];
+      if (rows) return makeSelectChain(rows);
+      throw new DrizzleQueryError("select $1", ["zq9-planted"], new Error());
+    });
+    const res = await PUT(makeRequest({ isPublic: false }), makeParams("d1"));
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("zq9-planted");
   });
 
   it("answers a no-op save with the row as it is now", async () => {

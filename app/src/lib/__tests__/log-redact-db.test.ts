@@ -1,13 +1,18 @@
 import path from "node:path";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle } from "drizzle-orm/postgres-js";
 import pino from "pino";
 import postgres from "postgres";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { migrateWithLock } from "@/lib/db/migrate.mjs";
 import { users } from "@/lib/db/schema";
 import { buildOptions } from "@/lib/logger";
+import { audited } from "@/lib/mcp/tools";
+
+vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/audit/audit", () => ({ auditRequest: vi.fn() }));
 
 /** A hand-built error proves only the hand-built error (#2862). Needs Docker. */
 describe("a real failed insert, through the real logger", () => {
@@ -40,6 +45,23 @@ describe("a real failed insert, through the real logger", () => {
       // What the line would hold without the redactor.
       expect(err).toBeInstanceOf(DrizzleQueryError);
       expect((err as Error).message).toContain(row.passwordHash);
+
+      // The MCP client gets none of it either, from the same real error.
+      const answer = await audited(
+        new Request("http://localhost/api/mcp"),
+        { userId: "u1", tenantId: "t1", role: "creator", canWrite: true },
+        "list_dashboards",
+        undefined,
+        // The e-mail, not the hash: its `$12$` alone sends sanitizeErrorMessage
+        // to the fallback.
+        async () => {
+          await db.execute(sql`select ${row.email}::int`);
+          return { value: null };
+        },
+      );
+      expect(answer.content).toEqual([
+        { type: "text", text: "Tool call failed" },
+      ]);
 
       let written = "";
       const log = pino(buildOptions(), {

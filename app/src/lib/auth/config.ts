@@ -399,13 +399,24 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
         // Auth.js's own logger prints the cause's stack to the console, past
         // the redactor: a failed lookup at sign-in showed its e-mail (#2862).
         error(error) {
-          const cause = error.cause as
-            { err?: unknown; provider?: unknown } | undefined;
-          authLogger.error(
+          const cause = error.cause as Record<string, unknown> | undefined;
+          // The identity provider's reason, by name: the rest of the cause can
+          // hold token claims or the driver's `detail`.
+          const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+          const authError = (error as { type?: string }).type ?? error.name;
+          // A wrong password or a stale cookie is not a server error.
+          const level = ["CredentialsSignin", "JWTSessionError"].includes(
+            authError,
+          )
+            ? "warn"
+            : "error";
+          authLogger[level](
             {
               event: "auth_error",
-              authError: (error as { type?: string }).type ?? error.name,
+              authError,
               provider: cause?.provider,
+              providerError: text(cause?.error),
+              providerErrorDescription: text(cause?.error_description),
               err: cause?.err ?? error,
             },
             "auth_error",

@@ -30,6 +30,18 @@ export async function areUsersEmpty(): Promise<boolean> {
 }
 
 export async function signup(formData: FormData): Promise<SignupResult> {
+  // Everything is caught here: Next prints an error a server action throws,
+  // with the values of the failed statement, e-mail and password hash
+  // included (#2862).
+  try {
+    return await createAccount(formData);
+  } catch (err) {
+    authLogger.error({ event: "signup_failed", err }, "signup_failed");
+    return { success: false, error: "Sign-up failed. Please try again." };
+  }
+}
+
+async function createAccount(formData: FormData): Promise<SignupResult> {
   // Rate limit by IP — 10 attempts per minute
   const hdrs = await headers();
   const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
@@ -92,42 +104,35 @@ export async function signup(formData: FormData): Promise<SignupResult> {
 
   const passwordHash = await bcrypt.hash(password, 12);
 
-  // Caught here: Next prints an error a server action throws, with the values
-  // of the failed statement, e-mail and password hash included (#2862).
-  try {
-    return await db.transaction(async (tx) => {
-      const tenantId = resolveTenantId();
-      const existing = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
-        .limit(1);
+  return db.transaction(async (tx) => {
+    const tenantId = resolveTenantId();
+    const existing = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
+      .limit(1);
 
-      if (existing.length > 0) {
+    if (existing.length > 0) {
+      return {
+        success: false as const,
+        error: "An account with this email already exists",
+      };
+    }
+
+    // Re-check inside the transaction to close the TOCTOU window for admin bootstrap
+    if (role === "admin") {
+      const anyUser = await tx.select({ id: users.id }).from(users).limit(1);
+      if (anyUser.length > 0) {
         return {
           success: false as const,
-          error: "An account with this email already exists",
+          error: "Admin already bootstrapped",
         };
       }
+    }
 
-      // Re-check inside the transaction to close the TOCTOU window for admin bootstrap
-      if (role === "admin") {
-        const anyUser = await tx.select({ id: users.id }).from(users).limit(1);
-        if (anyUser.length > 0) {
-          return {
-            success: false as const,
-            error: "Admin already bootstrapped",
-          };
-        }
-      }
-
-      await tx
-        .insert(users)
-        .values({ name, email, passwordHash, role, tenantId });
-      return { success: true as const };
-    });
-  } catch (err) {
-    authLogger.error({ event: "signup_failed", err }, "signup_failed");
-    return { success: false, error: "Sign-up failed. Please try again." };
-  }
+    await tx
+      .insert(users)
+      .values({ name, email, passwordHash, role, tenantId });
+    return { success: true as const };
+  });
 }

@@ -190,7 +190,7 @@ export function redactString(text: string): string {
   return out;
 }
 
-const UNREADABLE = "[unreadable database error]";
+const UNREADABLE = "[unreadable error]";
 
 /** The error and its `cause` chain, each once. */
 function causeChain(error: unknown): object[] {
@@ -231,6 +231,14 @@ export function isFailedStatement(error: unknown): boolean {
  * failed statement in it (#2862): each becomes `Failed query: <sql>`. The
  * whole text is matched, so it also covers a wrapper that copied the message
  * and the flattened text of a cause chain. Fails closed.
+ *
+ * ponytail: the ceiling. A statement is found only in `error` and its `cause`
+ * chain. Its text copied out and logged without that chain still carries the
+ * parameters: `new Error("…" + e.message)` with no `cause`, `String(e)`,
+ * `JSON.stringify(e)`, `util.inspect(e)`, a plain `{ message, stack }`, an
+ * `AggregateError`'s own message, an error held in a class instance, and
+ * `{ ...e }` with `LOG_ANONYMIZE` off. So log the error object itself, or keep
+ * it as `cause`.
  */
 export function withoutStatementParams(error: unknown, text: string): string {
   try {

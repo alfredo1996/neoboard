@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { logRoute } from "@/lib/api/log-route";
+import { redactSecrets } from "@/lib/log-redact";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { metricsRegistry, resetMetrics } from "@/lib/metrics";
 
@@ -154,16 +155,23 @@ describe("logRoute", () => {
       vi.stubEnv("NODE_ENV", env);
       const err = new DrizzleQueryError(
         "select $1",
-        ["planted.zq9@example.test"],
+        ["planted.zq9@example.test", "Zq9-first-line\nparams: Zq9-second-line"],
         new Error("zq cause"),
       );
       const req = makeRequest("POST", "http://localhost/api/query");
       await expect(
         logRoute(req, "query", () => Promise.reject(err)),
       ).rejects.toBe(err);
-      const out = JSON.stringify(logged);
-      expect(out).not.toContain("planted.zq9");
-      expect(out).toContain("Failed query: select $1");
+      // What the logger's `formatters.log` writes, LOG_ANONYMIZE off and on.
+      for (const anonymize of [false, true]) {
+        const out = JSON.stringify(
+          logged.map((l) => redactSecrets(l.obj, { anonymize })),
+        );
+        expect(out).not.toContain("planted.zq9");
+        expect(out).not.toContain("Zq9-first");
+        expect(out).not.toContain("Zq9-second");
+        expect(out).toContain("Failed query: select $1");
+      }
       vi.unstubAllEnvs();
     },
   );

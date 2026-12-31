@@ -7,7 +7,11 @@ import {
   beforeEach,
   afterAll,
 } from "vitest";
-import { CallbackRouteError } from "@auth/core/errors";
+import {
+  CallbackRouteError,
+  CredentialsSignin,
+  JWTSessionError,
+} from "@auth/core/errors";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { redactSecrets } from "@/lib/log-redact";
 
@@ -855,5 +859,47 @@ describe("Auth.js errors (#2862)", () => {
     expect(JSON.stringify(redactSecrets(without.obj))).toContain(
       "no inner error",
     );
+  });
+});
+
+describe("Auth.js error lines (#2862)", () => {
+  const Wrapping = CallbackRouteError as unknown as new (
+    err: Error,
+    options: { provider: string },
+  ) => Error;
+
+  it("says why the identity provider refused, and nothing else of the cause", () => {
+    const body = {
+      error: "invalid_client",
+      error_description: "AADSTS7000215: Invalid client secret provided",
+      access_token: "zq-planted-token",
+      claims: { sub: "zq-planted-claim" },
+      params: ["zq-planted-parameter"],
+    };
+    // oauth4webapi's ResponseBodyError: the parsed body is its `cause`, which
+    // Auth.js spreads into its own.
+    const refused = Object.assign(
+      new Error("server responded with an error in the response body"),
+      { cause: body, error: body.error },
+    );
+    const before = loggedEvents.length;
+    captured.logger?.error(new Wrapping(refused, { provider: "sso-x" }));
+    const line = JSON.stringify(redactSecrets(loggedEvents[before].obj));
+    expect(loggedEvents[before].obj).toMatchObject({
+      provider: "sso-x",
+      providerError: "invalid_client",
+      providerErrorDescription: body.error_description,
+    });
+    expect(line).not.toContain("zq-planted");
+  });
+
+  it.each([
+    ["warn", new CredentialsSignin()],
+    ["warn", new JWTSessionError("bad token")],
+    ["error", new CallbackRouteError("broken")],
+  ])("logs at %s for %s", (level, error) => {
+    const before = loggedEvents.length;
+    captured.logger?.error(error);
+    expect(loggedEvents[before].level).toBe(level);
   });
 });

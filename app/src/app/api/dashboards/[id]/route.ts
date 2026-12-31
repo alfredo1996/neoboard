@@ -328,7 +328,9 @@ export async function PUT(
     // Answer the row as it is now: a save that landed since the access check
     // still makes a stale expectedVersion a conflict.
     if (Object.keys(updateData).length === 0) {
-      return answerUnchanged(id, tenantId, expectedVersion);
+      // Awaited: a bare return would leave the try, and Next would print the
+      // failed statement with its values (#2862).
+      return await answerUnchanged(id, tenantId, expectedVersion);
     }
 
     if (updateData.layoutJson) {

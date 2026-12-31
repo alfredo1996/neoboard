@@ -3,6 +3,7 @@ import {
   makeSelectChain as makeTrackedSelectChain,
   sqlValues,
 } from "@/__tests__/helpers/drizzle-mocks";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -208,18 +209,46 @@ describe("signup", () => {
     expect(res.success).toBe(true);
   });
 
-  it("answers a failed insert itself, so Next never prints it (#2862)", async () => {
-    process.env.REGISTRATION_ENABLED = "true";
-    mockDb.select.mockReturnValueOnce(makeSelectChain([{ id: "u1" }]));
-    mockDb.transaction.mockRejectedValueOnce(new Error("zq insert failed"));
-    const res = await signup(
-      makeForm({ name: "Bob", email: "bob@b.com", password: "bobpass12" }),
-    );
-    expect(res).toEqual({
-      success: false,
-      error: "Sign-up failed. Please try again.",
-    });
-  });
+  it.each([
+    [
+      "user count",
+      (err: Error) =>
+        mockDb.select.mockImplementationOnce(() => {
+          throw err;
+        }),
+    ],
+    [
+      "insert",
+      (err: Error) => {
+        mockDb.select.mockReturnValueOnce(makeSelectChain([{ id: "u1" }]));
+        mockDb.transaction.mockRejectedValueOnce(err);
+      },
+    ],
+  ])(
+    "answers a failed %s itself and logs the error object (#2862)",
+    async (_name, fail) => {
+      process.env.REGISTRATION_ENABLED = "true";
+      const { authLogger } = await import("@/lib/logger");
+      const logged = vi.spyOn(authLogger, "error").mockImplementation(() => {});
+      const err = new DrizzleQueryError(
+        "select $1",
+        ["zq9-planted"],
+        new Error("zq cause"),
+      );
+      fail(err);
+      const res = await signup(
+        makeForm({ name: "Bob", email: "bob@b.com", password: "bobpass12" }),
+      );
+      expect(res).toEqual({
+        success: false,
+        error: "Sign-up failed. Please try again.",
+      });
+      // The object itself: the logger reads the parameters off its shape.
+      expect(logged).toHaveBeenCalledOnce();
+      expect((logged.mock.calls[0][0] as { err: unknown }).err).toBe(err);
+      logged.mockRestore();
+    },
+  );
 
   it("returns error when email is already taken", async () => {
     process.env.REGISTRATION_ENABLED = "true";
