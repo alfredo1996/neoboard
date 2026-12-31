@@ -32,6 +32,8 @@ const ROUTE = join(APP_SRC, "app", "api", "admin", "rotate-key", "route.ts");
 const ENCRYPT_CALLS: Record<string, number> = {
   "app/api/connections/route.ts": 1,
   "app/api/connections/[id]/route.ts": 1,
+  // A first start's connection, in the same column (#2692).
+  "lib/auth/first-start.ts": 1,
   "app/api/model-provider/route.ts": 1,
   "app/api/sso-providers/route.ts": 2,
 };

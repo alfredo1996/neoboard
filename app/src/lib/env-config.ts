@@ -71,6 +71,12 @@ const ENV_VARS: EnvVar[] = [
   { key: "ADMIN_BOOTSTRAP_TOKEN", required: false },
   { key: "BOOTSTRAP_ADMIN_EMAIL", required: false },
   { key: "BOOTSTRAP_ADMIN_PASSWORD", required: false },
+  // One BOOTSTRAP_CONNECTION_<FIELD> per field follows the type; the
+  // connector declares those (lib/auth/first-start.ts), so they are not here.
+  { key: "BOOTSTRAP_CONNECTION_TYPE", required: false },
+  { key: "BOOTSTRAP_CONNECTION_NAME", required: false },
+  { key: "BOOTSTRAP_DASHBOARDS_DIR", required: false },
+  { key: "BOOTSTRAP_DASHBOARDS_PUBLIC", required: false },
 
   // ── Optional: Security ──
   { key: "FORCE_HTTPS", required: false },
