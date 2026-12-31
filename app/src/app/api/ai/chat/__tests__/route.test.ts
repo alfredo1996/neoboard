@@ -231,3 +231,45 @@ describe("POST /api/ai/chat and what it keeps and accepts (#2845)", () => {
     expect(m.complete).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/ai/chat: the model asked for (#2854)", () => {
+  const ticked = { id: "p", models: [{ id: "first" }, { id: "second" }] };
+  const used = () => m.complete.mock.calls[0][3] as string | undefined;
+
+  it.each([
+    ["a ticked one", "second", "second"],
+    ["none sent: the first ticked", undefined, "first"],
+  ])("uses %s", async (_n, model, want) => {
+    m.row.mockResolvedValue(ticked);
+    const res = await post(body(model ? { model } : {}));
+    expect(res.status).toBe(200);
+    expect(used()).toBe(want);
+  });
+
+  it("leaves the typed model when none is ticked", async () => {
+    m.row.mockResolvedValue({ id: "p", models: [] });
+    expect((await post(body())).status).toBe(200);
+    expect(used()).toBeUndefined();
+  });
+
+  it.each([
+    ["one that is not ticked", ticked.models],
+    ["any, with none ticked", []],
+  ])("refuses %s, and asks the provider nothing", async (_n, models) => {
+    m.row.mockResolvedValue({ id: "p", models });
+    const res = await post(body({ model: "third" }));
+    expect(res.status).toBe(400);
+    expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
+    expect(m.complete).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model ticked by another tenant only", async () => {
+    m.session.mockResolvedValue(session({ tenantId: "t-2" }));
+    m.row.mockImplementation(async (tenantId: string) =>
+      tenantId === "t-1" ? ticked : { id: "q", models: [{ id: "theirs" }] },
+    );
+    expect((await post(body({ model: "second" }))).status).toBe(400);
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(m.row.mock.calls.every(([t]) => t === "t-2")).toBe(true);
+  });
+});

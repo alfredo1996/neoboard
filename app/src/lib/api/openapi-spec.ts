@@ -1169,15 +1169,35 @@ const SPEC = {
         },
       },
     },
+    "/api/model-provider/models": {
+      get: {
+        tags: ["Settings"],
+        summary: "List the models the saved AI provider has",
+        description:
+          "Admin only (#2854). Asks the saved provider's endpoint, with the saved key, for its models, inside 15 seconds. " +
+          "An endpoint that cannot list (no `/models`, an error, no answer) answers an empty list. Nothing of the key is returned.",
+        responses: {
+          200: jsonResponse(
+            "`{ models }`",
+            "#/components/schemas/ModelProviderModels",
+          ),
+          400: R.badRequest,
+          401: R.unauthorized,
+          403: R.forbidden,
+          500: R.serverError,
+        },
+      },
+    },
     "/api/ai/generate-query": {
       get: {
         tags: ["Settings"],
         summary: "Whether the workspace has an AI provider saved",
         description:
-          "Any signed-in user (#2418). Yes or no, nothing else: the widget editor shows its chat only when it is yes (#2845).",
+          "Any signed-in user (#2418). Whether one is saved, and the models an admin ticked for the chat (#2854); nothing " +
+          "else of the provider. The widget editor shows its chat only when `available` is true (#2845).",
         responses: {
           200: jsonResponse(
-            "`{ available }`",
+            "`{ available, models }`",
             "#/components/schemas/GenerateQueryAvailable",
           ),
           401: R.unauthorized,
@@ -1233,7 +1253,8 @@ const SPEC = {
         description:
           "The widget editor's chat (#2845). Not for a reader. One request per question, with no earlier messages: the words, the " +
           "query in the editor, the names of the dashboard's filters and of the parameters its click actions and that query use (never their values) and the connection's model (never rows, " +
-          "credentials or hidden terms) go to the workspace's AI provider. Answers a chart type, one query and one line about " +
+          "credentials or hidden terms) go to the workspace's AI provider. `model` picks one of the ticked models; with none " +
+          "sent the first ticked answers, or the typed one when none is ticked. Answers a chart type, one query and one line about " +
           "it, or why it cannot. An answer that is not exactly that, names a chart the connection cannot draw or holds a " +
           "`$` parameter that is not one of the sent names is thrown away. Runs no user query and reads no rows. Shares the limit of 10 per user " +
           "per minute with the other AI routes. Writes one `query.generate` audit entry with the connection and chart type, " +
@@ -1245,7 +1266,7 @@ const SPEC = {
             "#/components/schemas/ChatAnswer",
           ),
           400: describeRefusal(
-            "Not a valid request (an empty or over-long sentence, a query over 8,000 characters, more than 100 filter names), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`) or `chart_not_written` (the chat does not write this chart type).",
+            "Not a valid request (an empty or over-long sentence, a query over 8,000 characters, more than 100 filter names), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`), `chart_not_written` (the chat does not write this chart type) or `model_not_offered` (`model` is not one of the ticked models).",
           ),
           401: R.unauthorized,
           403: R.forbidden,
@@ -3638,6 +3659,13 @@ const SPEC = {
             type: "string",
             description: "The model id, typed by the admin.",
           },
+          models: {
+            type: "array",
+            maxItems: 100,
+            description:
+              "The models ticked for the chat, the default first. Left out, the saved ones stay, unless `kind` or the `baseUrl` origin changed.",
+            items: { $ref: "#/components/schemas/AiModel" },
+          },
         },
       },
       ModelProvider: {
@@ -3648,6 +3676,10 @@ const SPEC = {
           kind: { type: "string", enum: ["anthropic", "openai-compatible"] },
           baseUrl: { type: "string", nullable: true },
           model: { type: "string" },
+          models: {
+            type: "array",
+            items: { $ref: "#/components/schemas/AiModel" },
+          },
           hasKey: { type: "boolean" },
           keyReadable: { type: "boolean" },
           updatedByName: { type: "string", nullable: true },
@@ -3681,7 +3713,30 @@ const SPEC = {
       GenerateQueryAvailable: {
         type: "object",
         required: ["available"],
-        properties: { available: { type: "boolean" } },
+        properties: {
+          available: { type: "boolean" },
+          models: {
+            type: "array",
+            description:
+              "The models the chat offers, the default first. Empty: the model typed in Settings.",
+            items: { $ref: "#/components/schemas/AiModel" },
+          },
+        },
+      },
+      AiModel: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "string" }, name: { type: "string" } },
+      },
+      ModelProviderModels: {
+        type: "object",
+        required: ["models"],
+        properties: {
+          models: {
+            type: "array",
+            items: { $ref: "#/components/schemas/AiModel" },
+          },
+        },
       },
       GenerateQueryRequest: {
         type: "object",
@@ -3708,6 +3763,10 @@ const SPEC = {
           chartType: {
             type: "string",
             description: "The widget's type now.",
+          },
+          model: {
+            type: "string",
+            description: "The id of one of the ticked models.",
           },
           picked: {
             type: "boolean",

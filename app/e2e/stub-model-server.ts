@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
  * It answers `POST /v1/chat/completions` from what the request says, so no
  * mode is shared between tests: the key `bad-key` gets 401, the model
  * `no-such-model` gets 404, anything else gets a one-word answer. It records
- * the last request so a spec can prove which key the app sent.
+ * the last request so a spec can prove which key the app sent. It also lists
+ * its models on `GET /v1/models` (#2854).
  */
 export interface StubModelServer {
   /** `http://127.0.0.1:<port>/v1`, the address a provider is saved with. */
@@ -58,6 +59,12 @@ const CHAT: Record<string, string> = {
   ),
 };
 
+const MODELS = [
+  { id: "stub-model" },
+  { id: "stub-large", name: "Stub Large" },
+  { id: "stub-mini" },
+];
+
 /** The question is the last line of what was sent. */
 function chatFor(body: string): string {
   const { messages } = JSON.parse(body) as {
@@ -86,6 +93,9 @@ export async function startStubModelServer(): Promise<StubModelServer> {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(json));
       };
+      if (req.method === "GET" && req.url === "/v1/models") {
+        return send(200, { object: "list", data: MODELS });
+      }
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
         return send(404, { error: { message: "not found" } });
       }

@@ -36,6 +36,7 @@ export async function GET() {
       kind: row.kind,
       baseUrl: row.baseUrl,
       model: row.model,
+      models: row.models,
       hasKey: row.credentialsEncrypted !== null,
       keyReadable,
       updatedByName: row.updatedByName,
@@ -47,7 +48,7 @@ export async function GET() {
 }
 
 /**
- * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model }
+ * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model, models? }
  * A blank key keeps the stored one, but only for the same kind and address origin: a saved key never
  * goes to a host the admin just typed in. Save does not wait on a passing Test.
  */
@@ -78,6 +79,10 @@ export async function PUT(request: Request) {
       baseUrl,
       credentialsEncrypted,
       model: body.model,
+      // Ticks belong to an endpoint. None sent: the saved ones stay (undefined
+      // is left out of the write), unless the endpoint changed.
+      models:
+        body.models ?? (stored && sameTarget(stored, body) ? undefined : []),
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read

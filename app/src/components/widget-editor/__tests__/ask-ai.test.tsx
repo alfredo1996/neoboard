@@ -260,3 +260,32 @@ describe("AskAi after the review (#2845)", () => {
     expect(box()).toHaveProperty("value", "half a question");
   });
 });
+
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => {};
+
+describe("AskAi: the model picker (#2854)", () => {
+  const TWO = [
+    { id: "m-a", name: "Model A" },
+    { id: "m-b", name: "m-b" },
+  ];
+  const picker = () => screen.queryByRole("combobox", { name: "Model" });
+
+  it.each([
+    ["none ticked", []],
+    ["one ticked", [TWO[0]]],
+  ])("has no picker with %s", (_n, models) => {
+    show({ models });
+    expect(picker()).toBeNull();
+  });
+
+  it("offers the ticked models by name and picks one", async () => {
+    const user = userEvent.setup();
+    const onPickModel = vi.fn();
+    show({ models: TWO, model: "m-a", onPickModel });
+    expect(picker()?.textContent).toContain("Model A");
+    await user.click(picker()!);
+    await user.click(screen.getByRole("option", { name: "m-b" }));
+    expect(onPickModel).toHaveBeenCalledWith("m-b");
+  });
+});

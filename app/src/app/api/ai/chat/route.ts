@@ -18,6 +18,7 @@ import {
   sentenceFailure,
   type Session,
 } from "@/lib/ai/sentence-route";
+import { getProviderRow } from "@/lib/ai/store";
 import { usableConnections } from "@/lib/ontology/concepts";
 import { getCompatibleChartTypes } from "@/lib/plugin/chart-helpers";
 
@@ -25,6 +26,8 @@ import { getCompatibleChartTypes } from "@/lib/plugin/chart-helpers";
 const MAX_QUERY = 8_000;
 
 const chatSchema = bodySchema.extend({
+  /** One of the ticked models (#2854); absent: the first ticked. */
+  model: z.string().min(1).max(200).optional(),
   /** The person picked `chartType`; the AI does not choose another. */
   picked: z.boolean(),
   /** The query in the editor, hand edits included. */
@@ -39,6 +42,23 @@ const chatSchema = bodySchema.extend({
     .max(100, "The dashboard has too many filter names to send.")
     .default([]),
 });
+
+/**
+ * The model that answers (#2854): the one asked for only if the tenant's admin
+ * ticked it, else the first ticked. None ticked: the typed one (undefined).
+ */
+async function chosenModel(tenantId: string, asked: string | undefined) {
+  const ticked = (await getProviderRow(tenantId))?.models ?? [];
+  const model = asked ?? ticked[0]?.id;
+  if (asked && !ticked.some((m) => m.id === asked)) {
+    return {
+      refused: refuse("BAD_REQUEST", "That model is not offered.", {
+        reason: "model_not_offered",
+      }),
+    };
+  }
+  return { model };
+}
 
 /** The chart types this connection's connector can feed. */
 async function chartsOf(session: Session, connectionId: string) {
@@ -67,6 +87,8 @@ export async function POST(request: Request) {
 
     const refused = await refusedCall(session);
     if (refused) return refused;
+    const chosen = await chosenModel(session.tenantId, body.model);
+    if (chosen.refused) return chosen.refused;
     const grounded = await sendableModel(session, connectionId);
     if (grounded.refused) return grounded.refused;
     const { model } = grounded;
@@ -74,17 +96,18 @@ export async function POST(request: Request) {
     // The type the widget has is always one the answer may keep.
     const kept = picked || query ? [chartType] : [];
 
+    const prompt = buildChatPrompt(model, {
+      sentence,
+      chart: chartType,
+      picked,
+      query,
+      charts,
+      filters,
+    });
     const answer = await askProvider(
       request,
       session,
-      buildChatPrompt(model, {
-        sentence,
-        chart: chartType,
-        picked,
-        query,
-        charts,
-        filters,
-      }),
+      { ...prompt, model: chosen.model },
       { connectionId, chartType: kept[0] ?? "any" },
     );
     const read = readChatAnswer(answer, {

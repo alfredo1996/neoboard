@@ -26,12 +26,14 @@ import {
   keyHelp,
   keepsSavedKey,
   kindInfo,
+  savedEndpoint,
   toBody,
   validate,
   type Draft,
   type Kind,
   type ProviderData,
 } from "./fields";
+import { ModelTicks } from "./model-ticks";
 
 type TestState =
   | { state: "idle" }
@@ -91,6 +93,7 @@ export default function ModelProviderPage() {
       baseUrl: same ? (data.baseUrl ?? "") : "",
       apiKey: "",
       model: same ? data.model : "",
+      models: same ? (data.models ?? []) : [],
     });
     resetTest();
   }
@@ -121,14 +124,18 @@ export default function ModelProviderPage() {
   }
 
   async function save() {
-    if (!draft) return;
+    if (!data || !draft) return;
     const sent = draft;
     setSaving(true);
     try {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
-        body: JSON.stringify(toBody(draft)),
+        // Ticks belong to the endpoint they were loaded from.
+        body: JSON.stringify({
+          ...toBody(draft),
+          models: savedEndpoint(data, draft) ? draft.models : [],
+        }),
       });
       await unwrapResponse(res);
       const fresh = await unwrapResponse<ProviderData>(
@@ -395,6 +402,16 @@ export default function ModelProviderPage() {
                 onChange={(e) => edit({ model: e.target.value })}
               />
             </Field>
+            {data.configured && savedEndpoint(data, draft) && (
+              <ModelTicks
+                key={`${data.kind} ${data.baseUrl}`}
+                ticked={draft.models}
+                unsaved={
+                  draft.apiKey !== "" || draft.baseUrl !== (data.baseUrl ?? "")
+                }
+                onChange={(models) => edit({ models })}
+              />
+            )}
             {testResult()}
           </SettingsSection>
         </form>

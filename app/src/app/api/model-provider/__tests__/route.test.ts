@@ -257,3 +257,46 @@ describe("DELETE", () => {
     });
   });
 });
+
+describe("the ticked models (#2854)", () => {
+  const TICKED = [{ id: "b" }, { id: "a", name: "Model A" }];
+  const body = (over: Record<string, unknown> = {}) => ({
+    kind: "anthropic",
+    model: "claude-x",
+    ...over,
+  });
+
+  it("saves them in the order ticked, one of each", async () => {
+    mockGetRow.mockResolvedValue(stored());
+    const res = await put(body({ models: [...TICKED, { id: "b" }] }));
+    expect(res.status).toBe(200);
+    expect(upserted.values?.models).toEqual(TICKED);
+    expect(upserted.set?.models).toEqual(TICKED);
+  });
+
+  it.each([[[{ id: 5 }]], [["a"]], [[{ id: "" }]], ["a"]])(
+    "refuses %j",
+    async (models) => {
+      mockGetRow.mockResolvedValue(stored());
+      expect((await put(body({ models }))).status).toBe(400);
+      expect(upserted.values).toBeUndefined();
+    },
+  );
+
+  it("keeps the saved ticks when none are sent, for the same endpoint only", async () => {
+    mockGetRow.mockResolvedValue(stored({ models: TICKED }));
+    await put(body());
+    expect(upserted.set?.models).toBeUndefined();
+    await put({
+      kind: "openai-compatible",
+      baseUrl: "http://other.example/v1",
+      model: "m",
+    });
+    expect(upserted.set?.models).toEqual([]);
+  });
+
+  it("answers them to the admin", async () => {
+    mockGetRow.mockResolvedValue(stored({ models: TICKED }));
+    expect((await (await GET()).json()).data.models).toEqual(TICKED);
+  });
+});

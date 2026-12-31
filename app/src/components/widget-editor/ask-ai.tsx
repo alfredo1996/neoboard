@@ -2,7 +2,15 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
-import { Button, ChoiceChips } from "@neoboard/components";
+import {
+  Button,
+  ChoiceChips,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@neoboard/components";
 import {
   useWidgetEditorStore,
   type ChatTurn,
@@ -25,6 +33,10 @@ export interface AskAiProps {
   readonly chartType: string;
   /** Shorter conversation, under the Widget Library's template fields. */
   readonly compact?: boolean;
+  /** The ticked models; a picker shows with more than one (#2854). */
+  readonly models?: readonly { id: string; name: string }[];
+  readonly model?: string;
+  readonly onPickModel?: (id: string) => void;
   readonly onSend: (words: string) => void;
   readonly onStop: () => void;
   readonly onAskAgain: (turn: ChatTurn) => void;
@@ -298,6 +310,23 @@ export function AskAi(props: AskAiProps) {
             send();
           }}
         />
+        {props.models && props.models.length > 1 && (
+          <Select value={props.model} onValueChange={props.onPickModel}>
+            <SelectTrigger
+              aria-label="Model"
+              className="h-9 w-auto max-w-[11rem] shrink-0 gap-1 text-xs [&>span]:truncate"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {props.models.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         {pending ? (
           <Button
             type="button"

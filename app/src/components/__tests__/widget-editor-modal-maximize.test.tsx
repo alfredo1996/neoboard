@@ -375,6 +375,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 // The editor asks whether a provider is saved: none, unless a test says so.
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
+  useOfferedModels: () => ({ data: [], refetch: vi.fn() }),
   generateQuery: vi.fn(),
   askChart: chatMock.ask,
   tooLargeMessage: (n: number) => `${n.toLocaleString("en-US")} terms`,

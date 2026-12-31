@@ -198,6 +198,7 @@ describe("AI provider page", () => {
       kind: "anthropic",
       apiKey: "",
       model: "claude-y",
+      models: [],
     });
     expect(screen.getByLabelText("Model")).toHaveValue("claude-y");
   });
@@ -323,5 +324,99 @@ describe("AI provider page", () => {
     stub({ ...SAVED, keyReadable: false });
     await loaded();
     expect(screen.getByRole("alert")).toHaveTextContent(/can't be read/);
+  });
+});
+
+describe("the models offered in the chat (#2854)", () => {
+  const LIST = [{ id: "m-a", name: "Model A" }, { id: "m-b" }];
+  const CANNOT =
+    "This endpoint does not list its models. The model above is used.";
+  function withList(models: unknown, saved: object = SAVED) {
+    const calls = stub(saved);
+    const base = global.fetch;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) =>
+      url.endsWith("/models") ? envelope({ models }) : base(url, init),
+    ) as never;
+    return calls;
+  }
+  const load = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Load models" }));
+  const tick = (name: string) =>
+    fireEvent.click(screen.getByRole("checkbox", { name }));
+  const save = () =>
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+
+  it("shows the ticks after Load models and saves them in the order ticked", async () => {
+    const calls = withList(LIST);
+    await loaded();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    load();
+    await screen.findByRole("checkbox", { name: "Model A" });
+    tick("m-b");
+    tick("Model A");
+    // The first ticked is the default.
+    expect(
+      within(screen.getByRole("listitem", { name: "m-b" })).getByText(
+        "Default",
+      ),
+    ).toBeInTheDocument();
+    save();
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body?.models).toEqual([
+        { id: "m-b" },
+        { id: "m-a", name: "Model A" },
+      ]),
+    );
+  });
+
+  it("shows the saved ticks before any load, and unticking makes Save ready", async () => {
+    const calls = withList(LIST, { ...SAVED, models: [{ id: "gone" }] });
+    await loaded();
+    expect(screen.getByRole("checkbox", { name: "gone" })).toBeChecked();
+    tick("gone");
+    save();
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body?.models).toEqual([]),
+    );
+  });
+
+  it("says so when the endpoint cannot list", async () => {
+    withList([]);
+    await loaded();
+    load();
+    expect(await screen.findByText(CANNOT)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("does not claim the typed model is used while ticks stand", async () => {
+    withList([], { ...SAVED, models: [{ id: "m-b" }] });
+    await loaded();
+    load();
+    expect(
+      await screen.findByText(/did not list its models just now/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(CANNOT)).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "m-b" })).toBeChecked();
+  });
+
+  it("asks for a save first when the endpoint on the form is not the saved one", async () => {
+    const calls = withList(LIST, { ...SAVED, models: [{ id: "m-b" }] });
+    await loaded();
+    type(/API key/, "another-key");
+    expect(screen.getByRole("button", { name: "Load models" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    type("Address", "http://localhost:11434/v1");
+    type("Model", "qwen");
+    save();
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body?.models).toEqual([]),
+    );
+  });
+
+  it("has nothing to load before a provider is saved", async () => {
+    withList(LIST, NOT_SET);
+    await loaded();
+    expect(screen.queryByRole("button", { name: "Load models" })).toBeNull();
   });
 });

@@ -12,11 +12,21 @@ import {
   sentenceFailure,
 } from "@/lib/ai/sentence-route";
 
-/** GET: is a provider saved? Yes or no, for any signed-in user. */
+/**
+ * GET: is a provider saved, and which models does the chat offer (#2854)? For
+ * any signed-in user; nothing else of the provider.
+ */
 export async function GET() {
   try {
     const { tenantId } = await requireSession();
-    return apiSuccess({ available: !!(await getProviderRow(tenantId)) });
+    const row = await getProviderRow(tenantId);
+    return apiSuccess({
+      available: !!row,
+      models: (row?.models ?? []).map(({ id, name }) => ({
+        id,
+        name: name ?? id,
+      })),
+    });
   } catch (e) {
     return handleRouteError(e);
   }

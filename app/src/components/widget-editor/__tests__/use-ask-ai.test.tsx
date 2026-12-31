@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 const askChart = vi.hoisted(() => vi.fn());
+const offered = vi.hoisted(() => ({
+  models: [] as { id: string; name: string }[],
+  refetch: vi.fn(),
+}));
 vi.mock("@/hooks/use-generate-query", () => ({
+  useOfferedModels: () => ({ data: offered.models, refetch: offered.refetch }),
   askChart,
   DescribeError: class extends Error {
     constructor(
@@ -55,6 +60,8 @@ const lastReply = () => useWidgetEditorStore.getState().chat.at(-1)?.reply;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  offered.models = [];
+  localStorage.clear();
   useWidgetEditorStore.getState().resetForAdd();
   useWidgetEditorStore.getState().setQuery("RETURN 0");
 });
@@ -256,5 +263,71 @@ describe("useAskAi (#2845)", () => {
     );
     expect(useWidgetEditorStore.getState().chat).toHaveLength(1);
     expect(askChart.mock.calls.at(-1)?.[0].sentence).toBe("one");
+  });
+});
+
+describe("useAskAi: the model that is asked (#2854)", () => {
+  const TWO = [
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ];
+  const sent = () => askChart.mock.calls.at(-1)?.[0].model;
+  // Braces: a returned mock would be run as the test's teardown.
+  beforeEach(() => {
+    askChart.mockResolvedValue({ cannot: "no" });
+  });
+
+  it("sends the first ticked until another is picked, and remembers it", async () => {
+    offered.models = TWO;
+    const first = hook();
+    await act(async () => first.result.current.ask("one"));
+    expect(sent()).toBe("a");
+    act(() => first.result.current.pickModel("b"));
+    await act(async () => first.result.current.ask("two"));
+    expect(sent()).toBe("b");
+    first.unmount();
+
+    // A new editor, as after a reload.
+    const again = hook();
+    expect(again.result.current.model).toBe("b");
+  });
+
+  it.each([
+    ["a remembered one no longer ticked", TWO, "a"],
+    ["one ticked: the server's default", [TWO[0]], undefined],
+    ["none ticked", [], undefined],
+  ])("%s", async (_n, models, want) => {
+    localStorage.setItem("neoboard-ai-model", "gone");
+    offered.models = models;
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(sent()).toBe(want);
+  });
+
+  it("asks for the list again when the model is refused", async () => {
+    askChart.mockRejectedValue(
+      new DescribeError("That model is gone.", "model_not_offered"),
+    );
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(offered.refetch).toHaveBeenCalled();
+  });
+
+  it("still picks a model when the browser keeps nothing", async () => {
+    const denied = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    const get = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(denied);
+    const set = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(denied);
+    offered.models = TWO;
+    const { result } = hook();
+    act(() => result.current.pickModel("b"));
+    expect(result.current.model).toBe("b");
+    get.mockRestore();
+    set.mockRestore();
   });
 });

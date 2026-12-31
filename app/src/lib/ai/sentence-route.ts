@@ -136,14 +136,14 @@ export async function sendableModel(session: Session, connectionId: string) {
 export async function askProvider(
   request: Request,
   { tenantId, userId }: Session,
-  { system, prompt }: { system: string; prompt: string },
+  { system, prompt, model }: { system: string; prompt: string; model?: string },
   details: { connectionId: string; chartType: string; as?: "picks" },
 ): Promise<string> {
   const timeout = AbortSignal.timeout(GENERATE_TIMEOUT_MS);
   const signal = request.signal
     ? AbortSignal.any([request.signal, timeout])
     : timeout;
-  const answer = await complete(system, prompt, signal);
+  const answer = await complete(system, prompt, signal, model);
   auditRequest(request, {
     tenantId,
     userId,

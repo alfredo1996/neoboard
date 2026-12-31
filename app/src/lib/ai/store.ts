@@ -41,6 +41,18 @@ export const providerBodySchema = z
     baseUrl: z.string().trim().optional(),
     apiKey: z.string().optional(),
     model: z.string().trim().min(1, "Enter the model id."),
+    /** The ticked models, the default first (#2854). Absent: left as saved. */
+    models: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(200),
+          name: z.string().max(200).optional(),
+        }),
+      )
+      .max(100, "Tick at most 100 models.")
+      // One tick each, where it was first ticked.
+      .transform((list) => [...new Map(list.map((m) => [m.id, m])).values()])
+      .optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind !== "openai-compatible") return;
@@ -69,6 +81,7 @@ export async function getProviderRow(tenantId: string) {
       baseUrl: modelProviders.baseUrl,
       credentialsEncrypted: modelProviders.credentialsEncrypted,
       model: modelProviders.model,
+      models: modelProviders.models,
       updatedAt: modelProviders.updatedAt,
       updatedByName: users.name,
     })
@@ -132,11 +145,13 @@ export async function toConfig(c: {
  * (#2418) owns the signal and its deadline. Throws
  * `ModelProviderNotConfiguredError` when nothing is saved and `ProviderError`
  * (code `auth`, `model`, `unreachable`, `timeout`, ...) when the provider fails.
+ * `model` replaces the typed one: the caller has checked it is a ticked one.
  */
 export async function complete(
   system: string,
   prompt: string,
   signal: AbortSignal,
+  model?: string,
 ): Promise<string> {
   const { tenantId } = await requireSession();
   const row = await getProviderRow(tenantId);
@@ -145,7 +160,7 @@ export async function complete(
     kind: row.kind,
     baseUrl: row.baseUrl,
     apiKey: decryptKey(row.credentialsEncrypted),
-    model: row.model,
+    model: model ?? row.model,
   });
   return completeWith(
     config,

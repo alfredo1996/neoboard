@@ -7,6 +7,7 @@ import {
   DescribeError,
   fillPicks,
   useDescribeAvailable,
+  useOfferedModels,
 } from "../use-generate-query";
 
 const answer = (available: boolean) =>
@@ -202,5 +203,27 @@ describe("a refusal that can never succeed (#2845)", () => {
     ["rate_limited", false],
   ])("%s: %s", async (reason, final) => {
     expect(await fail(400, { details: { reason } })).toMatchObject({ final });
+  });
+});
+
+describe("useOfferedModels (#2854)", () => {
+  it("reads the ticked models from the same answer as the yes or no", async () => {
+    const data = { available: true, models: [{ id: "a", name: "A" }] };
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data, error: null, meta: null })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => [useDescribeAvailable(), useOfferedModels()] as const,
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current[1].data).toEqual(data.models));
+    expect(result.current[0].data).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
