@@ -317,6 +317,24 @@ describe("AskAi: the Summarise button (#2852)", () => {
     expect(button()).toBeNull();
   });
 
+  it("says beside the button that a press sends rows", () => {
+    show({ turns: [turn(drawn())], summaries: true, canSummarise: true });
+    const line = screen.getByText("Sends up to 200 rows to your AI provider", {
+      exact: true,
+    });
+    expect(button()!.getAttribute("aria-describedby")).toBe(line.id);
+    expect(line.id).not.toBe("");
+  });
+
+  it("says once that summaries are off, after a press found them off", () => {
+    const failed = {
+      ...turn(drawn()),
+      summary: { kind: "failed" as const, message: OFF },
+    };
+    show({ turns: [failed], summaries: false, canSummarise: true });
+    expect(screen.getAllByText(OFF)).toHaveLength(1);
+  });
+
   it.each<[string, Partial<AskAiProps>]>([
     ["no answer about the switch", { canSummarise: true }],
     ["rows that are not current", { summaries: true, canSummarise: false }],

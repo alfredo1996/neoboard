@@ -5,6 +5,7 @@ import type { BuilderPicks } from "@neoboard/connection";
 import type { MisfitReason } from "@/lib/ai/fill-picks";
 import { unwrapResponse } from "@/lib/api/api-client";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
+import { SUMMARIES_OFF } from "@/lib/ai/summary";
 
 const URL = "/api/ai/generate-query";
 const FILL_URL = "/api/ai/fill-picks";
@@ -111,7 +112,9 @@ function messageFor(
     case "model_not_offered":
       return "That model is no longer offered. Ask again.";
     case "summaries_off":
-      return "Summaries are off. An admin can turn them on in Settings → AI provider.";
+      return SUMMARIES_OFF;
+    case "too_wide":
+      return "This result is too wide to summarise.";
     case "query_failed":
       return "The query could not be run, so nothing was sent.";
     case "no_rows":

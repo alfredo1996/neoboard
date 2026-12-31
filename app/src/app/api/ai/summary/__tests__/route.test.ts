@@ -78,6 +78,14 @@ const logged = () =>
     )
     .join("\n");
 const reasonOf = async (res: Response) => (await res.json()).error.details;
+/** `complete()` for a request that carries rows: it says so, then answers. */
+const answering =
+  (answer: string | Error) =>
+  async (...args: unknown[]) => {
+    (args[4] as () => void)();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
 let n = 0;
 const session = (over: Record<string, unknown> = {}) => ({
   userId: `u-${++n}`,
@@ -91,7 +99,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   // A new user per test: the rate limiter is per user and lives in the module.
   m.session.mockReset().mockResolvedValue(session());
-  m.row.mockResolvedValue({ id: "p", allowSummaries: true, models: [] });
+  // Another tenant's row has the switch off.
+  m.row.mockImplementation(async (tenantId: string) => ({
+    id: "p",
+    allowSummaries: tenantId === "t-1",
+    models: [],
+  }));
   m.connections.mockResolvedValue([
     {
       id: "c1",
@@ -100,7 +113,9 @@ beforeEach(() => {
     },
   ]);
   m.execute.mockResolvedValue({ data: people(37), truncated: false });
-  m.complete.mockResolvedValue("  Thirty-seven people ANSWER-SECRET.\n");
+  m.complete.mockImplementation(
+    answering("  Thirty-seven people ANSWER-SECRET.\n"),
+  );
 });
 
 function refusedBeforeAnything() {
@@ -165,7 +180,9 @@ describe("POST /api/ai/summary", () => {
   });
 
   it("audits a request the provider then fails, since the rows left", async () => {
-    m.complete.mockRejectedValue(new ProviderError("unreachable", "down"));
+    m.complete.mockImplementation(
+      answering(new ProviderError("unreachable", "down")),
+    );
     const res = await post(body());
     expect(res.status).toBe(502);
     expect(m.audit).toHaveBeenCalledTimes(1);
@@ -261,18 +278,62 @@ describe("POST /api/ai/summary", () => {
   });
 
   it("throws away an empty answer", async () => {
-    m.complete.mockResolvedValue("  \n ");
+    m.complete.mockImplementation(answering("  \n "));
     const res = await post(body());
     expect(res.status).toBe(422);
     expect(await reasonOf(res)).toEqual({ reason: "no_summary" });
   });
 
   it("answers and logs an unexpected error without its words", async () => {
-    m.complete.mockRejectedValue(new Error("ROW-SECRET-0"));
+    m.complete.mockImplementation(answering(new Error("ROW-SECRET-0")));
     const res = await post(body());
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("SECRET");
     expect(logged()).toContain("Summary failed");
     expect(logged()).not.toContain("ROW-SECRET");
+  });
+});
+
+describe("POST /api/ai/summary: what the run gives (#2852)", () => {
+  const request = (signal: AbortSignal) =>
+    Object.assign(makeRequest(body(), "http://localhost/api/ai/summary"), {
+      signal,
+    });
+
+  it("says cut when the connector's own cap was smaller", async () => {
+    m.execute.mockResolvedValue({ data: people(100), truncated: true });
+    const res = await post(body());
+    expect((await res.json()).data).toMatchObject({ sent: 100, cut: true });
+    expect(sent()).toContain("the first 100 of the result");
+  });
+
+  it("gives the query the browser's abort signal, and answers 499 once it has gone", async () => {
+    const ctl = new AbortController();
+    let given: AbortSignal | undefined;
+    m.execute.mockImplementation(async (...args: unknown[]) => {
+      given = (args[3] as { signal?: AbortSignal }).signal;
+      ctl.abort();
+      throw new Error("cancelled");
+    });
+    const res = await POST(request(ctl.signal));
+    expect(given).toBe(ctl.signal);
+    expect(res.status).toBe(499);
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a result too wide to send, and nothing leaves", async () => {
+    const row = Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [`c${i}`, "x".repeat(200)]),
+    );
+    m.execute.mockResolvedValue({
+      data: Array.from({ length: 200 }, () => row),
+      truncated: false,
+    });
+    const res = await post(body());
+    expect(res.status).toBe(422);
+    expect(await reasonOf(res)).toEqual({ reason: "too_wide" });
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
   });
 });

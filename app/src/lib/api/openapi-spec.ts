@@ -1299,7 +1299,7 @@ const SPEC = {
           "The editor chat's Summarise button (#2852), the one AI route that sends rows. Not for a reader, and only while an " +
           "admin has set `allowSummaries` on the provider. The server runs `query` itself, read-only, on a connection the " +
           "caller can use, and sends the question, the column names and at most the first 200 rows, each value cut at 200 " +
-          "characters. It takes no rows from the request. Shares the limit of 10 per user per minute with the other AI " +
+          "characters, and at most 100,000 characters of columns and rows in all. It takes no rows from the request. Shares the limit of 10 per user per minute with the other AI " +
           "routes, and gives the provider 60 seconds. Writes one `query.generate` audit entry (`as: summary`) before the " +
           "rows are sent, with the connection and chart type, never rows, words or the query.",
         requestBody: jsonBody("#/components/schemas/SummaryRequest"),
@@ -1318,7 +1318,7 @@ const SPEC = {
           404: R.notFound,
           413: R.tooLarge,
           422: describeRefusal(
-            "`error.details.reason` is `query_failed` or `no_rows` (nothing was sent), or `no_summary` (the provider answered nothing).",
+            "`error.details.reason` is `query_failed`, `no_rows` or `too_wide` (nothing was sent), or `no_summary` (the provider answered nothing).",
           ),
           502: describeRefusal(
             "`error.details.reason` is `provider`: the provider failed; `error.details.code` is its error code, never its text.",
@@ -3705,7 +3705,7 @@ const SPEC = {
           allowSummaries: {
             type: "boolean",
             description:
-              "Allow `/api/ai/summary` to send rows of results (#2852). Off on a new provider. Left out, the saved value stays, unless `kind` or the `baseUrl` origin changed, which turns it off.",
+              "Allow `/api/ai/summary` to send rows of results (#2852). Off on a new provider. Left out, the saved value stays. A change of `kind` or of any part of `baseUrl` turns it off, whatever is sent.",
           },
           models: {
             type: "array",

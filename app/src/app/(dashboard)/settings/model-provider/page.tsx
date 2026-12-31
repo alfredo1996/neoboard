@@ -131,16 +131,23 @@ export default function ModelProviderPage() {
   async function save() {
     if (!data || !draft) return;
     const sent = draft;
+    // Only a flipped switch is sent: another admin may have turned it off since
+    // this page loaded, and a save of something else must not turn it on again.
+    const flipped =
+      data.configured &&
+      savedEndpoint(data, draft) &&
+      draft.allowSummaries !== !!data.allowSummaries;
     setSaving(true);
     try {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
         // Ticks and the switch belong to the endpoint they were loaded from.
+        // The server leaves a switch it is not sent as saved.
         body: JSON.stringify({
           ...toBody(draft),
           models: savedEndpoint(data, draft) ? draft.models : [],
-          allowSummaries: !!savedEndpoint(data, draft) && draft.allowSummaries,
+          ...(flipped && { allowSummaries: draft.allowSummaries }),
         }),
       });
       await unwrapResponse(res);
@@ -149,8 +156,16 @@ export default function ModelProviderPage() {
       );
       setData(fresh);
       if (sent.apiKey) setKeySaves((n) => n + 1);
-      // Edits typed while the save ran are kept.
-      setDraft((d) => (d === sent ? draftFrom(fresh) : d));
+      // Edits typed while the save ran are kept. A switch left alone follows
+      // the saved one, or the next save would send the old value as a flip.
+      setDraft((d) => {
+        if (d === sent) return draftFrom(fresh);
+        if (d?.allowSummaries !== sent.allowSummaries) return d;
+        return {
+          ...d,
+          allowSummaries: fresh.configured && !!fresh.allowSummaries,
+        };
+      });
       resetTest();
       toast({ title: "Saved. AI features are on." });
     } catch (e) {

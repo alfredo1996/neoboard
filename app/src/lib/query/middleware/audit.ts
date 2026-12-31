@@ -1,3 +1,4 @@
+import { ConnectorError } from "@neoboard/connection";
 import { queryLogger } from "@/lib/logger";
 import type {
   QueryContext,
@@ -92,8 +93,9 @@ export const auditMiddleware: QueryMiddlewareFn = async (ctx, next) => {
         // Use pino's `err` key so stdSerializers picks it up and
         // serializes message + stack + code properly for Fluentd/ELK.
         // Not where rows are to be sent on (#2852): a database's words can
-        // quote one, and the code below still says what kind of failure.
+        // quote one, and `errorType` still says what kind of failure.
         err: errorOf(ctx, err),
+        errorType: err instanceof ConnectorError ? err.type : undefined,
         // Machine-readable error type for filtering/alerting
         errorCode: errorCodeOf(err, ctx.signal?.aborted === true),
       },

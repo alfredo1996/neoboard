@@ -154,7 +154,8 @@ export async function sendableModel(session: Session, connectionId: string) {
 /**
  * One completion and its audit row: who and on what, never the sentence, the
  * prompt or the answer. A summary carries rows (#2852), so its row is written
- * before they leave: a provider that fails has still been sent them.
+ * before they leave: a provider that fails has still been sent them. `complete`
+ * calls for it only once the switch has let them go.
  */
 export async function askProvider(
   request: Request,
@@ -179,9 +180,15 @@ export async function askProvider(
       resourceId: details.connectionId,
       details,
     });
-  if (details.as === "summary") audit();
-  const answer = await complete(system, prompt, signal, model);
-  if (details.as !== "summary") audit();
+  const carriesRows = details.as === "summary";
+  const answer = await complete(
+    system,
+    prompt,
+    signal,
+    model,
+    carriesRows ? audit : undefined,
+  );
+  if (!carriesRows) audit();
   return answer;
 }
 

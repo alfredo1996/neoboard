@@ -16,6 +16,7 @@ import { ProviderError } from "@/lib/ai/provider";
 import {
   getProviderRow,
   ModelProviderNotConfiguredError,
+  SummariesOffError,
 } from "@/lib/ai/store";
 import { buildSummaryPrompt, MAX_SUMMARY_ROWS } from "@/lib/ai/summary";
 import { usableConnections } from "@/lib/ontology/concepts";
@@ -71,12 +72,16 @@ async function rowsOf(
 function withoutWords(e: unknown): never {
   if (
     e instanceof ProviderError ||
-    e instanceof ModelProviderNotConfiguredError
+    e instanceof ModelProviderNotConfiguredError ||
+    e instanceof SummariesOffError
   ) {
     throw e;
   }
   throw new Error("Summary failed");
 }
+
+const switchedOff = () =>
+  refuse("FORBIDDEN", "Summaries are off.", { reason: "summaries_off" });
 
 /**
  * POST: a question and its query in; a few sentences on the rows out (#2852).
@@ -92,11 +97,8 @@ export async function POST(request: Request) {
     const refused = await refusedCall(session);
     if (refused) return refused;
     const row = await getProviderRow(session.tenantId);
-    if (!row?.allowSummaries) {
-      return refuse("FORBIDDEN", "Summaries are off.", {
-        reason: "summaries_off",
-      });
-    }
+    // So that nothing runs for nothing. `complete` reads it again to send.
+    if (!row?.allowSummaries) return switchedOff();
     const chosen = chosenModel(row.models ?? [], body.model);
     if (chosen.refused) return chosen.refused;
     const [connection] = await usableConnections(session, [connectionId]);
@@ -118,6 +120,11 @@ export async function POST(request: Request) {
         reason: "no_rows",
       });
     }
+    if (prompt === "too_wide") {
+      return refuse("QUERY_ERROR", "The result is too wide to send.", {
+        reason: "too_wide",
+      });
+    }
     const { system, sent, cut, cellsCut } = prompt;
     const answer = await askProvider(
       request,
@@ -133,6 +140,8 @@ export async function POST(request: Request) {
     }
     return apiSuccess({ summary, sent, cut, cellsCut });
   } catch (e) {
+    // Turned off while the query ran.
+    if (e instanceof SummariesOffError) return switchedOff();
     return sentenceFailure(request, e);
   }
 }

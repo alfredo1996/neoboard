@@ -26,6 +26,14 @@ export class ModelProviderNotConfiguredError extends Error {
   }
 }
 
+/** Thrown when rows would go to a provider whose switch is off (#2852). */
+export class SummariesOffError extends Error {
+  constructor() {
+    super("Summaries are off.");
+    this.name = "SummariesOffError";
+  }
+}
+
 /** The address is stored and returned in clear, so no user:pass@ in it. */
 function hasCredentials(url: string): boolean {
   try {
@@ -157,22 +165,33 @@ export async function toConfig(c: {
  * `ModelProviderNotConfiguredError` when nothing is saved and `ProviderError`
  * (code `auth`, `model`, `unreachable`, `timeout`, ...) when the provider fails.
  * `model` replaces the typed one: the caller has checked it is a ticked one.
+ *
+ * `sendingRows` marks a request that carries rows of data (#2852): it goes only
+ * if the very row it is sent with allows summaries, and it is called once, when
+ * nothing but the send is left.
  */
 export async function complete(
   system: string,
   prompt: string,
   signal: AbortSignal,
   model?: string,
+  sendingRows?: () => void,
 ): Promise<string> {
   const { tenantId } = await requireSession();
   const row = await getProviderRow(tenantId);
   if (!row) throw new ModelProviderNotConfiguredError();
+  if (sendingRows && !row.allowSummaries) throw new SummariesOffError();
   const config = await toConfig({
     kind: row.kind,
     baseUrl: row.baseUrl,
     apiKey: decryptKey(row.credentialsEncrypted),
     model: model ?? row.model,
   });
+  if (sendingRows) {
+    // A cancelled request sends nothing, so it must not say it did.
+    signal.throwIfAborted();
+    sendingRows();
+  }
   return completeWith(
     config,
     { system, prompt, maxTokens: COMPLETE_MAX_TOKENS },

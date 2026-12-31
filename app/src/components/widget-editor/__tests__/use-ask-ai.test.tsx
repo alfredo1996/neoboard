@@ -39,7 +39,9 @@ import { useAskAi } from "../use-ask-ai";
 const ANSWER = { chart: "table", query: "RETURN 1", says: "One.", terms: [] };
 const adoptRun = vi.fn();
 
-function hook(database = "") {
+type Build = Parameters<typeof useAskAi>[0]["buildRunInput"];
+
+function hook(database = "", build?: Build) {
   return renderHook(
     ({ id, open }) =>
       useAskAi({
@@ -49,7 +51,7 @@ function hook(database = "") {
         filters: ["year", "not a name"],
         paramValues: {},
         feedable: ["table", "bar"],
-        buildRunInput: (query) => ({ connectionId: id, query }),
+        buildRunInput: build ?? ((query) => ({ connectionId: id, query })),
         adoptRun,
       }),
     { initialProps: { id: "c1", open: true } },
@@ -361,10 +363,10 @@ describe("useAskAi: Summarise (#2852)", () => {
   };
   const summaryOf = () => editor().chat.at(-1)?.summary;
 
-  async function drawnTurn() {
+  async function drawnTurn(build?: Build) {
     askChart.mockResolvedValue(ANSWER);
     mutate.mockImplementation((_i, o) => o.onSuccess({ data: [{ n: 1 }] }));
-    const view = hook();
+    const view = hook("", build);
     await act(async () => view.result.current.ask("how many"));
     return view;
   }
@@ -399,6 +401,59 @@ describe("useAskAi: Summarise (#2852)", () => {
       message: "Summaries are off.",
     });
   });
+
+  const press = async (result: { current: ReturnType<typeof useAskAi> }) =>
+    act(async () => result.current.summarise(editor().chat[0]));
+
+  it("sends the filter values the run needs, and the picked model", async () => {
+    offered.models = [
+      { id: "m-a", name: "A" },
+      { id: "m-b", name: "B" },
+    ];
+    const { result } = await drawnTurn((query) => ({
+      connectionId: "c1",
+      query,
+      params: { param_year: 1999 },
+    }));
+    askSummary.mockResolvedValue(SUMMARY);
+    await press(result);
+    expect(askSummary.mock.calls[0][0]).toMatchObject({
+      params: { param_year: 1999 },
+      model: "m-a",
+    });
+  });
+
+  it("asks nothing when a filter has lost its value", async () => {
+    let filled = true;
+    const { result } = await drawnTurn((query) =>
+      filled ? { connectionId: "c1", query } : null,
+    );
+    filled = false;
+    await press(result);
+    expect(askSummary).not.toHaveBeenCalled();
+    expect(summaryOf()).toEqual({
+      kind: "failed",
+      message: "A filter the query uses has no value, so nothing was sent.",
+    });
+  });
+
+  it("sends the reply's query, not what the editor holds now", async () => {
+    const { result } = await drawnTurn();
+    act(() => editor().setQuery("RETURN 'edited'"));
+    askSummary.mockResolvedValue(SUMMARY);
+    await press(result);
+    expect(askSummary.mock.calls[0][0].query).toBe("RETURN 1");
+  });
+
+  it.each(["summaries_off", "model_not_offered"])(
+    "reads the switch and the ticks again after %s",
+    async (reason) => {
+      const { result } = await drawnTurn();
+      askSummary.mockRejectedValue(new DescribeError("No.", reason));
+      await press(result);
+      expect(offered.refetch).toHaveBeenCalled();
+    },
+  );
 
   it("is dropped, with no late answer, when the editor closes", async () => {
     const { result, rerender } = await drawnTurn();

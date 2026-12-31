@@ -199,7 +199,6 @@ describe("AI provider page", () => {
       apiKey: "",
       model: "claude-y",
       models: [],
-      allowSummaries: false,
     });
     expect(screen.getByLabelText("Model")).toHaveValue("claude-y");
   });
@@ -578,6 +577,56 @@ describe("the summaries switch (#2852)", () => {
     type("Address", "http://localhost:11434/v1");
     type("Model", "qwen");
     save();
-    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(false));
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  // Another admin may have turned it off since this page was opened.
+  it("is not sent by a save that did not flip it", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  it("is not carried by a switch flipped before the address changed", async () => {
+    const calls = stub({
+      ...SAVED,
+      kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+    });
+    await loaded();
+    fireEvent.click(box()!);
+    type("Address", "http://localhost:8000/v1");
+    expect(box()).toBeNull();
+    save();
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  it("follows the saved value for a switch left alone while a save ran", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const bodies: Record<string, unknown>[] = [];
+    // Another admin turns it off before this page's first save lands.
+    global.fetch = vi.fn(async (_: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        bodies.push(JSON.parse(String(init.body)));
+        if (bodies.length === 1) await gate;
+        return envelope({ success: true });
+      }
+      return envelope({ ...SAVED, allowSummaries: bodies.length === 0 });
+    }) as never;
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    type("Model", "claude-typed-meanwhile");
+    release();
+    await waitFor(() => expect(box()).not.toBeChecked());
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).not.toHaveProperty("allowSummaries");
   });
 });

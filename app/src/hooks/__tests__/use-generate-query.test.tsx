@@ -256,6 +256,7 @@ describe("Summarise (#2852)", () => {
     ["query_failed", "The query could not be run, so nothing was sent."],
     ["no_rows", "The query returned no rows, so nothing was sent."],
     ["no_summary", "The AI’s answer was empty. Try again."],
+    ["too_wide", "This result is too wide to summarise."],
   ])("words the refusal %s", async (reason, message) => {
     vi.stubGlobal(
       "fetch",

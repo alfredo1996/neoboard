@@ -276,3 +276,12 @@ describe("POST /api/ai/chat: the model asked for (#2854)", () => {
     expect(m.row.mock.calls.every(([t]) => t === "t-2")).toBe(true);
   });
 });
+
+describe("POST /api/ai/chat: the audit row (#2852)", () => {
+  // Only a request that carries rows is audited before the provider answers.
+  it("writes none when the provider fails", async () => {
+    m.complete.mockRejectedValue(new ProviderError("unreachable", "down"));
+    expect((await post(body())).status).toBe(502);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+});

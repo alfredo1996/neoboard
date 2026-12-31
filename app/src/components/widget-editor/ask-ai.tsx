@@ -18,6 +18,7 @@ import {
 } from "@/stores/widget-editor-store";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { MAX_SENTENCE } from "@/lib/ai/generate-query";
+import { SUMMARIES_OFF } from "@/lib/ai/summary";
 import { ModelName, repeatedNames } from "../model-name";
 import { getChartTypeMeta } from "./chart-type-selector";
 
@@ -198,21 +199,26 @@ function Summary({ turn, last, props }: ReplyCardProps) {
           {summary.message}
         </p>
       )}
-      {offered && props.summaries === false && (
-        <p className={MUTED}>
-          Summaries are off. An admin can turn them on in Settings → AI
-          provider.
-        </p>
-      )}
+      {offered &&
+        props.summaries === false &&
+        summary?.message !== SUMMARIES_OFF && (
+          <p className={MUTED}>{SUMMARIES_OFF}</p>
+        )}
       {offered && props.summaries && (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => props.onSummarise?.(turn)}
-        >
-          Summarise
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-describedby="ask-ai-summarise-sends"
+            onClick={() => props.onSummarise?.(turn)}
+          >
+            Summarise
+          </Button>
+          <span id="ask-ai-summarise-sends" className={MUTED}>
+            Sends up to 200 rows to your AI provider
+          </span>
+        </div>
       )}
     </>
   );

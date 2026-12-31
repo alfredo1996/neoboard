@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { ConnectorError, ConnectorErrorType } from "@neoboard/connection";
 import { auditMiddleware } from "../audit";
 import type { QueryContext, QueryResult } from "@/lib/query/pipeline-types";
 
@@ -147,6 +148,17 @@ describe("auditMiddleware", () => {
     // errorCode for machine-readable filtering
     expect(logged[0].obj.errorCode).toBe("Error");
     expect(typeof logged[0].obj.durationMs).toBe("number");
+  });
+
+  it("says what kind of connector failure it was, with the words hidden (#2852)", async () => {
+    const core = async (): Promise<QueryResult> => {
+      throw new ConnectorError("ROW-SECRET", ConnectorErrorType.AUTHENTICATION);
+    };
+    const ctx = makeContext({ metadata: { hideErrorText: true } });
+    await expect(auditMiddleware(ctx, core)).rejects.toThrow();
+    expect(logged[0].obj.err).toBeUndefined();
+    expect(logged[0].obj.errorType).toBe(ConnectorErrorType.AUTHENTICATION);
+    expect(JSON.stringify(logged[0].obj)).not.toContain("ROW-SECRET");
   });
 
   it("logs errorCode aborted when the caller abandoned the query (#2444)", async () => {
