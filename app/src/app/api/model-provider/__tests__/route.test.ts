@@ -284,7 +284,7 @@ describe("the ticked models (#2854)", () => {
   );
 
   it("saves no ticks for a first provider that sends none", async () => {
-    await put(body());
+    await put(body({ apiKey: "sk-ant-new" }));
     expect(upserted.values?.models).toEqual([]);
   });
 
