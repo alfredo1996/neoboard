@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
-import { ModelNotOfferedError } from "@/lib/ai/store";
+import {
+  ModelNotOfferedError,
+  ModelProviderNotConfiguredError,
+} from "@/lib/ai/store";
 import { encryptJson } from "@/lib/crypto/crypto";
 import { QueueRejectedError, QueueTimeoutError } from "@/lib/query/scheduler";
 
@@ -16,6 +19,7 @@ const m = vi.hoisted(() => ({
   execute: vi.fn(),
   audit: vi.fn(),
   log: vi.fn(),
+  priority: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: m.session }));
@@ -52,6 +56,14 @@ const { auditMiddleware } = await import("@/lib/query/middleware/audit");
 extensions.queryMiddleware.register({
   id: "core:audit",
   middleware: auditMiddleware,
+});
+// What the scheduler would read off the query's context.
+extensions.queryMiddleware.register({
+  id: "test:priority",
+  middleware: (ctx, next) => {
+    m.priority(ctx.metadata.priority);
+    return next();
+  },
 });
 const chat = await import("../../chat/route");
 
@@ -144,6 +156,11 @@ describe("POST /api/ai/summary", () => {
     expect(sent()).toContain("ROW-SECRET-36");
     expect(sent()).not.toContain("QUERY-SECRET");
     expect(sent()).not.toContain("Keanu");
+  });
+
+  it("queues the query as interactive, the highest priority", async () => {
+    await post(body());
+    expect(m.priority.mock.calls).toEqual([[1]]);
   });
 
   it("sends 200 rows of a longer result, and says a long cell was cut", async () => {
@@ -263,6 +280,22 @@ describe("POST /api/ai/summary", () => {
     const res = await post(body());
     expect(res.status).toBe(400);
     expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model id over 200 characters before the provider is read", async () => {
+    const res = await post(body({ model: "m".repeat(201) }));
+    expect(res.status).toBe(400);
+    expect(m.row).not.toHaveBeenCalled();
+    refusedBeforeAnything();
+  });
+
+  // Removed while the query ran: `complete` finds no row to send with.
+  it("says no provider is saved when it is removed before the send", async () => {
+    m.complete.mockRejectedValue(new ModelProviderNotConfiguredError());
+    const res = await post(body());
+    expect(res.status).toBe(400);
+    expect(await reasonOf(res)).toEqual({ reason: "not_configured" });
     expect(m.audit).not.toHaveBeenCalled();
   });
 

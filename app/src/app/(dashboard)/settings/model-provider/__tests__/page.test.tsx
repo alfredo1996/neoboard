@@ -733,4 +733,36 @@ describe("the summaries switch (#2852)", () => {
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).not.toHaveProperty("allowSummaries");
   });
+
+  it("keeps a switch flipped while a save ran, and sends it next", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const bodies: Record<string, unknown>[] = [];
+    global.fetch = vi.fn(async (_: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        bodies.push(JSON.parse(String(init.body)));
+        if (bodies.length === 1) await gate;
+        return envelope({ success: true });
+      }
+      return envelope({ ...SAVED, allowSummaries: false });
+    }) as never;
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    fireEvent.click(box()!);
+    release();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(box()).toBeChecked();
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1].allowSummaries).toBe(true);
+  });
+
+  it("brings the saved switch back with the saved kind", async () => {
+    stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Anthropic/ }));
+    expect(box()).toBeChecked();
+  });
 });

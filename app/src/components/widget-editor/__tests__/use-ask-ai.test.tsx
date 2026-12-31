@@ -67,11 +67,15 @@ function hook(
   );
 }
 const editor = () => useWidgetEditorStore.getState();
-/** A promise and its resolver: a request the test answers when it wants. */
+/** A promise the test settles when it wants. */
 function held<T>() {
   let resolve: (v: T) => void = () => {};
-  const promise = new Promise<T>((r) => (resolve = r));
-  return { promise, resolve };
+  let reject: (e: unknown) => void = () => {};
+  const promise = new Promise<T>((ok, no) => {
+    resolve = ok;
+    reject = no;
+  });
+  return { promise, resolve, reject };
 }
 
 const lastReply = () => useWidgetEditorStore.getState().chat.at(-1)?.reply;
@@ -512,5 +516,25 @@ describe("useAskAi: Summarise (#2852)", () => {
     expect((askSummary.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
     await act(async () => late.resolve(SUMMARY));
     expect(summaryOf()).toBeUndefined();
+  });
+
+  it("leaves no failure behind when the request fails after the close", async () => {
+    const { result, rerender } = await drawnTurn();
+    const late = held<typeof SUMMARY>();
+    askSummary.mockReturnValue(late.promise);
+    act(() => result.current.summarise(editor().chat[0]));
+    rerender({ id: "c1", open: false });
+    await act(async () => late.reject(new DOMException("", "AbortError")));
+    expect(summaryOf()).toBeUndefined();
+  });
+
+  it("can be asked again after the editor was closed and reopened", async () => {
+    const { result, rerender } = await drawnTurn();
+    rerender({ id: "c1", open: false });
+    rerender({ id: "c1", open: true });
+    askSummary.mockResolvedValue(SUMMARY);
+    await press(result);
+    expect((askSummary.mock.calls[0][1] as AbortSignal).aborted).toBe(false);
+    expect(summaryOf()).toMatchObject({ kind: "done" });
   });
 });
