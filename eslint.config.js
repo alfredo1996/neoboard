@@ -170,6 +170,9 @@ function subPathBlock() {
     [`${side}name='location'`, `${side}property.name='location'`].map(
       (at) => `${node}[${at}]`,
     );
+  // A literal http(s):// base names another service; any other base may be ours.
+  const ownURL =
+    "NewExpression[callee.name='URL']:not([arguments.1.value=/^https?:\\x2f\\x2f/])";
   const selectors = [
     ...attribute(element("a|ListRow", "href")),
     ...attribute(element("img|Image|iframe|source|video|audio|embed", "src")),
@@ -186,8 +189,8 @@ function subPathBlock() {
       "CallExpression[callee.property.name='sendBeacon']",
       "NewExpression[callee.name=/^(EventSource|Request|Worker|SharedWorker)$/]",
       // Handed to these as a URL object, Next adds no prefix either.
-      "CallExpression[callee.name='fetch'] > NewExpression[callee.name='URL']",
-      "CallExpression[callee.property.name='redirect'] > NewExpression[callee.name='URL']",
+      `CallExpression[callee.name='fetch'] > ${ownURL}`,
+      `CallExpression[callee.property.name='redirect'] > ${ownURL}`,
     ].flatMap(firstArgument),
     // XMLHttpRequest.open(method, address).
     ...literal(

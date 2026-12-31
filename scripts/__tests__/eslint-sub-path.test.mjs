@@ -59,6 +59,8 @@ describe("plain addresses cannot leave the sub-path (#2691)", () => {
     'export const f = () => fetch("/logo.svg");',
     'export const f = () => fetch(new URL("/api/x", location.href));',
     'declare const NextResponse: { redirect: (u: URL) => void };\nexport const f = (o: string) => NextResponse.redirect(new URL("/login", o));',
+    'export const f = (req: Request) => fetch(new URL("/api/x", req.url));',
+    'declare const NextResponse: { redirect: (u: URL) => void };\nexport const f = (request: { nextUrl: URL }) => NextResponse.redirect(new URL("/login", request.nextUrl));',
   ])("refuses %s", async (code) => {
     expect(await refused(code)).toBe(1);
   });
@@ -81,6 +83,8 @@ describe("plain addresses cannot leave the sub-path (#2691)", () => {
     'declare const Link: (p: { href: string }) => null;\nexport const A = ({ id }: { id: string }) => <Link href={"/m#" + id} />;',
     'declare const router: { push: (u: string) => void };\nexport const g = (c: boolean) => router.push(c ? "/a" : "/b");',
     'export const u = new URL("/x", "https://n.invalid");',
+    'export const f = () => fetch(new URL("/v1/items", "https://api.example.com"));',
+    'declare const NextResponse: { redirect: (u: URL) => void };\nexport const f = () => NextResponse.redirect(new URL("/login", "http://idp.example.com"));',
     'export const q = (db: { open: (n: string) => void }) => db.open("/tmp/x");',
   ])("allows %s", async (code) => {
     expect(await refused(code)).toBe(0);
