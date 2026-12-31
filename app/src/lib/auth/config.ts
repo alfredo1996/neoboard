@@ -17,6 +17,7 @@ import { emailSchema, normalizeEmail } from "@/lib/auth/email-schema";
 import { tenantScopedAdapter } from "@/lib/auth/tenant-adapter";
 import { randomId } from "@/lib/random-id";
 import { readSessionMaxAge } from "@/lib/auth/session-max-age";
+import { basePath, withBase } from "@/lib/base-path";
 
 /** Reasons an authorize() call can fail. */
 type SignInFailureReason =
@@ -101,15 +102,22 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
 
     return {
       trustHost: true,
+      // Under a sub-path (#2691). NEXTAUTH_URL stays the plain public address:
+      // a path there would be read as Auth.js's own. The session cookie is
+      // scoped to the prefix, so other tools on the host never receive it.
+      ...(basePath() && {
+        basePath: withBase("/api/auth"),
+        cookies: { sessionToken: { options: { path: basePath() } } },
+      }),
       adapter,
       session: {
         strategy: "jwt",
         maxAge: sessionMaxAge,
       },
       pages: {
-        signIn: "/login",
+        signIn: withBase("/login"),
         // A refused or failed SSO sign-in lands on /login with its reason.
-        error: "/login",
+        error: withBase("/login"),
       },
       providers: [
         Credentials({

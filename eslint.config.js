@@ -132,6 +132,68 @@ function boundaryBlocks() {
   ];
 }
 
+// Under a sub-path (`BASE_PATH`, #2691) Next prefixes <Link>, the router and
+// redirect(), and instrumentation-client.ts prefixes fetch("/api/…"). Every
+// other address written by hand asks the host's root, so app/src refuses a
+// literal one; `withBase()` from lib/base-path is the way through. "//host" is
+// another site, not the root.
+function subPathBlock() {
+  const rootRelative = "value=/^\\x2f($|[^\\x2f])/";
+  const rawRootRelative = "value.raw=/^\\x2f($|[^\\x2f])/";
+  /** The two ways to write one, as children of `parent` in the field `field`. */
+  const literal = (parent, field = "") => [
+    `${parent} > Literal${field}[${rootRelative}]`,
+    `${parent} > TemplateLiteral${field} > TemplateElement:first-child[${rawRootRelative}]`,
+  ];
+  const attribute = (owner) =>
+    [owner, `${owner} > JSXExpressionContainer`].flatMap((p) => literal(p));
+  const location = (node, side) =>
+    [`${side}name='location'`, `${side}property.name='location'`].map(
+      (at) => `${node}[${at}]`,
+    );
+  const selectors = [
+    ...attribute(
+      "JSXOpeningElement[name.name=/^(a|ListRow)$/] > JSXAttribute[name.name='href']",
+    ),
+    ...literal(
+      "JSXAttribute[name.name='breadcrumb'] Property[key.name='href']",
+    ),
+    ...literal(
+      "CallExpression[callee.name=/^sign(In|Out)$/] Property[key.name=/^(callbackUrl|redirectTo)$/]",
+    ),
+    ...literal(
+      "CallExpression[callee.object.name='window'][callee.property.name='open']",
+      ".arguments:first-child",
+    ),
+    ...location(
+      "CallExpression[callee.property.name=/^(assign|replace)$/]",
+      "callee.object.",
+    ).flatMap((call) => literal(call, ".arguments:first-child")),
+    ...location(
+      "AssignmentExpression[left.property.name='href']",
+      "left.object.",
+    ).flatMap((assignment) => literal(assignment, ".right")),
+    ...literal(
+      "NewExpression[callee.name='EventSource']",
+      ".arguments:first-child",
+    ),
+  ];
+  return {
+    files: ["app/src/**/*.{ts,tsx}"],
+    ignores: ["**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...selectors.map((selector) => ({
+          selector,
+          message:
+            "This address leaves the sub-path the app may be built for: wrap it in withBase() from @/lib/base-path (#2691).",
+        })),
+      ],
+    },
+  };
+}
+
 export default defineConfig([
   globalIgnores([
     "**/dist",
@@ -334,4 +396,5 @@ export default defineConfig([
     },
   },
   ...boundaryBlocks(),
+  subPathBlock(),
 ]);

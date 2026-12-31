@@ -66,7 +66,11 @@ const {
     mockInsertValues,
     mockDeleteWhere,
     loggedEvents,
-    captured: { adapter: null as unknown, pages: null as unknown },
+    captured: {
+      adapter: null as unknown,
+      pages: null as unknown,
+      config: null as Record<string, unknown> | null,
+    },
     mockUpdateSet: vi.fn(),
     sso: {
       claimMappings: null as null | { claimKey: string },
@@ -109,6 +113,7 @@ vi.mock("next-auth", () => ({
       callbacks.signIn = config.callbacks.signIn;
       captured.adapter = config.adapter;
       captured.pages = config.pages;
+      captured.config = config;
       events.signOut = config.events?.signOut ?? null;
       authorize.fn = config.providers[0].authorize;
     };
@@ -453,11 +458,35 @@ describe("email case (#2001)", () => {
 describe("pages", () => {
   it("lands a refused or failed SSO sign-in on /login with its reason", () => {
     expect(captured.pages).toEqual({ signIn: "/login", error: "/login" });
+    // At the root Auth.js keeps its own basePath and cookies (#2691).
+    expect(captured.config).not.toHaveProperty("basePath");
+    expect(captured.config).not.toHaveProperty("cookies");
   });
 });
 
 // An SSO user may have no password to change, so the gate on the database flag
 // is for password sessions only (#2690).
+// #2691: NEXTAUTH_URL stays the public origin; the app tells Auth.js the rest.
+describe("under a sub-path", () => {
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("moves Auth.js, its pages and the session cookie inside it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    vi.resetModules();
+    await import("../config");
+
+    await vi.waitFor(() =>
+      expect(captured.config).toMatchObject({
+        basePath: "/reports/api/auth",
+        pages: { signIn: "/reports/login", error: "/reports/login" },
+        cookies: { sessionToken: { options: { path: "/reports" } } },
+      }),
+    );
+  });
+});
+
 describe("forced password change and SSO (#2690)", () => {
   it.each([
     ["sso-env-oidc", false],

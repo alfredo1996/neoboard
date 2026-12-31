@@ -115,6 +115,7 @@ import {
   PRODUCT_ONBOARDING_PITCH,
   PRODUCT_CONNECTION_PITCH,
 } from "@/lib/branding";
+import { withBase } from "@/lib/base-path";
 
 // ── Types for import dialog ──────────────────────────────────────────
 
@@ -597,7 +598,7 @@ function ImportDashboardDialog({
                               No compatible {connectorName} connections in your
                               tenant.{" "}
                               <a
-                                href="/connections"
+                                href={withBase("/connections")}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-primary underline-offset-4 hover:underline"
@@ -1238,7 +1239,7 @@ export default function DashboardListPage() {
                           d.tags,
                           d.description,
                         )}
-                        href={`/${d.id}`}
+                        href={withBase(`/${d.id}`)}
                         onOpen={() => router.push(`/${d.id}`)}
                         meta={[
                           <span key="a" className="flex items-center gap-2">

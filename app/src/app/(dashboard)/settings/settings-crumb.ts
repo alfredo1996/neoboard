@@ -1,5 +1,6 @@
 import { useRouter } from "next/navigation";
 import { crumbClick } from "@/lib/crumb-click";
+import { withBase } from "@/lib/base-path";
 
 /** The "Settings" crumb: a client-side hop to the first tab, not a reload. */
 export function useSettingsCrumb() {
@@ -7,7 +8,7 @@ export function useSettingsCrumb() {
   const href = "/settings/profile";
   return {
     label: "Settings",
-    href,
+    href: withBase(href),
     onClick: crumbClick(() => router.push(href)),
   };
 }

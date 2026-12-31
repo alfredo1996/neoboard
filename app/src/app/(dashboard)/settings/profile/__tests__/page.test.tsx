@@ -265,6 +265,31 @@ describe("ProfilePage shows the API's error message (#2011)", () => {
     ).toBeInTheDocument();
   });
 
+  it("under a sub-path, goes to the login page inside it (#2691)", async () => {
+    await renderLoaded();
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    const assign = vi.fn();
+    vi.stubGlobal("location", {
+      set href(v: string) {
+        assign(v);
+      },
+    });
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "oldpass123" },
+    });
+    for (const label of ["New password", "Confirm new password"]) {
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: "newpass123" },
+      });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("/reports/login?passwordChanged=1"),
+    );
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it("names a proxy in the toast when saving the name gets HTML (#2487)", async () => {
     await renderLoaded();
     fireEvent.change(screen.getByLabelText("Name"), {

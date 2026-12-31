@@ -8,6 +8,7 @@ import {
   editorSnapshot,
   useWidgetEditorStore,
 } from "@/stores/widget-editor-store";
+import { withBase } from "@/lib/base-path";
 
 /** A dirty dashboard, or a widget editor holding edits it has not applied. */
 const hasUnsavedWork = () =>
@@ -187,7 +188,7 @@ export function useUnsavedChangesWarning() {
     } else if (url) {
       navigatingRef.current = true;
       // Full-page navigation bypasses any SPA interceptors
-      window.location.href = url;
+      window.location.href = withBase(url);
     } else {
       // Back: the held entry is already popped. The workspace stays mounted
       // across the view route: empty the store and it reloads the server copy

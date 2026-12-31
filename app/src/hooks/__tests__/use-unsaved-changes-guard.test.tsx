@@ -57,6 +57,30 @@ describe("useUnsavedChangesWarning (#2325)", () => {
     expect(onLeave).toHaveBeenCalledOnce();
   });
 
+  // A full page load: Next adds no prefix to it (#2691).
+  it.each([
+    ["", "/x"],
+    ["/reports", "/reports/x"],
+  ])("confirming, built for %j, leaves to %s", (base, expected) => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", base);
+    const assign = vi.fn();
+    const { result } = renderHook(() => useUnsavedChangesWarning());
+    makeDirty();
+    act(() => {
+      result.current.requestNavigation("/x");
+    });
+    vi.stubGlobal("location", {
+      pathname: "/d1/edit",
+      set href(v: string) {
+        assign(v);
+      },
+    });
+    act(() => result.current.confirmNavigation());
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    expect(assign).toHaveBeenCalledWith(expected);
+  });
+
   it("holds one same-URL entry while dirty, so Back keeps the editor URL", () => {
     const before = window.history.length;
     renderHook(() => useUnsavedChangesWarning());

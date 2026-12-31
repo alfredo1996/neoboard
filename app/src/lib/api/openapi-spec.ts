@@ -13,6 +13,7 @@ import { MAX_ROWS_BOUNDS } from "@/lib/connector/connection-form";
 import { DEAD_CONNECTOR_TTL_MS } from "@/lib/query/middleware/dead-connector";
 import { SCHEDULER_DEFAULTS } from "@/lib/query/scheduler-config";
 import { PROXY_BODY_LIMIT_BYTES } from "./api-utils";
+import { basePath } from "@/lib/base-path";
 
 // ---------------------------------------------------------------------------
 // Helpers to reduce structural repetition in path definitions
@@ -151,7 +152,7 @@ const SPEC = {
       url: "https://github.com/alfredo1996/neoboard",
     },
   },
-  servers: [{ url: "", description: "Current server" }],
+  servers: [{ url: basePath(), description: "Current server" }],
   security: [{ CookieAuth: [] }, { BearerAuth: [] }],
   tags: [
     { name: "Connections", description: "Database connector management" },

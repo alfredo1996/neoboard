@@ -113,6 +113,78 @@ For AWS ALB / GCP HTTPS LB, the same three rules apply:
 3. Terminate TLS at the LB and make sure `X-Forwarded-Proto: https` reaches
    the app (both ALB and GCP LB do this by default).
 
+## Under a sub-path
+
+To serve NeoBoard at `https://host.example.com/reports` next to other tools, set
+`BASE_PATH` when the image is **built**. Next.js writes the path into the files
+it compiles, so it cannot be set when the container starts, and the published
+image serves only the root: build your own from the source.
+
+- `BASE_PATH` starts with `/` and does not end with one, such as `/reports`.
+- `NEXTAUTH_URL` stays the plain public address, **without** the path:
+  `https://host.example.com`.
+- The proxy must **keep** the prefix when it passes a request on. A gateway that
+  can only remove it is not supported.
+- Health checks and metrics move too: `/reports/api/health`,
+  `/reports/api/metrics`. In the Helm chart, set `basePath: /reports`.
+- With single sign-on, register
+  `https://host.example.com/reports/api/auth/callback/<id>` with the provider.
+  Settings, Authentication shows the address.
+- The session cookie is sent only to `/reports`. Everything on one host name is
+  still one trust zone: a page served beside NeoBoard can call its API from the
+  browser of a signed-in user.
+
+With Docker Compose, from the `docker/` folder of a checkout, add to `.env` next
+to the required values:
+
+```bash
+BASE_PATH=/reports
+NEXTAUTH_URL=https://host.example.com
+# A name of your own, so the build is not tagged as the published image.
+NEOBOARD_IMAGE=neoboard:reports
+```
+
+```bash
+docker compose -f docker-compose.prod-full.yml up -d --build
+```
+
+The same file builds the image and starts it with its PostgreSQL. After changing
+`BASE_PATH`, build again.
+
+### nginx, with the prefix kept
+
+`proxy_pass` has **no path** after the address, so nginx passes `/reports/…` on
+as it is. The exact-match block matters: without it nginx redirects `/reports`
+to `/reports/`, NeoBoard redirects back, and the browser loops.
+
+```nginx
+server {
+  listen 443 ssl http2;
+  server_name host.example.com;
+
+  ssl_certificate     /etc/letsencrypt/live/host.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/host.example.com/privkey.pem;
+
+  proxy_read_timeout 60s;
+  proxy_http_version 1.1;
+  proxy_set_header Host              $host;
+  proxy_set_header X-Forwarded-Host  $host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+
+  location = /reports {
+    proxy_pass http://127.0.0.1:3000;
+  }
+  location /reports/ {
+    proxy_pass http://127.0.0.1:3000;
+  }
+}
+```
+
+Links you type yourself in a text widget or a click action are left as written:
+start them with `/reports` if they point inside NeoBoard. The CLI installs only
+at the root.
+
 ## Request-body rules (WAF)
 
 Some proxies and WAFs (AWS WAF's core rule set, for one) refuse a request body

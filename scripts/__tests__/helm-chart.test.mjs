@@ -141,6 +141,24 @@ describe.skipIf(!HAS_HELM)("helm chart (#2441)", () => {
     expect(budget).toBeGreaterThanOrEqual(600);
   });
 
+  // #2691: an image built with BASE_PATH answers under it, probes and scrape too.
+  it.each(["", "/reports"])(
+    "basePath %j prefixes the probes and the metrics path",
+    (base) => {
+      const k = render({
+        basePath: base,
+        "metrics.enabled": true,
+        "metrics.tokenSecret.name": "m",
+        "metrics.serviceMonitor.enabled": true,
+      });
+      expect(k.Deployment[0].match(/path: .*api\/health/g)).toEqual([
+        `path: ${base}/api/health`,
+        `path: ${base}/api/health`,
+      ]);
+      expect(k.ServiceMonitor[0]).toContain(`path: ${base}/api/metrics`);
+    },
+  );
+
   it("meets Pod Security Standards restricted", () => {
     const dep = render().Deployment[0];
     expect(dep).toMatch(/seccompProfile:\n\s+type: RuntimeDefault/);

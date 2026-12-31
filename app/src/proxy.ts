@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { apiError } from "@/lib/api/api-response";
 import { safeCallbackPath } from "@/lib/auth/callback-path";
+import { withBase } from "@/lib/base-path";
 
 /** Paths that use prefix matching (sub-routes allowed) */
 const publicPrefixes = ["/api/auth/", "/api/openapi"];
@@ -144,7 +145,7 @@ export async function proxy(req: NextRequest) {
     const target = authPageTarget(req, token);
     return withRequestId(
       target
-        ? NextResponse.redirect(new URL(target, req.nextUrl.origin))
+        ? NextResponse.redirect(new URL(withBase(target), req.nextUrl.origin))
         : NextResponse.next({ request: { headers: req.headers } }),
       requestId,
     );
@@ -186,7 +187,7 @@ export async function proxy(req: NextRequest) {
       // The envelope every handler answers in, not a bare `{ error }` (#1982).
       return withRequestId(apiError("UNAUTHORIZED", "Unauthorized"), requestId);
     }
-    const loginUrl = new URL("/login", req.nextUrl.origin);
+    const loginUrl = new URL(withBase("/login"), req.nextUrl.origin);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return withRequestId(NextResponse.redirect(loginUrl), requestId);
   }
@@ -198,7 +199,9 @@ export async function proxy(req: NextRequest) {
     !pathname.startsWith("/api/")
   ) {
     return withRequestId(
-      NextResponse.redirect(new URL("/change-password", req.nextUrl.origin)),
+      NextResponse.redirect(
+        new URL(withBase("/change-password"), req.nextUrl.origin),
+      ),
       requestId,
     );
   }
@@ -227,5 +230,7 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Under a sub-path the first pattern needs something after it, so the app's
+  // own address (`/reports`) is named too (#2691).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)", "/"],
 };

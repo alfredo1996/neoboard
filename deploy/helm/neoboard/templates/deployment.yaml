@@ -48,7 +48,7 @@ spec:
           # localhost and RFC1918 hosts, so a pod IP on IPv6 or 100.64/10 would get a 301.
           startupProbe:
             httpGet:
-              path: /api/health
+              path: {{ .Values.basePath }}/api/health
               port: http
               httpHeaders:
                 - name: Host
@@ -56,7 +56,7 @@ spec:
             {{- toYaml .Values.probes.startup | nindent 12 }}
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: {{ .Values.basePath }}/api/health
               port: http
               httpHeaders:
                 - name: Host

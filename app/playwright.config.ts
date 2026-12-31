@@ -28,6 +28,13 @@ if (/--project(?:=|\s)enterprise\b/.test(process.argv.join(" "))) {
 }
 const ENTERPRISE_PORT = process.env.E2E_ENTERPRISE_PORT;
 
+// `--project=subpath` (#2691): the whole app built again under a sub-path, by
+// global setup, which reads BASE_PATH from this env as any build does.
+if (/--project(?:=|\s)subpath\b/.test(process.argv.join(" "))) {
+  process.env.E2E_SUBPATH = "1";
+  process.env.BASE_PATH = "/reports";
+}
+
 /** Nextcov coverage config — read by loadNextcovConfig() in global-setup/teardown. */
 export const nextcov: import("nextcov").NextcovConfig = {
   buildDir: ".next",
@@ -112,7 +119,7 @@ export default defineConfig({
       // *.serial.spec.ts flips deployment-wide state (#2416) and runs alone,
       // in its own invocation (`--project=serial`) after this project ends.
       // e2e/enterprise/ needs the enterprise server (`--project=enterprise`).
-      testIgnore: ["**/*.serial.spec.ts", "**/enterprise/**"],
+      testIgnore: ["**/*.serial.spec.ts", "**/enterprise/**", "**/subpath/**"],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1280, height: 1024 },
@@ -132,6 +139,19 @@ export default defineConfig({
             // One file at a time: two that save the workspace's model
             // provider would answer each other's requests (#2663).
             workers: 1,
+            use: {
+              ...devices["Desktop Chrome"],
+              viewport: { width: 1280, height: 1024 },
+            },
+          },
+        ]
+      : []),
+    // By name only: it needs the sub-path build, which serves no other spec.
+    ...(process.env.E2E_SUBPATH
+      ? [
+          {
+            name: "subpath",
+            testMatch: "**/subpath/*.spec.ts",
             use: {
               ...devices["Desktop Chrome"],
               viewport: { width: 1280, height: 1024 },

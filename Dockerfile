@@ -40,6 +40,11 @@ COPY --from=deps /app/component/node_modules ./component/node_modules
 # Copy all source
 COPY . .
 
+# Serve under a sub-path, e.g. /reports (#2691). Next bakes it into the build,
+# so it cannot be set when the container starts. Empty: the root.
+ARG BASE_PATH=
+ENV BASE_PATH=$BASE_PATH
+
 # App's prebuild compiles connector-sdk, then connection, before the app.
 # connection's prebuild regenerates its connector list from
 # neoboard-connectors.json, and fails the build on a listed connector that is
@@ -102,10 +107,15 @@ ENV MIGRATIONS_DIR=/app/app/drizzle/migrations
 # query scheduler tuning, key rotation) lives in app/.env.example —
 # the single documented list (#931). Don't duplicate it here.
 
+# The path the image was built for (#2691), for the health check below. Not a
+# runtime setting: changing it moves the check, never the app.
+ARG BASE_PATH=
+ENV NEXT_PUBLIC_BASE_PATH=$BASE_PATH
+
 # start-period 30s: Next.js cold start with boot migrations easily exceeds
 # 10s — don't flap during startup (#931; matches what compose files used to
 # override).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider "http://127.0.0.1:3000$NEXT_PUBLIC_BASE_PATH/api/health" || exit 1
 
 CMD ["node", "app/server.js"]

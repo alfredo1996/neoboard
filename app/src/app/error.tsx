@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { withBase } from "@/lib/base-path";
 
 // Not `Error`: that name shadowed the global inside this component's own
 // type annotation (`error: Error & …` below), which is the confusion
@@ -38,7 +39,7 @@ export default function ErrorBoundary({
             Try again
           </button>
           <a
-            href="/dashboards"
+            href={withBase("/dashboards")}
             className="px-4 py-2 border rounded-md text-sm hover:bg-accent"
           >
             Go to dashboards
