@@ -1,3 +1,6 @@
+/** The whole of a model's name and its id, for a tooltip. */
+export const modelTitle = (id: string, name: string) => `${name} (${id})`;
+
 /**
  * A model's name in a list (#2854), cut when long. The tooltip holds the whole
  * of it and the id; two of one name also show their ids.
@@ -8,7 +11,7 @@ export function ModelName({
   repeated,
 }: Readonly<{ id: string; name: string; repeated: boolean }>) {
   return (
-    <span className="flex min-w-0 gap-1.5" title={`${name} (${id})`}>
+    <span className="flex min-w-0 gap-1.5" title={modelTitle(id, name)}>
       <span className="truncate">{name}</span>
       {repeated && (
         <span className="max-w-[50%] shrink-0 truncate text-muted-foreground">

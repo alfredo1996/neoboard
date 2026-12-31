@@ -21,7 +21,7 @@ import {
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { MAX_SENTENCE } from "@/lib/ai/generate-query";
 import { SUMMARIES_OFF } from "@/lib/ai/summary";
-import { ModelName, repeatedNames } from "../model-name";
+import { ModelName, modelTitle, repeatedNames } from "../model-name";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
@@ -363,6 +363,7 @@ export function AskAi(props: AskAiProps) {
 
   // What was pressed leaves the screen or turns into something else.
   const toBox = () => box.current?.focus();
+  const chosen = props.models?.find((m) => m.id === props.model);
   const inReply: AskAiProps = {
     ...props,
     onAskAgain: (turn) => {
@@ -458,6 +459,8 @@ export function AskAi(props: AskAiProps) {
           <Select value={props.model} onValueChange={props.onPickModel}>
             <SelectTrigger
               aria-label="Model"
+              // The trigger cuts the name first, and Radix's value takes no hover.
+              title={chosen && modelTitle(chosen.id, chosen.name)}
               // A real model id is long: a share of the row at most.
               className="h-9 w-auto max-w-[min(11rem,40%)] shrink-0 gap-1 text-xs [&>span]:truncate"
             >

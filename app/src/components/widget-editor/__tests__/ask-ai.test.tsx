@@ -448,6 +448,21 @@ describe("AskAi: names in the picker (#2854)", () => {
     const solo = screen.getByRole("option", { name: "Solo" });
     expect(solo.querySelector('[title="Solo (solo)"]')).not.toBeNull();
   });
+
+  it.each([
+    ["the chosen model's name and id", "m-b", "Model B (m-b)"],
+    ["nothing with no model chosen", undefined, null],
+  ])("titles the closed picker with %s", (_n, model, title) => {
+    show({
+      models: [
+        { id: "m-a", name: "Model A" },
+        { id: "m-b", name: "Model B" },
+      ],
+      model,
+    });
+    const trigger = screen.getByRole("combobox", { name: "Model" });
+    expect(trigger.getAttribute("title")).toBe(title);
+  });
 });
 
 describe("AskAi after the screen review (#2845)", () => {
