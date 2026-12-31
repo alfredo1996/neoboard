@@ -143,11 +143,11 @@ describe("DescribeRow", () => {
   it.each([
     [
       true,
-      "Build works on the connection’s default database; this widget runs on “other”. Clear Database to build. No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+      "Build works on the connection’s default database; this widget runs on “other”. Clear Database to build. No AI provider is set for this workspace. An admin sets one in Settings → AI provider.",
     ],
     [
       false,
-      "No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+      "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.",
     ],
   ])(
     "with no provider and an override (Build %s), promises nothing Clear Database cannot give (#2665)",
@@ -203,11 +203,23 @@ describe("DescribeRow", () => {
     expect(screen.getByText("Choose a connection first.")).toBeInTheDocument();
   });
 
+  it("says where the sentence goes", async () => {
+    fetchMock.mockImplementation(async () => available(true));
+    setup();
+    expect(
+      await screen.findByText(
+        "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's AI provider.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("is disabled with its message when no provider is saved", async () => {
     fetchMock.mockImplementation(async () => available(false));
     setup();
     expect(
-      await screen.findByText(/No model provider is set for this workspace/),
+      await screen.findByText(
+        "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.",
+      ),
     ).toBeInTheDocument();
     expect(field()).toBeDisabled();
   });

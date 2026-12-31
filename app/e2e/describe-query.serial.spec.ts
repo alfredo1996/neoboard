@@ -226,7 +226,7 @@ test.describe("Describe in the widget editor (#2418)", () => {
       await page.getByRole("option", { name: /Movies Graph/ }).click();
       await expect(
         dialog.getByText(
-          "No model provider is set for this workspace. An admin sets one in Settings → Model provider.",
+          "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.",
           { exact: true },
         ),
       ).toBeVisible();

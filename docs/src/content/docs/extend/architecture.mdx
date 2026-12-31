@@ -184,17 +184,17 @@ Reads are synchronous and cached. Another replica picks up a change on a short r
 
 **Extension seam** (`app/src/lib/extensions/`). Five extension points are declared: auth providers, permission checkers, resource filters, role providers and query middleware. The core reads only `queryMiddleware` today; the other four are slots nothing consults yet. An enterprise package registers into them at boot, and the core does nothing when they are empty. The registry sits on `globalThis`, because a production Next.js build gives each route its own copy of a module, and middleware registered at boot was invisible to the query routes until that was fixed (#1888). Any boot-time state that routes read follows the same rule.
 
-## AI Model Providers
+## AI Providers
 
-A workspace can save one model provider, which an admin manages (#2417). The code is in `app/src/lib/ai/` and the route is `app/src/app/api/model-provider/route.ts` (admin only, tenant from the session).
+A workspace can save one AI provider, which an admin manages (#2417). The code is in `app/src/lib/ai/` and the route is `app/src/app/api/model-provider/route.ts` (admin only, tenant from the session).
 
 - The provider is either Anthropic or any OpenAI-compatible address.
 - `complete(system, prompt, signal)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
-- The key is write-only: it is encrypted like connection credentials, and the API says whether one is saved, never what it is. The admin rotate-key endpoint re-encrypts model provider keys with the other credentials.
+- The key is write-only: it is encrypted like connection credentials, and the API says whether one is saved, never what it is. The admin rotate-key endpoint re-encrypts AI provider keys with the other credentials.
 
 ## Security
 
-- **Credentials**: AES-256-GCM, with the 64-character hex `ENCRYPTION_KEY` used directly as the key (no key derivation, no envelope); each value is stored as `iv:authTag:ciphertext`. Covers connection credentials, SSO client secrets and model provider keys. `ENCRYPTION_KEY_OLD` plus the admin rotate-key endpoint handles [rotation](/security/credential-encryption). Lost `ENCRYPTION_KEY` = unrecoverable.
+- **Credentials**: AES-256-GCM, with the 64-character hex `ENCRYPTION_KEY` used directly as the key (no key derivation, no envelope); each value is stored as `iv:authTag:ciphertext`. Covers connection credentials, SSO client secrets and AI provider keys. `ENCRYPTION_KEY_OLD` plus the admin rotate-key endpoint handles [rotation](/security/credential-encryption). Lost `ENCRYPTION_KEY` = unrecoverable.
 - **Queries**: Always parameterized. User input never interpolated into query strings.
 - **Read-only**: PostgreSQL uses `BEGIN TRANSACTION READ ONLY`. Neo4j uses `session.executeRead()`.
 - **Timeouts**: Enforced at driver level (statement timeout for PostgreSQL, transaction timeout for Neo4j). The query executor adds a backstop deadline for a connector that never answers: the longest millisecond timeout the connection holds, at least 30 s, plus 10 s. It also cuts a result longer than the row limit.

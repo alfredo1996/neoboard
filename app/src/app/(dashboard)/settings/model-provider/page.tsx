@@ -229,7 +229,7 @@ export default function ModelProviderPage() {
       return (
         <Alert role="alert">
           <AlertDescription>
-            Only admins can see the model provider.
+            Only admins can see the AI provider.
           </AlertDescription>
         </Alert>
       );
@@ -238,7 +238,7 @@ export default function ModelProviderPage() {
       return (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
-            <b>Couldn&apos;t load the model provider.</b> Nothing was changed.{" "}
+            <b>Couldn&apos;t load the AI provider.</b> Nothing was changed.{" "}
             <Button
               type="button"
               variant="secondary"
@@ -421,7 +421,7 @@ export default function ModelProviderPage() {
           onOpenChange={setConfirmRemove}
           action="Remove"
           object="provider"
-          name="the model provider"
+          name="the AI provider"
           consequences="AI features turn off for everyone here, at once. The saved key is deleted and can't be recovered; you'd enter it again to set the provider up."
           onConfirm={() => void remove()}
         />
@@ -432,8 +432,8 @@ export default function ModelProviderPage() {
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
-        breadcrumb={[{ label: "Settings" }, { label: "Model provider" }]}
-        title="Model provider"
+        breadcrumb={[{ label: "Settings" }, { label: "AI provider" }]}
+        title="AI provider"
         meta="The language model AI features use. Admins only."
         tabs={<SettingsTabs />}
       />

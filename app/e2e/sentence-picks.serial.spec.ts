@@ -35,7 +35,7 @@ const SCHEME = process.env.BUILD_SCHEME === "dark" ? "dark" : "light";
 test.use({ colorScheme: SCHEME, viewport: { width: 1440, height: 900 } });
 
 const NO_PROVIDER =
-  "No model provider is set for this workspace. An admin sets one in Settings → Model provider.";
+  "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.";
 const FILLED =
   "Filled from your sentence. Check the picks before you use the query.";
 const ALL_ROWS = "It names no number of rows, so up to 1,000 are taken.";

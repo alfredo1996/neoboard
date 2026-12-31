@@ -5,7 +5,7 @@ import {
 } from "./stub-model-server";
 
 /**
- * Settings → Model provider (#2417). The provider is tenant-wide and no other
+ * Settings → AI provider (#2417). The provider is tenant-wide and no other
  * spec touches it, so the two tests run in order and the first removes what it
  * saved in a `finally`. The model is a stub server on a free port; the key is
  * a made-up string that must never appear on the page.
@@ -22,7 +22,7 @@ test.afterAll(async () => {
   await stub.close();
 });
 
-test.describe("Settings — Model provider", () => {
+test.describe("Settings — AI provider", () => {
   test("an admin tests, saves, reloads and removes an OpenAI-compatible provider", async ({
     page,
     authPage,
@@ -30,6 +30,18 @@ test.describe("Settings — Model provider", () => {
     await authPage.login(ALICE.email, ALICE.password);
     try {
       await page.goto("/settings/model-provider");
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: "AI provider",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole("navigation", { name: "Settings", exact: true })
+          .getByRole("link", { name: "AI provider", exact: true }),
+      ).toBeVisible();
       const form = page.getByRole("form", { name: "Provider", exact: true });
       await expect(page.getByText("Off", { exact: true })).toBeVisible();
 
@@ -102,7 +114,7 @@ test.describe("Settings — Model provider", () => {
     }
   });
 
-  test("a creator sees no Model provider tab and the API refuses them", async ({
+  test("a creator sees no AI provider tab and the API refuses them", async ({
     page,
     authPage,
     sidebarPage,
@@ -117,7 +129,7 @@ test.describe("Settings — Model provider", () => {
       tabs.getByRole("link", { name: "Profile", exact: true }),
     ).toBeVisible();
     await expect(
-      tabs.getByRole("link", { name: "Model provider", exact: true }),
+      tabs.getByRole("link", { name: "AI provider", exact: true }),
     ).toHaveCount(0);
     expect((await page.request.get("/api/model-provider")).status()).toBe(403);
     expect(

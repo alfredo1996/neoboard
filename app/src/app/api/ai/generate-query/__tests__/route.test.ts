@@ -156,7 +156,9 @@ describe("POST /api/ai/generate-query", () => {
   it("says no provider is saved, without reading the model", async () => {
     m.row.mockResolvedValue(null);
     const res = await POST(req(body()));
-    expect((await res.json()).error.details.reason).toBe("not_configured");
+    const { error } = await res.json();
+    expect(error.details.reason).toBe("not_configured");
+    expect(error.message).toBe("No AI provider is saved.");
     expect(m.grounding).not.toHaveBeenCalled();
   });
 
@@ -187,16 +189,17 @@ describe("POST /api/ai/generate-query", () => {
 
   it.each([
     // 504, never 408: the browser re-sends one and the provider is paid twice.
-    ["timeout", "timeout", 504],
-    ["auth", "provider", 502],
+    ["timeout", "timeout", 504, "The AI provider did not answer in time."],
+    ["auth", "provider", 502, "The AI provider failed."],
   ] as const)(
     "a provider %s error becomes reason %s without its text",
-    async (code, reason, status) => {
+    async (code, reason, status, message) => {
       m.complete.mockRejectedValue(new ProviderError(code, "KEY-sk-123"));
       const res = await POST(req(body()));
       expect(res.status).toBe(status);
       const text = JSON.stringify(await res.json());
       expect(text).toContain(`"reason":"${reason}"`);
+      expect(text).toContain(`"message":"${message}"`);
       expect(text).not.toContain("KEY-sk-123");
     },
   );

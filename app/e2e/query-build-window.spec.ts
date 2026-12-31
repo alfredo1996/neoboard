@@ -378,7 +378,7 @@ test("a widget on its own database has Build greyed, with the reason", async ({
     "aria-describedby",
     "describe-override-note",
   );
-  // With no model provider (the seed has none) the note names only Build.
+  // With no AI provider (the seed has none) the note names only Build.
   await expect(dialog.locator("#describe-override-note")).toContainText(
     `this widget runs on “${name}”. Clear Database to`,
   );

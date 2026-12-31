@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /**
- * A stub OpenAI-compatible model server for the Model provider spec (#2417).
+ * A stub OpenAI-compatible model server for the AI provider spec (#2417).
  * It answers `POST /v1/chat/completions` from what the request says, so no
  * mode is shared between tests: the key `bad-key` gets 401, the model
  * `no-such-model` gets 404, anything else gets a one-word answer. It records

@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Model provider page", () => {
+describe("AI provider page", () => {
   it("shows Off and a disabled Save when nothing is saved", async () => {
     stub(NOT_SET);
     await loaded();
@@ -219,6 +219,9 @@ describe("Model provider page", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(/turn off for everyone here/);
+    expect(
+      within(dialog).getByRole("heading", { name: "Remove the AI provider?" }),
+    ).toBeInTheDocument();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Remove provider" }),
     );
@@ -283,13 +286,36 @@ describe("Model provider page", () => {
     ).toBeDisabled();
   });
 
+  it("is titled AI provider, in the title and the breadcrumb", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "AI provider" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: /breadcrumb/i })).getByText(
+        "AI provider",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says it could not load the AI provider", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue({ ok: false, status: 500 }) as never;
+    render(<ModelProviderPage />);
+    expect(
+      await screen.findByText("Couldn't load the AI provider."),
+    ).toBeInTheDocument();
+  });
+
   it("says who can see it on a 403", async () => {
     global.fetch = vi
       .fn()
       .mockResolvedValue({ ok: false, status: 403 }) as never;
     render(<ModelProviderPage />);
     expect(
-      await screen.findByText("Only admins can see the model provider."),
+      await screen.findByText("Only admins can see the AI provider."),
     ).toBeInTheDocument();
   });
 

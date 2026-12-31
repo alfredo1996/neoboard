@@ -30,7 +30,7 @@ const tabs: Tab[] = [
   { href: "/api/docs", label: "API docs", external: true },
   {
     href: "/settings/model-provider",
-    label: "Model provider",
+    label: "AI provider",
     adminOnly: true,
   },
   { href: "/settings/system", label: "System", adminOnly: true },
