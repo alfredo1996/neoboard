@@ -22,6 +22,7 @@ import {
 import { buildSummaryPrompt, MAX_SUMMARY_ROWS } from "@/lib/ai/summary";
 import { usableConnections } from "@/lib/ontology/concepts";
 import { runReadQuery } from "@/lib/query/run-read-query";
+import { isQueueRejected, isQueueTimeout } from "@/lib/query/scheduler";
 
 /** No rows: the server takes none, so what else a body holds is dropped. */
 const summarySchema = bodySchema.extend({
@@ -61,7 +62,10 @@ async function rowsOf(
       hideErrorText: true,
     });
   } catch (e) {
-    if (request.signal?.aborted) throw e;
+    // A full or slow queue ran nothing: the shared handler answers 503.
+    if (request.signal?.aborted || isQueueRejected(e) || isQueueTimeout(e)) {
+      throw e;
+    }
     return null;
   }
 }

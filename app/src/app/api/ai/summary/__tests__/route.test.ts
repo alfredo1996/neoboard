@@ -4,6 +4,7 @@ import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
 import { ModelNotOfferedError } from "@/lib/ai/store";
 import { encryptJson } from "@/lib/crypto/crypto";
+import { QueueRejectedError, QueueTimeoutError } from "@/lib/query/scheduler";
 
 process.env.ENCRYPTION_KEY = "ab".repeat(32);
 
@@ -285,6 +286,19 @@ describe("POST /api/ai/summary", () => {
     expect(logged()).toContain("query_failed");
     expect(logged()).not.toContain("ROW-SECRET");
     expect(m.complete).not.toHaveBeenCalled();
+  });
+
+  // The query never ran: the scheduler's own 503, not "could not be run".
+  it.each([
+    ["a full queue", new QueueRejectedError("queue_full", "full"), "2"],
+    ["a wait that ran out", new QueueTimeoutError(), "5"],
+  ])("answers %s with 503 and when to retry", async (_n, error, after) => {
+    m.execute.mockRejectedValue(error);
+    const res = await post(body());
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe(after);
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
   });
 
   it("throws away an empty answer", async () => {
