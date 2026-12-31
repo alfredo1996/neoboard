@@ -7,6 +7,8 @@ import {
   buildParameterSourceMap,
   buildParameterConsumerMap,
   drivenWidgetIds,
+  clickParameterNames,
+  queryParameterNames,
 } from "@/lib/parameter/collect-parameter-names";
 import type {
   DashboardLayoutV2,
@@ -1042,5 +1044,47 @@ describe("buildParameterConsumerMap and drivenWidgetIds (#2369)", () => {
       ]),
     );
     expect(map.search).toEqual(["q"]);
+  });
+});
+
+// #2845 review F5: the names the editor chat may use beside the selectors.
+describe("clickParameterNames and queryParameterNames (#2845)", () => {
+  it("lists what click actions set, not what selectors set or widgets read", () => {
+    const layout = {
+      version: 2,
+      pages: [
+        {
+          id: "p",
+          title: "p",
+          gridLayout: [],
+          widgets: [
+            {
+              id: "a",
+              chartType: "bar",
+              query: "RETURN $param_read",
+              settings: {
+                clickAction: {
+                  parameterMapping: { parameterName: "clicked" },
+                  rules: [{ parameterMapping: { parameterName: "ruled" } }],
+                },
+              },
+            },
+            {
+              id: "b",
+              chartType: "parameter-select",
+              settings: { chartOptions: { parameterName: "picked" } },
+            },
+          ],
+        },
+      ],
+    } as never;
+    expect(clickParameterNames(layout)).toEqual(["clicked", "ruled"]);
+    expect(clickParameterNames(undefined)).toEqual([]);
+  });
+
+  it("reads the names a query holds", () => {
+    expect(
+      queryParameterNames("RETURN $param_a, $param_b_from, $limit"),
+    ).toEqual(["a", "b_from"]);
   });
 });

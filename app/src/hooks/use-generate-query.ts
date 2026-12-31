@@ -4,9 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { BuilderPicks } from "@neoboard/connection";
 import type { MisfitReason } from "@/lib/ai/fill-picks";
 import { unwrapResponse } from "@/lib/api/api-client";
+import type { ChartType } from "@/lib/plugin/chart-helpers";
 
 const URL = "/api/ai/generate-query";
 const FILL_URL = "/api/ai/fill-picks";
+const CHAT_URL = "/api/ai/chat";
 
 /** Whether the workspace has a model provider saved (yes or no, nothing else). */
 export function useDescribeAvailable(enabled = true) {
@@ -31,7 +33,25 @@ export interface GeneratedQuery {
 }
 
 /** A refusal in words the row can show; the editor is left as it was. */
-export class DescribeError extends Error {}
+export class DescribeError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: string,
+    /** The same request can never succeed: no "Ask again". */
+    readonly final = false,
+  ) {
+    super(message);
+  }
+}
+
+export const tooLargeMessage = (terms: number) =>
+  `This connection's model has ${terms.toLocaleString("en-US")} terms, too many to send in one request. Hiding terms on the Model page brings it down.`;
+
+const FINAL_REASONS = new Set([
+  "model_too_large",
+  "chart_not_written",
+  "database_override",
+]);
 
 const PROVIDER_WORDS: Record<string, string> = {
   auth: "The AI provider rejected its key. An admin can check it in Settings → AI provider.",
@@ -52,12 +72,18 @@ function messageFor(
       return "The model’s answer could not be used. Try other words.";
     case "cannot_draw":
       return "Build can’t fill this chart on this connection.";
+    case "unusable":
+      return "The AI’s answer could not be used, so nothing changed. Ask in other words.";
+    case "chart_not_written":
+      return "The AI cannot write a query for this chart yet.";
     case "not_a_query":
       return "The model did not return a query. Try describing the chart in other words.";
     case "model_too_large":
-      return `This connection's model has ${(details.terms ?? 0).toLocaleString("en-US")} terms, too many to send in one request. Hiding terms on the Model page brings it down.`;
+      return tooLargeMessage(details.terms ?? 0);
+    case "database_override":
+      return "The AI reads the Model of the connection’s default database. Clear Database to ask.";
     case "rate_limited":
-      return "You have described several charts in a row. Try again in a minute.";
+      return "You have asked several times in a row. Try again in a minute.";
     case "structure":
       return "This connection's structure cannot be read, so there is nothing to base a query on.";
     case "timeout":
@@ -92,8 +118,14 @@ async function send<T>(
   });
   const body = await res.json().catch(() => null);
   if (res.ok && body?.data) return body.data as T;
+  const details = body?.error?.details;
+  // A request the route does not accept: its own sentence says why.
+  const invalid: string | undefined =
+    body?.error?.code === "VALIDATION_ERROR" ? body.error.message : undefined;
   throw new DescribeError(
-    messageFor(res.status, body?.error?.details, fallback),
+    messageFor(res.status, details, invalid ?? fallback),
+    details?.reason,
+    invalid !== undefined || FINAL_REASONS.has(details?.reason),
   );
 }
 
@@ -124,4 +156,25 @@ export const fillPicks = (input: SentenceRequest, signal: AbortSignal) =>
     input,
     signal,
     "The picks could not be filled. Try again.",
+  );
+
+export interface ChatRequest extends SentenceRequest {
+  /** The person picked `chartType`. */
+  picked: boolean;
+  /** The query in the editor, hand edits included. */
+  query: string;
+  /** The dashboard's filter names. */
+  filters: string[];
+}
+
+export type ChatAnswer =
+  (GeneratedQuery & { chart: ChartType; says: string }) | { cannot: string };
+
+/** One question in; a chart, or why not (#2845). */
+export const askChart = (input: ChatRequest, signal: AbortSignal) =>
+  send<ChatAnswer>(
+    CHAT_URL,
+    input,
+    signal,
+    "The question got no answer. Try again.",
   );

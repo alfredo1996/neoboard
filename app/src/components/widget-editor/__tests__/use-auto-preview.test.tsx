@@ -1147,3 +1147,34 @@ describe("useAutoPreview", () => {
     });
   });
 });
+
+describe("useAutoPreview and the chat's own run (#2845)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not run again what the chat has run, and runs it on the user's Run", () => {
+    const mutate = vi.fn();
+    const opts = createDefaults({
+      mode: "add",
+      query: "",
+      previewQuery: { mutate },
+    });
+    const { result, rerender } = renderHook((o) => useAutoPreview(o), {
+      initialProps: opts,
+    });
+    const input = result.current.buildRunInput("RETURN 1");
+    expect(input).toMatchObject({ query: "RETURN 1", rowLimit: 25 });
+    act(() => result.current.adoptRun(input!));
+    rerender({ ...opts, query: "RETURN 1" });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(mutate).not.toHaveBeenCalled();
+    act(() => result.current.handlePreview());
+    expect(mutate).toHaveBeenCalledTimes(1);
+  });
+});

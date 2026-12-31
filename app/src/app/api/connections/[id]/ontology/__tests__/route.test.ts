@@ -482,3 +482,39 @@ describe("/api/connections/[id]/ontology", () => {
     });
   });
 });
+
+// #2845 review F7: the editor's chat box is off before a question is asked.
+describe("a Model too large to send (#2845)", () => {
+  const get = async (terms: SchemaTerm[], stored: unknown[] = []) => {
+    selects.length = 0;
+    selects.push([CONN], stored);
+    mockRequireSession.mockResolvedValue(CREATOR);
+    mockFetchTerms.mockResolvedValue(terms);
+    const { GET } = await import("../route");
+    const res = await GET(
+      makeRequest(undefined, "http://localhost/api/connections/c1/ontology"),
+      makeParams("c1"),
+    );
+    return (await res.json()).data;
+  };
+  const big: SchemaTerm[] = Array.from({ length: 1000 }, (_, i) => ({
+    kind: "entity",
+    key: `Entity_number_${i}`,
+    parentKey: "",
+  }));
+
+  it("says how many terms would be sent", async () => {
+    expect((await get(big)).tooLargeTerms).toBe(1000);
+  });
+
+  it("says nothing of a Model that fits, hidden terms left out", async () => {
+    expect(await get(LIVE)).not.toHaveProperty("tooLargeTerms");
+    const hidden = big.map((t) => ({
+      ...t,
+      displayName: "",
+      description: "",
+      hidden: true,
+    }));
+    expect(await get(big, hidden)).not.toHaveProperty("tooLargeTerms");
+  });
+});

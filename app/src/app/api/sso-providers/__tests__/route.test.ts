@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm";
 import {
   makeSelectChain,
   resetDbMock,
@@ -55,6 +56,13 @@ vi.mock("@/lib/auth/sso/provider-cache", () => ({
   invalidateProviderCache: mockInvalidateCache,
 }));
 
+// A load spy: the route must not pull in the connectors and their drivers.
+const connectorLibrary = vi.hoisted(() => ({ loaded: false }));
+vi.mock("@neoboard/connection", () => {
+  connectorLibrary.loaded = true;
+  return {};
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -77,6 +85,11 @@ const validProvider = {
 // ---------------------------------------------------------------------------
 // Tests — GET /api/sso-providers
 // ---------------------------------------------------------------------------
+
+it("loads no connector library", async () => {
+  await import("../route");
+  expect(connectorLibrary.loaded).toBe(false);
+});
 
 describe("GET /api/sso-providers", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -275,23 +288,41 @@ describe("POST /api/sso-providers", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns 409 when duplicate issuer for tenant", async () => {
+  // The shape a real database gives (duplicate-issuer.db.test.ts): drizzle's
+  // wrapper, whose message holds only the query, around the driver's error.
+  it.each([
+    ["sso_provider_tenant_issuer_unique", 409, "CONFLICT"],
+    ["sso_provider_pkey", 500, "INTERNAL_ERROR"],
+  ])("answers a violation of %s with %i", async (constraint, status, code) => {
     mockRequireAdmin.mockResolvedValue(ADMIN_SESSION);
-    // Count check passes (under limit)
     mockDb.select.mockReturnValue(makeSelectChain([]));
-    // Insert fails with unique constraint violation
+    const driverError = Object.assign(
+      new Error(
+        `duplicate key value violates unique constraint "${constraint}"`,
+      ),
+      { code: "23505", constraint_name: constraint },
+    );
     mockDb.insert.mockReturnValue({
       values: () => ({
         returning: () =>
           Promise.reject(
-            new Error(
-              'duplicate key value violates unique constraint "sso_provider_tenant_issuer_unique"',
+            new DrizzleQueryError(
+              'insert into "sso_provider"',
+              [],
+              driverError,
             ),
           ),
       }),
     });
+
     const res = await POST(makeRequest(validProvider));
-    expect(res.status).toBe(409);
+    const { error } = await res.json();
+
+    expect(res.status).toBe(status);
+    expect(error.code).toBe(code);
+    expect(
+      error.message === "An SSO provider with this issuer already exists",
+    ).toBe(status === 409);
   });
 
   it("returns 409 when max providers (5) reached", async () => {
