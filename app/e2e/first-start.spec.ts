@@ -91,12 +91,12 @@ test("a fresh install shows both dashboards, and a widget on one returns rows", 
   await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  await expect(page.getByText("Shipped People")).toBeVisible({
+  await expect(page.getByText("Shipped People", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
-  await page.getByText("Shipped Movies").click();
+  await page.getByText("Shipped Movies", { exact: true }).click();
 
   await expect(
-    page.getByTestId("widget-card").getByText("The Matrix"),
+    page.getByTestId("widget-card").getByText("The Matrix", { exact: true }),
   ).toBeVisible({ timeout: 20_000 });
 });
