@@ -16,7 +16,12 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { MIGRATION_LOCK_ID, migrateWithLock } from "../migrate.mjs";
+import {
+  MIGRATION_LOCK_ID,
+  describeMigrationError,
+  migrateWithLock,
+} from "../migrate.mjs";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 
 const MIGRATIONS_FOLDER = path.resolve(
   __dirname,
@@ -50,6 +55,19 @@ function migrationsThrough(count: number): string {
   );
   return dir;
 }
+
+describe("describeMigrationError", () => {
+  it("keeps a failed statement and its reason, not its parameters (#2862)", () => {
+    const text = describeMigrationError(
+      new DrizzleQueryError(
+        "insert into m values($1)",
+        ["zq9-planted"],
+        new Error("zq cause"),
+      ),
+    );
+    expect(text).toBe("Failed query: insert into m values($1)\n  zq cause");
+  });
+});
 
 /**
  * Integration test: verifies that running all Drizzle migrations twice
