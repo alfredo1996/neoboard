@@ -29,6 +29,7 @@ import {
   keepsSavedKey,
   kindInfo,
   savedEndpoint,
+  ticksToSend,
   toBody,
   validate,
   type Draft,
@@ -142,11 +143,11 @@ export default function ModelProviderPage() {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
-        // Ticks and the switch belong to the endpoint they were loaded from.
-        // The server leaves a switch it is not sent as saved.
+        // Ticks and the switch belong to the endpoint they were loaded from,
+        // and only a changed one is sent: the server leaves the rest as saved.
         body: JSON.stringify({
           ...toBody(draft),
-          models: savedEndpoint(data, draft) ? draft.models : [],
+          models: ticksToSend(data, draft),
           ...(flipped && { allowSummaries: draft.allowSummaries }),
         }),
       });
@@ -156,14 +157,19 @@ export default function ModelProviderPage() {
       );
       setData(fresh);
       if (sent.apiKey) setKeySaves((n) => n + 1);
-      // Edits typed while the save ran are kept. A switch left alone follows
-      // the saved one, or the next save would send the old value as a flip.
+      // Edits typed while the save ran are kept. Ticks and a switch left alone
+      // meanwhile follow the saved ones, or the next save would send the old.
       setDraft((d) => {
-        if (d === sent) return draftFrom(fresh);
-        if (d?.allowSummaries !== sent.allowSummaries) return d;
+        const saved = draftFrom(fresh);
+        if (d === sent) return saved;
+        if (!d) return d;
         return {
           ...d,
-          allowSummaries: fresh.configured && !!fresh.allowSummaries,
+          models: d.models === sent.models ? saved.models : d.models,
+          allowSummaries:
+            d.allowSummaries === sent.allowSummaries
+              ? saved.allowSummaries
+              : d.allowSummaries,
         };
       });
       resetTest();

@@ -3878,7 +3878,7 @@ const SPEC = {
           filters: {
             type: "array",
             maxItems: 100,
-            items: { type: "string", pattern: "^\\w+$" },
+            items: { type: "string", pattern: String.raw`^\w+$` },
             description: "The dashboard's filter names, never their values.",
           },
           database: {

@@ -96,6 +96,8 @@ const {
     mutate: vi.fn(),
     /** Run-and-save through the real hook (#2847). */
     realAutoPreview: false,
+    /** Each caller gets a run of its own: the preview's and the chat's. */
+    live: false,
     isPending: false,
     isStopped: false,
     stop: vi.fn(),
@@ -387,18 +389,50 @@ vi.mock("@/hooks/use-ontology", () => ({
 vi.mock("@/hooks/use-concepts", () => ({
   useConcepts: () => ({ data: undefined }),
 }));
-vi.mock("@/hooks/use-query-execution", () => ({
-  useQueryExecution: () => ({
-    mutate: preview.mutate,
-    reset: vi.fn(),
-    isPending: preview.isPending,
-    isStopped: preview.isStopped,
-    stop: preview.stop,
-    isError: preview.isError,
-    error: null,
-    data: seed.data,
-  }),
-}));
+vi.mock("@/hooks/use-query-execution", async () => {
+  const { useState } = await import("react");
+  type Opts = { onSuccess: (r: unknown) => void; onError: (e: Error) => void };
+  return {
+    useQueryExecution: () => {
+      const [run, setRun] = useState<{
+        pending?: boolean;
+        at?: number;
+        data?: unknown;
+      }>({});
+      const shared = {
+        mutate: preview.mutate,
+        reset: vi.fn(),
+        isPending: preview.isPending,
+        isStopped: preview.isStopped,
+        stop: preview.stop,
+        isError: preview.isError,
+        error: null,
+        data: seed.data,
+      };
+      if (!preview.live) return shared;
+      return {
+        ...shared,
+        // With callbacks it stays pending until they are called (the chat's
+        // run); without, it lands at once, its row naming the query.
+        mutate: (input: { query: string }, opts?: Opts) => {
+          const data = opts ? undefined : { data: [{ ran: input.query }] };
+          setRun({ pending: !!opts, at: Date.now(), data });
+          if (!opts) return;
+          preview.mutate(input, {
+            ...opts,
+            onSuccess: (r: unknown) => {
+              setRun((now) => ({ ...now, pending: false }));
+              opts.onSuccess(r);
+            },
+          });
+        },
+        isPending: !!run.pending,
+        submittedAt: run.at,
+        data: run.data,
+      };
+    },
+  };
+});
 vi.mock("@/hooks/use-widget-templates", () => ({
   useWidgetTemplates: () => ({ data: [], isLoading: false }),
   useCreateWidgetTemplate: () => ({ mutateAsync: vi.fn() }),
@@ -435,8 +469,14 @@ vi.mock("../widget-editor/widget-preview-panel", () => ({
     seedPreviewOptions,
     stopped,
     onStopPreview,
+    onRunPreview,
+    stoppable,
+    previewQuery,
     paneTabs,
   }: {
+    onRunPreview?: () => void;
+    stoppable?: boolean;
+    previewQuery?: { data?: { data?: unknown } };
     paneTabs?: React.ReactNode;
     isLabMode?: boolean;
     seedPreviewOptions?: unknown;
@@ -449,8 +489,13 @@ vi.mock("../widget-editor/widget-preview-panel", () => ({
         data-testid="widget-preview"
         data-lab-mode={String(isLabMode)}
         data-stopped={String(stopped)}
+        data-stoppable={String(!!stoppable)}
+        data-rows={JSON.stringify(previewQuery?.data?.data)}
       >
         {paneTabs}
+        <button type="button" onClick={onRunPreview}>
+          Run preview
+        </button>
         <button type="button" onClick={onStopPreview}>
           Stop preview
         </button>
@@ -1945,6 +1990,7 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
     seed.data = undefined;
     seed.models = undefined;
     preview.realAutoPreview = false;
+    preview.live = false;
     chatMock.ontology = undefined;
   });
 
@@ -2043,9 +2089,12 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
     preview.mutate.mockClear();
     await act(async () => click("Restore previous query"));
     expect(editor()).toMatchObject({ query: "SELECT 1", chartType: "table" });
+    // The chat's row cap, as the answer it replaces ran (#2845).
     expect(preview.mutate.mock.calls.at(-1)?.[0]).toMatchObject({
       query: "SELECT 1",
+      rowLimit: 1_000,
     });
+    expect(screen.getByText("Previous query restored.")).toBeTruthy();
   });
 
   it("restores the earlier answer's type, not the best fit for its rows", async () => {
@@ -2105,6 +2154,42 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
     expect(box()).toBeDisabled();
     expect(screen.getByTestId("ask-ai").textContent).toContain("1,234 terms");
     expect(chatMock.ask).not.toHaveBeenCalled();
+  });
+
+  const panel = () => screen.getByTestId("widget-preview");
+
+  // R4: an unchanged query run by hand while the chat's own run is out.
+  it("shows the applied answer's rows over a run started after its own", async () => {
+    preview.live = true;
+    let land: (r: unknown) => void = () => {};
+    preview.mutate.mockImplementation((_input, opts) => {
+      land = opts.onSuccess;
+    });
+    open();
+    await ask();
+    await act(() => new Promise((r) => setTimeout(r, 5)));
+    fireEvent.click(screen.getByRole("radio", { name: "Write query" }));
+    click("Run preview");
+    expect(panel().dataset.rows).toBe('[{"ran":"SELECT 1"}]');
+    await act(() => new Promise((r) => setTimeout(r, 5)));
+    act(() => land({ data: ROWS }));
+    expect(editor().query).toBe("AI QUERY");
+    expect(panel().dataset.rows).toBe(JSON.stringify(ROWS));
+  });
+
+  // R3: only the chat's query is running.
+  it("offers Stop on the preview for the chat's run, which stops the chat", async () => {
+    preview.live = true;
+    preview.mutate.mockImplementation(() => {});
+    preview.stop.mockClear();
+    open();
+    await ask();
+    fireEvent.click(screen.getByRole("radio", { name: "Write query" }));
+    await vi.waitFor(() => expect(panel().dataset.stoppable).toBe("true"));
+    click("Stop preview");
+    expect(preview.stop).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: "Ask AI" }));
+    expect(screen.getByText("Stopped.")).toBeTruthy();
   });
 
   it("sends the names selectors and click actions set", async () => {

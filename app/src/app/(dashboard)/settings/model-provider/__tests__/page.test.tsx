@@ -198,7 +198,6 @@ describe("AI provider page", () => {
       kind: "anthropic",
       apiKey: "",
       model: "claude-y",
-      models: [],
     });
     expect(screen.getByLabelText("Model")).toHaveValue("claude-y");
   });
@@ -379,6 +378,42 @@ describe("the models offered in the chat (#2854)", () => {
         { id: "m-a", name: "Model A" },
       ]),
     );
+  });
+
+  // Another admin may have unticked since this page was opened (#2854).
+  it("leaves the saved ticks alone when only the typed model changes", async () => {
+    const calls = withList(LIST, { ...SAVED, models: [{ id: "m-b" }] });
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(calls.find((c) => c.method === "PUT")?.body).not.toHaveProperty(
+      "models",
+    );
+  });
+
+  it("does not send back old ticks after a save that had typing over it", async () => {
+    const puts: Record<string, unknown>[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    // Another admin unticks m-b while this page is open.
+    let saved = { ...SAVED, models: [{ id: "m-b" }] };
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "PUT") return envelope(saved);
+      puts.push(JSON.parse(String(init.body)));
+      saved = { ...saved, models: [] };
+      await gate;
+      return envelope({ success: true });
+    }) as never;
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    type("Model", "claude-z");
+    release();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    save();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).not.toHaveProperty("models");
   });
 
   it("shows the saved ticks before any load, and unticking makes Save ready", async () => {

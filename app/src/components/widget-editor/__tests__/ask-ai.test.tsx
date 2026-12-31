@@ -55,6 +55,17 @@ describe("AskAi (#2845)", () => {
     expect(box()).toHaveProperty("value", "");
   });
 
+  // R5: a value typed in the query goes with it, and so do descriptions.
+  it("says what a question sends to the provider", () => {
+    show();
+    expect(
+      screen.getByText(
+        "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values.",
+        { exact: true },
+      ),
+    ).toBeTruthy();
+  });
+
   it.each<[string, ChatReply, string[]]>([
     ["a question on its way", { kind: "asking" }, ["Writing the query…"]],
     [
@@ -196,6 +207,15 @@ describe("AskAi after the review (#2845)", () => {
     expect(
       screen.getByRole("button", { name: "Edit this query" }),
     ).toBeTruthy();
+  });
+
+  it("lets the keyboard reach a refused query's error, under its name", () => {
+    show({
+      turns: [turn({ ...written, kind: "refused", error: "Type mismatch" })],
+    });
+    const error = screen.getByRole("region", { name: "Database error" });
+    expect(error.getAttribute("tabindex")).toBe("0");
+    expect(error.textContent).toBe("Type mismatch");
   });
 
   const failed = { kind: "failed", message: "No." } as const;
@@ -347,7 +367,7 @@ describe("AskAi: the Summarise button (#2852)", () => {
   it("says in the footnote that only the press sends rows", () => {
     const { container, rerender, props } = show({ summaries: true });
     expect(container.textContent).toContain(
-      "No rows or filter values are sent, unless you press Summarise: it sends up to 200 rows of the result.",
+      "Never rows or filter values, unless you press Summarise.",
     );
     rerender(<AskAi {...props} summaries={false} />);
     expect(container.textContent).not.toContain("press Summarise");
@@ -427,5 +447,72 @@ describe("AskAi: names in the picker (#2854)", () => {
     expect(screen.getByRole("option", { name: /Twin.*v2/ })).toBeDefined();
     const solo = screen.getByRole("option", { name: "Solo" });
     expect(solo.querySelector('[title="Solo (solo)"]')).not.toBeNull();
+  });
+});
+
+describe("AskAi after the screen review (#2845)", () => {
+  const drawn: ChatReply = {
+    ...written,
+    query: "RETURN $param_actor AS a, $param_year AS y, $param_actor AS b",
+    kind: "drawn",
+    rows: 2,
+    truncated: false,
+    terms: [{ kind: "entity", key: "Movie" }],
+  };
+
+  it("names the filters a query reads, and the model names in full", () => {
+    show({ turns: [turn(drawn)] });
+    expect(screen.getByText("Filter: actor, year")).toBeDefined();
+    expect(screen.getByTitle("Uses Movie").textContent).toBe("Uses Movie");
+  });
+
+  it("says Stopped plainly, not as an error", () => {
+    show({ turns: [turn({ kind: "failed", message: "Stopped." })] });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Stopped.").className).toContain("muted");
+  });
+
+  it("shows the AI's sentence with a capital", () => {
+    show({ turns: [turn({ kind: "cannot", why: "there are no sales." })] });
+    expect(screen.getByText("There are no sales.")).toBeDefined();
+  });
+
+  it("says a reply was taken back", () => {
+    show({ turns: [{ ...turn(drawn), restored: true }] });
+    expect(screen.getByText("Previous query restored.")).toBeDefined();
+  });
+
+  it("says the chart's query is loaded when the widget has one", () => {
+    show({ hasQuery: true });
+    expect(
+      screen.getByText(
+        "This chart’s query is loaded. Ask for a change, for example “only the top five”.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("brings an opened query into view", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    show({ turns: [turn(drawn)] });
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Query" }));
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  const failed: ChatReply = { kind: "failed", message: "No answer." };
+  it.each<[string, Partial<AskAiProps>]>([
+    ["Send", {}],
+    ["Stop", { turns: [turn({ kind: "asking" })] }],
+    ["Ask again", { turns: [turn(failed)] }],
+    [
+      "Restore previous query",
+      { turns: [{ ...turn(drawn), undo: { query: "RETURN 0" } as never }] },
+    ],
+  ])("leaves focus in the box after %s", (name, over) => {
+    useWidgetEditorStore.getState().setChatDraft("movies");
+    show(over);
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(document.activeElement).toBe(box());
   });
 });

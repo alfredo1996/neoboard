@@ -121,6 +121,7 @@ export function drawnAs(
 /**
  * The type an AI answer is drawn as. A picked type stays on a first question;
  * a follow-up is told to change the type only when asked, so its word counts.
+ * A type picked while the question was out beats the answer's (`repicked`).
  * Either way the rows must feed it.
  */
 export function chosenType(
@@ -130,17 +131,21 @@ export function chosenType(
     ai,
     picked,
     followUp,
+    repicked,
   }: {
     current: ChartType;
     ai: ChartType;
     picked: boolean;
     followUp: boolean;
+    repicked?: boolean;
   },
   getPlugin: Parameters<typeof fittingChartTypes>[1],
   feedable: readonly ChartType[],
 ): ChartType {
   const wanted = picked && !followUp ? current : ai;
   if (toRecords(data).length === 0) return wanted;
+  if (repicked && drawnAs(data, current, getPlugin, feedable).includes(current))
+    return current;
   const options = drawnAs(data, wanted, getPlugin, feedable);
   if (options.includes(wanted)) return wanted;
   if (picked && drawnAs(data, current, getPlugin, feedable).includes(current))

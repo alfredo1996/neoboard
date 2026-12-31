@@ -61,7 +61,8 @@ const CHAT: Record<string, string> = {
     "Cannot: chart settings are changed in the editor's Style tab.",
   "Break the query": chart(
     "table",
-    "MATCH (m:Movie) RETURN length(m.released) AS broken",
+    // A type error: the database answers it with a long message.
+    "MATCH (m:Movie)\nRETURN m.released AS year, avg(length(m.tagline)) AS letters\nORDER BY year",
     "A query the database refuses.",
   ),
 };
@@ -71,7 +72,7 @@ export const SUMMARY = "The numbers run from 1 upwards, one per row.";
 
 const MODELS = [
   { id: "stub-model" },
-  { id: "stub-large", name: "Stub Large" },
+  { id: "stub-large", name: "Stub Large Instruct 2026-12-01 Preview" },
   { id: "stub-mini" },
 ];
 
