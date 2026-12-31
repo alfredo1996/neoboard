@@ -14,6 +14,8 @@ export interface StubModelServer {
   baseUrl: string;
   /** The last request's raw body, to see what was sent (#2418, #2845). */
   lastBody: () => string;
+  /** How many completions were asked for (#2852). */
+  completions: () => number;
   /** The last request's bearer token, model and path. */
   last: () => { auth?: string; model?: string; path?: string };
   close: () => Promise<void>;
@@ -40,6 +42,11 @@ const CHAT: Record<string, string> = {
     "MATCH (:Person {name: $param_actor})-[:ACTED_IN]->(m:Movie) RETURN m.title AS title, m.released AS released",
     "The chosen actor's movies.",
   ),
+  "Count to three hundred": chart(
+    "table",
+    "UNWIND range(1, 300) AS n RETURN n",
+    "The numbers from 1 to 300.",
+  ),
   "Movies of the chosen year": chart(
     "table",
     "MATCH (m:Movie) WHERE m.released = $param_year RETURN m.title AS title",
@@ -59,6 +66,9 @@ const CHAT: Record<string, string> = {
   ),
 };
 
+/** What the summary request is answered with (#2852). */
+export const SUMMARY = "The numbers run from 1 upwards, one per row.";
+
 const MODELS = [
   { id: "stub-model" },
   { id: "stub-large", name: "Stub Large" },
@@ -77,6 +87,7 @@ function chatFor(body: string): string {
 export async function startStubModelServer(): Promise<StubModelServer> {
   let last: { auth?: string; model?: string; path?: string } = {};
   let lastBody = "";
+  let completions = 0;
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -105,10 +116,12 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       if (model === "no-such-model") {
         return send(404, { error: { message: "model not found" } });
       }
-      // A chat question asks for a "Says:" line (#2845); anything else is "ok".
-      const content = body.includes("Says: <one sentence")
-        ? chatFor(body)
-        : "ok";
+      completions++;
+      // A chat question asks for a "Says:" line (#2845), a summary speaks of
+      // rows (#2852); anything else is "ok".
+      let content = "ok";
+      if (body.includes("Says: <one sentence")) content = chatFor(body);
+      else if (body.includes("rows of a query result show")) content = SUMMARY;
       send(200, { choices: [{ message: { content } }] });
     });
   });
@@ -118,6 +131,7 @@ export async function startStubModelServer(): Promise<StubModelServer> {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     last: () => last,
     lastBody: () => lastBody,
+    completions: () => completions,
     close: () => new Promise((ok) => server.close(() => ok())),
   };
 }

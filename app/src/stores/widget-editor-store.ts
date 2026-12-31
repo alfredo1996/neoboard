@@ -141,8 +141,22 @@ export type ChatReply =
         | { kind: "unapplied" }
       ));
 
+/** A reply's summary (#2852): shown, never saved with the widget. */
+export type ChatSummary =
+  | { kind: "asking" }
+  | {
+      kind: "done";
+      text: string;
+      /** Rows sent, whether there were more, whether a cell was cut. */
+      sent: number;
+      cut: boolean;
+      cellsCut: boolean;
+    }
+  | { kind: "failed"; message: string };
+
 export interface ChatTurn {
   id: number;
+  summary?: ChatSummary;
   words: string;
   reply: ChatReply;
   /** What the editor held before it took this reply's query. */
@@ -259,6 +273,7 @@ export interface WidgetEditorState {
   setAskView: (v: WidgetEditorState["askView"]) => void;
   addChatTurn: (turn: ChatTurn) => void;
   setChatReply: (id: number, reply: ChatReply) => void;
+  setChatSummary: (id: number, summary: ChatSummary | undefined) => void;
   dropChatTurn: (id: number) => void;
   setChatDraft: (words: string) => void;
   /** "Edit this query": puts a reply's query in the editor, once. */
@@ -564,6 +579,10 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   setChatReply: (id, reply) =>
     set((s) => ({
       chat: s.chat.map((t) => (t.id === id ? { ...t, reply } : t)),
+    })),
+  setChatSummary: (id, summary) =>
+    set((s) => ({
+      chat: s.chat.map((t) => (t.id === id ? { ...t, summary } : t)),
     })),
   dropChatTurn: (id) =>
     set((s) => ({ chat: s.chat.filter((t) => t.id !== id) })),

@@ -376,6 +376,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
   useOfferedModels: () => ({ data: [], refetch: vi.fn() }),
+  useSummariesAllowed: () => ({ data: false }),
   generateQuery: vi.fn(),
   askChart: chatMock.ask,
   tooLargeMessage: (n: number) => `${n.toLocaleString("en-US")} terms`,

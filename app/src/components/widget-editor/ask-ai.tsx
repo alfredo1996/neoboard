@@ -13,6 +13,7 @@ import {
 } from "@neoboard/components";
 import {
   useWidgetEditorStore,
+  type ChatSummary,
   type ChatTurn,
 } from "@/stores/widget-editor-store";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
@@ -20,7 +21,10 @@ import { MAX_SENTENCE } from "@/lib/ai/generate-query";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
-  "Sends your words, the query in use, the names of the dashboard's filters and the names in this connection's Model to your AI provider. No rows or filter values are sent.";
+  "Sends your words, the query in use, the names of the dashboard's filters and the names in this connection's Model to your AI provider. No rows or filter values are sent";
+/** What changes where an admin allows summaries (#2852). */
+const UNLESS_PRESSED =
+  ", unless you press Summarise: it sends up to 200 rows of the result";
 
 export interface AskAiProps {
   readonly turns: readonly ChatTurn[];
@@ -37,6 +41,11 @@ export interface AskAiProps {
   readonly models?: readonly { id: string; name: string }[];
   readonly model?: string;
   readonly onPickModel?: (id: string) => void;
+  /** The admin's switch (#2852); undefined while not known. */
+  readonly summaries?: boolean;
+  /** The last reply's rows are those of the query in the editor. */
+  readonly canSummarise?: boolean;
+  readonly onSummarise?: (turn: ChatTurn) => void;
   readonly onSend: (words: string) => void;
   readonly onStop: () => void;
   readonly onAskAgain: (turn: ChatTurn) => void;
@@ -56,6 +65,24 @@ function rowsText(rows: number, truncated: boolean) {
   const n = rows.toLocaleString("en-US");
   if (truncated) return `${n} rows, cut at ${n}`;
   return rows === 1 ? "1 row" : `${n} rows`;
+}
+
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** The line under a summary: what went to the provider (#2852). */
+function sentText(
+  { sent, cut, cellsCut }: Extract<ChatSummary, { kind: "done" }>,
+  { rows, truncated }: Readonly<{ rows: number; truncated: boolean }>,
+) {
+  let text = sent === 1 ? "Sent 1 row" : `Sent all ${count(sent)} rows`;
+  if (cut) {
+    const more = truncated ? "more than " : "";
+    const total = rows > sent ? ` of ${more}${count(rows)}` : "";
+    text = `Sent the first ${count(sent)}${total} rows to your AI provider`;
+  }
+  return cellsCut
+    ? `${text}. Cells longer than 200 characters were cut.`
+    : text;
 }
 
 const MUTED = "text-xs text-muted-foreground";
@@ -149,6 +176,47 @@ function Outcome({ reply }: Readonly<{ reply: Written }>) {
   }
 }
 
+/** A reply's summary, or the way to ask for one (#2852). */
+function Summary({ turn, last, props }: ReplyCardProps) {
+  const { reply, summary } = turn;
+  if (reply.kind !== "drawn") return null;
+  if (summary?.kind === "asking") return <p className={MUTED}>Summarising…</p>;
+  if (summary?.kind === "done") {
+    return (
+      <div className="space-y-1">
+        <p className="whitespace-pre-wrap">{summary.text}</p>
+        <p className={MUTED}>{sentText(summary, reply)}</p>
+      </div>
+    );
+  }
+  const offered = last && props.canSummarise;
+  return (
+    <>
+      {summary && (
+        <p role="alert" className="text-destructive">
+          {summary.message}
+        </p>
+      )}
+      {offered && props.summaries === false && (
+        <p className={MUTED}>
+          Summaries are off. An admin can turn them on in Settings → AI
+          provider.
+        </p>
+      )}
+      {offered && props.summaries && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => props.onSummarise?.(turn)}
+        >
+          Summarise
+        </Button>
+      )}
+    </>
+  );
+}
+
 interface ReplyCardProps {
   readonly turn: ChatTurn;
   readonly last: boolean;
@@ -191,6 +259,7 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
     <>
       <p>{reply.says}</p>
       <Outcome reply={reply} />
+      <Summary turn={turn} last={last} props={props} />
       {last && (
         <ChoiceChips
           label="Drawn as"
@@ -351,6 +420,7 @@ export function AskAi(props: AskAiProps) {
       </div>
       <p id="ask-ai-sends" className={MUTED}>
         {SENDS}
+        {props.summaries ? UNLESS_PRESSED : ""}.
       </p>
     </div>
   );

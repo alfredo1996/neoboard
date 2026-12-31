@@ -13,6 +13,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   Skeleton,
+  Switch,
   Tag,
   useToast,
 } from "@neoboard/components";
@@ -94,6 +95,7 @@ export default function ModelProviderPage() {
       apiKey: "",
       model: same ? data.model : "",
       models: same ? (data.models ?? []) : [],
+      allowSummaries: same && !!data.allowSummaries,
     });
     resetTest();
   }
@@ -131,10 +133,11 @@ export default function ModelProviderPage() {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
-        // Ticks belong to the endpoint they were loaded from.
+        // Ticks and the switch belong to the endpoint they were loaded from.
         body: JSON.stringify({
           ...toBody(draft),
           models: savedEndpoint(data, draft) ? draft.models : [],
+          allowSummaries: !!savedEndpoint(data, draft) && draft.allowSummaries,
         }),
       });
       await unwrapResponse(res);
@@ -403,14 +406,41 @@ export default function ModelProviderPage() {
               />
             </Field>
             {data.configured && savedEndpoint(data, draft) && (
-              <ModelTicks
-                key={`${data.kind} ${data.baseUrl}`}
-                ticked={draft.models}
-                unsaved={
-                  draft.apiKey !== "" || draft.baseUrl !== (data.baseUrl ?? "")
-                }
-                onChange={(models) => edit({ models })}
-              />
+              <>
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-3">
+                    <Switch
+                      id="allow-summaries"
+                      stateLabel
+                      aria-describedby="allow-summaries-help"
+                      checked={draft.allowSummaries}
+                      onCheckedChange={(allowSummaries: boolean) =>
+                        edit({ allowSummaries })
+                      }
+                    />
+                    <Label htmlFor="allow-summaries">
+                      Allow summaries of results
+                    </Label>
+                  </div>
+                  <p
+                    id="allow-summaries-help"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Adds a Summarise button to the widget editor&apos;s chat.
+                    Each press sends up to 200 rows of the result to this
+                    provider.
+                  </p>
+                </div>
+                <ModelTicks
+                  key={`${data.kind} ${data.baseUrl}`}
+                  ticked={draft.models}
+                  unsaved={
+                    draft.apiKey !== "" ||
+                    draft.baseUrl !== (data.baseUrl ?? "")
+                  }
+                  onChange={(models) => edit({ models })}
+                />
+              </>
             )}
             {testResult()}
           </SettingsSection>

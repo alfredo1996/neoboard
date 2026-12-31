@@ -53,6 +53,8 @@ export const providerBodySchema = z
       // One tick each, where it was first ticked.
       .transform((list) => [...new Map(list.map((m) => [m.id, m])).values()])
       .optional(),
+    /** Summaries of results (#2852). Absent: left as saved, off when new. */
+    allowSummaries: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind !== "openai-compatible") return;
@@ -82,6 +84,7 @@ export async function getProviderRow(tenantId: string) {
       credentialsEncrypted: modelProviders.credentialsEncrypted,
       model: modelProviders.model,
       models: modelProviders.models,
+      allowSummaries: modelProviders.allowSummaries,
       updatedAt: modelProviders.updatedAt,
       updatedByName: users.name,
     })

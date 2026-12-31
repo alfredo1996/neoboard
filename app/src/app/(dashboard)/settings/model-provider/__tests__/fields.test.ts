@@ -17,6 +17,7 @@ const draft = (over: Partial<Draft> = {}): Draft => ({
   apiKey: "",
   model: "m",
   models: [],
+  allowSummaries: false,
   ...over,
 });
 

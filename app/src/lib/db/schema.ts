@@ -748,6 +748,8 @@ export const modelProviders = pgTable(
       .$type<{ id: string; name?: string }[]>()
       .notNull()
       .default([]),
+    // The admin's switch (#2852): rows of a result may be sent to the provider.
+    allowSummaries: boolean("allow_summaries").notNull().default(false),
     updatedBy: text("updated_by").references(() => users.id, {
       onDelete: "set null",
     }),

@@ -59,6 +59,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: false }),
   useOfferedModels: () => ({ data: [], refetch: vi.fn() }),
+  useSummariesAllowed: () => ({ data: false }),
   generateQuery: vi.fn(),
   DescribeError: class extends Error {},
 }));

@@ -91,7 +91,9 @@ export const auditMiddleware: QueryMiddlewareFn = async (ctx, next) => {
         requestId,
         // Use pino's `err` key so stdSerializers picks it up and
         // serializes message + stack + code properly for Fluentd/ELK.
-        err: err instanceof Error ? err : String(err),
+        // Not where rows are to be sent on (#2852): a database's words can
+        // quote one, and the code below still says what kind of failure.
+        err: errorOf(ctx, err),
         // Machine-readable error type for filtering/alerting
         errorCode: errorCodeOf(err, ctx.signal?.aborted === true),
       },
@@ -100,6 +102,11 @@ export const auditMiddleware: QueryMiddlewareFn = async (ctx, next) => {
     throw err;
   }
 };
+
+function errorOf(ctx: QueryContext, err: unknown) {
+  if (ctx.metadata.hideErrorText) return undefined;
+  return err instanceof Error ? err : String(err);
+}
 
 function errorCodeOf(err: unknown, aborted: boolean): string {
   if (aborted) return "aborted";

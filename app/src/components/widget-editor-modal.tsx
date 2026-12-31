@@ -793,17 +793,16 @@ export function WidgetEditorModal({
   };
   // "Drawn as" stands for the last reply while its query is the editor's.
   const lastReply = chat.turns.at(-1)?.reply;
-  const drawn =
+  // The same for Summarise (#2852): its rows are those the reply drew.
+  const current =
     lastReply?.kind === "drawn" &&
     lastReply.rows > 0 &&
     query === lastReply.query
-      ? drawnAs(
-          resultData,
-          lastReply.chart,
-          getChartConfig,
-          compatibleChartTypes,
-        )
-      : [];
+      ? lastReply
+      : undefined;
+  const drawn = current
+    ? drawnAs(resultData, current.chart, getChartConfig, compatibleChartTypes)
+    : [];
   // The chart goes back with the query: its own run, shown again.
   function restoreQuery(id: number) {
     useWidgetEditorStore.getState().restoreChatQuery(id);
@@ -818,6 +817,10 @@ export function WidgetEditorModal({
       models={chat.models}
       model={chat.model}
       onPickModel={chat.pickModel}
+      summaries={chat.summaries}
+      // A database override has no Model, and the server refuses it.
+      canSummarise={!!current && !effectiveDatabase}
+      onSummarise={chat.summarise}
       turns={chat.turns}
       hasQuery={!!query.trim()}
       blocked={blockedReason()}

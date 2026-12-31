@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 const askChart = vi.hoisted(() => vi.fn());
+const askSummary = vi.hoisted(() => vi.fn());
 const offered = vi.hoisted(() => ({
   models: [] as { id: string; name: string }[],
   refetch: vi.fn(),
@@ -10,6 +11,8 @@ const offered = vi.hoisted(() => ({
 vi.mock("@/hooks/use-generate-query", () => ({
   useOfferedModels: () => ({ data: offered.models, refetch: offered.refetch }),
   askChart,
+  askSummary,
+  useSummariesAllowed: () => ({ data: true }),
   DescribeError: class extends Error {
     constructor(
       message: string,
@@ -329,5 +332,66 @@ describe("useAskAi: the model that is asked (#2854)", () => {
     expect(result.current.model).toBe("b");
     get.mockRestore();
     set.mockRestore();
+  });
+});
+
+describe("useAskAi: Summarise (#2852)", () => {
+  const SUMMARY = {
+    summary: "Mostly ones.",
+    sent: 1,
+    cut: false,
+    cellsCut: false,
+  };
+  const summaryOf = () => editor().chat.at(-1)?.summary;
+
+  async function drawnTurn() {
+    askChart.mockResolvedValue(ANSWER);
+    mutate.mockImplementation((_i, o) => o.onSuccess({ data: [{ n: 1 }] }));
+    const view = hook();
+    await act(async () => view.result.current.ask("how many"));
+    return view;
+  }
+
+  it("asks nothing until the press, then sends the question and the query, no rows", async () => {
+    const { result } = await drawnTurn();
+    expect(askSummary).not.toHaveBeenCalled();
+    askSummary.mockResolvedValue(SUMMARY);
+    await act(async () => result.current.summarise(editor().chat[0]));
+    expect(askSummary.mock.calls[0][0]).toEqual({
+      connectionId: "c1",
+      database: "",
+      chartType: "table",
+      sentence: "how many",
+      query: "RETURN 1",
+    });
+    expect(summaryOf()).toEqual({
+      kind: "done",
+      text: "Mostly ones.",
+      sent: 1,
+      cut: false,
+      cellsCut: false,
+    });
+  });
+
+  it("keeps a refusal on the turn", async () => {
+    const { result } = await drawnTurn();
+    askSummary.mockRejectedValue(new DescribeError("Summaries are off."));
+    await act(async () => result.current.summarise(editor().chat[0]));
+    expect(summaryOf()).toEqual({
+      kind: "failed",
+      message: "Summaries are off.",
+    });
+  });
+
+  it("is dropped, with no late answer, when the editor closes", async () => {
+    const { result, rerender } = await drawnTurn();
+    const late = held<typeof SUMMARY>();
+    askSummary.mockReturnValue(late.promise);
+    act(() => result.current.summarise(editor().chat[0]));
+    expect(summaryOf()).toEqual({ kind: "asking" });
+    rerender({ id: "c1", open: false });
+    expect((askSummary.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
+    await act(async () => late.resolve(SUMMARY));
+    expect(summaryOf()).toBeUndefined();
   });
 });

@@ -199,6 +199,7 @@ describe("AI provider page", () => {
       apiKey: "",
       model: "claude-y",
       models: [],
+      allowSummaries: false,
     });
     expect(screen.getByLabelText("Model")).toHaveValue("claude-y");
   });
@@ -418,5 +419,49 @@ describe("the models offered in the chat (#2854)", () => {
     withList(LIST, NOT_SET);
     await loaded();
     expect(screen.queryByRole("button", { name: "Load models" })).toBeNull();
+  });
+});
+
+describe("the summaries switch (#2852)", () => {
+  const box = () =>
+    screen.queryByRole("switch", { name: "Allow summaries of results" });
+  const save = () =>
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+  const put = (calls: ReturnType<typeof stub>) =>
+    calls.find((c) => c.method === "PUT")?.body;
+
+  it("is off for a saved provider, and turning it on saves it", async () => {
+    const calls = stub(SAVED);
+    await loaded();
+    expect(box()).not.toBeChecked();
+    fireEvent.click(box()!);
+    save();
+    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(true));
+  });
+
+  it("shows a switch that is on, and turns it off", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    expect(box()).toBeChecked();
+    fireEvent.click(box()!);
+    save();
+    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(false));
+  });
+
+  it("has no switch before a provider is saved", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(box()).toBeNull();
+  });
+
+  it("does not carry it to another endpoint", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(box()).toBeNull();
+    type("Address", "http://localhost:11434/v1");
+    type("Model", "qwen");
+    save();
+    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(false));
   });
 });

@@ -37,6 +37,7 @@ export async function GET() {
       baseUrl: row.baseUrl,
       model: row.model,
       models: row.models,
+      allowSummaries: row.allowSummaries,
       hasKey: row.credentialsEncrypted !== null,
       keyReadable,
       updatedByName: row.updatedByName,
@@ -48,7 +49,7 @@ export async function GET() {
 }
 
 /**
- * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model, models? }
+ * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model, models?, allowSummaries? }
  * A blank key keeps the stored one, but only for the same kind and address origin: a saved key never
  * goes to a host the admin just typed in. Save does not wait on a passing Test.
  */
@@ -73,6 +74,7 @@ export async function PUT(request: Request) {
     }
     const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
 
+    const sameEndpoint = !!stored && sameTarget(stored, body);
     const values = {
       tenantId,
       kind: body.kind,
@@ -81,8 +83,9 @@ export async function PUT(request: Request) {
       model: body.model,
       // Ticks belong to an endpoint. None sent: the saved ones stay (undefined
       // is left out of the write), unless the endpoint changed.
-      models:
-        body.models ?? (stored && sameTarget(stored, body) ? undefined : []),
+      models: body.models ?? (sameEndpoint ? undefined : []),
+      // Rows go to an endpoint too: a new one starts with summaries off (#2852).
+      allowSummaries: body.allowSummaries ?? (sameEndpoint ? undefined : false),
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read
@@ -108,6 +111,8 @@ export async function PUT(request: Request) {
       details: {
         kind: body.kind,
         model: body.model,
+        allowSummaries:
+          values.allowSummaries ?? stored?.allowSummaries ?? false,
         keyChanged:
           credentialsEncrypted !== (stored?.credentialsEncrypted ?? null),
       },

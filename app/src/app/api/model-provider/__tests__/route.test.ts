@@ -105,6 +105,45 @@ describe("GET", () => {
   });
 });
 
+describe("the summaries switch (#2852)", () => {
+  const sent = { kind: "anthropic", apiKey: "", model: "claude-x" };
+  const moved = {
+    kind: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    model: "m",
+  };
+
+  it("GET says whether it is on", async () => {
+    mockGetRow.mockResolvedValue(stored({ allowSummaries: true }));
+    expect((await (await GET()).json()).data.allowSummaries).toBe(true);
+  });
+
+  it.each([true, false])("saves %s and audits it", async (allowSummaries) => {
+    mockGetRow.mockResolvedValue(stored({ allowSummaries: !allowSummaries }));
+    await put({ ...sent, allowSummaries });
+    expect(upserted.set).toMatchObject({ allowSummaries });
+    expect(mockAudit.mock.calls[0][1].details.allowSummaries).toBe(
+      allowSummaries,
+    );
+  });
+
+  it("a save that does not name it leaves it as saved", async () => {
+    mockGetRow.mockResolvedValue(stored({ allowSummaries: true }));
+    await put(sent);
+    expect(upserted.set?.allowSummaries).toBeUndefined();
+    expect(mockAudit.mock.calls[0][1].details.allowSummaries).toBe(true);
+  });
+
+  it.each([
+    ["a first provider", null, sent.kind],
+    ["a new endpoint", { allowSummaries: true }, "moved"],
+  ])("is off for %s", async (_, row, kind) => {
+    mockGetRow.mockResolvedValue(row && stored(row));
+    await put(kind === "moved" ? moved : { ...sent, apiKey: "k" });
+    expect(upserted.values).toMatchObject({ allowSummaries: false });
+  });
+});
+
 describe("PUT", () => {
   it("saves an encrypted key under the session's tenant and audits that a key changed, not the key", async () => {
     const res = await put({
