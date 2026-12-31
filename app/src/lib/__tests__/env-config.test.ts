@@ -142,6 +142,10 @@ describe("validateEnvConfig", () => {
 
   it("returns config map with set/unset status (never values)", async () => {
     process.env.TENANT_ID = "my-tenant";
+    delete process.env.BOOTSTRAP_CONNECTION_TYPE;
+    delete process.env.BOOTSTRAP_CONNECTION_NAME;
+    delete process.env.BOOTSTRAP_DASHBOARDS_DIR;
+    delete process.env.BOOTSTRAP_DASHBOARDS_PUBLIC;
     const result = await loadAndValidate();
     expect(result.config.DATABASE_URL).toBe("set");
     expect(result.config.TENANT_ID).toBe("set");

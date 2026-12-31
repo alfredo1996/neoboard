@@ -33,6 +33,46 @@ async function startSettings(logger: Pick<Logger, "warn" | "error">) {
   }
 }
 
+/**
+ * Bootstrap the first admin user when the database is empty, with the first
+ * connection and dashboards when the env asks (#2692).
+ */
+async function bootstrapAdminStep(authLogger: Pick<Logger, "warn" | "error">) {
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+
+  if (!email || !password) {
+    // A connection belongs to the admin, so without one there is no owner.
+    const { firstStartVariables } =
+      await import("@/lib/auth/first-start-variables");
+    const variables = firstStartVariables();
+    if (variables.length > 0) {
+      authLogger.warn(
+        { event: "first_start_needs_admin_variables", variables },
+        "first_start_needs_admin_variables",
+      );
+    }
+    return;
+  }
+
+  try {
+    // Inside the `try`: loading it opens the database module.
+    const { bootstrapFirstStart } = await import("@/lib/auth/first-start");
+    await bootstrapFirstStart({ email, password });
+  } catch (err) {
+    // Log but never crash the server — a missing DB at startup is recoverable.
+    // The database's reason, not drizzle's wrapper: its message lists the
+    // statement's parameters, a password hash or a dashboard among them.
+    authLogger.error(
+      {
+        event: "admin_bootstrap_failed",
+        err: (err as Error).cause ?? err,
+      },
+      "admin_bootstrap_failed",
+    );
+  }
+}
+
 export async function register() {
   // Only run in the Node.js runtime (not in the Edge runtime)
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
@@ -134,39 +174,5 @@ export async function register() {
     })();
   }
 
-  // Bootstrap the first admin user when the database is empty, with the first
-  // connection and dashboards when the env asks (#2692).
-  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
-  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-
-  if (!email || !password) {
-    // A connection belongs to the admin, so without one there is no owner.
-    const { firstStartVariables } =
-      await import("@/lib/auth/first-start-variables");
-    const variables = firstStartVariables();
-    if (variables.length > 0) {
-      authLogger.warn(
-        { event: "first_start_needs_admin_variables", variables },
-        "first_start_needs_admin_variables",
-      );
-    }
-    return;
-  }
-
-  try {
-    // Inside the `try`: loading it opens the database module.
-    const { bootstrapFirstStart } = await import("@/lib/auth/first-start");
-    await bootstrapFirstStart({ email, password });
-  } catch (err) {
-    // Log but never crash the server — a missing DB at startup is recoverable.
-    // The database's reason, not drizzle's wrapper: its message lists the
-    // statement's parameters, a password hash or a dashboard among them.
-    authLogger.error(
-      {
-        event: "admin_bootstrap_failed",
-        err: (err as Error).cause ?? err,
-      },
-      "admin_bootstrap_failed",
-    );
-  }
+  await bootstrapAdminStep(authLogger);
 }
