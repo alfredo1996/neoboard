@@ -6,7 +6,9 @@
  *   BOOTSTRAP_ADMIN_EMAIL    — email of the initial admin user
  *   BOOTSTRAP_ADMIN_PASSWORD — password (min 6 chars) of the initial admin user
  *
- * If either var is absent the bootstrap step is silently skipped.
+ * If either var is absent the bootstrap step is skipped; the
+ * BOOTSTRAP_CONNECTION_* and BOOTSTRAP_DASHBOARDS_* variables
+ * (lib/auth/first-start.ts) need both, and say so in the log.
  * Once any user exists in the database the function is permanently a no-op.
  */
 
@@ -132,19 +134,37 @@ export async function register() {
     })();
   }
 
-  // Bootstrap the first admin user when the database is empty.
+  // Bootstrap the first admin user when the database is empty, with the first
+  // connection and dashboards when the env asks (#2692).
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
 
-  if (!email || !password) return;
+  const { bootstrapFirstStart, firstStartVariables } =
+    await import("@/lib/auth/first-start");
+
+  if (!email || !password) {
+    // A connection belongs to the admin, so without one there is no owner.
+    const variables = firstStartVariables();
+    if (variables.length > 0) {
+      authLogger.warn(
+        { event: "first_start_needs_admin_variables", variables },
+        "first_start_needs_admin_variables",
+      );
+    }
+    return;
+  }
 
   try {
-    const { bootstrapAdmin } = await import("@/lib/auth/bootstrap");
-    await bootstrapAdmin({ email, password });
+    await bootstrapFirstStart({ email, password });
   } catch (err) {
-    // Log but never crash the server — a missing DB at startup is recoverable
+    // Log but never crash the server — a missing DB at startup is recoverable.
+    // The database's reason, not drizzle's wrapper: its message lists the
+    // statement's parameters, a password hash or a dashboard among them.
     authLogger.error(
-      { event: "admin_bootstrap_failed", err },
+      {
+        event: "admin_bootstrap_failed",
+        err: (err as Error).cause ?? err,
+      },
       "admin_bootstrap_failed",
     );
   }
