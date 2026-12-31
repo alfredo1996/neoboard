@@ -99,7 +99,12 @@ export function describeMigrationError(err) {
     /** @type {{ message?: string; detail?: string } | undefined} */ (
       err.cause
     );
-  return [err.message, cause?.message, cause?.detail]
-    .filter(Boolean)
-    .join("\n  ");
+  // drizzle's error writes the statement's parameters into its message (#2862).
+  const { query, params } =
+    /** @type {{ query?: unknown; params?: unknown }} */ (err);
+  const message =
+    typeof query === "string" && Array.isArray(params)
+      ? `Failed query: ${query}`
+      : err.message;
+  return [message, cause?.message, cause?.detail].filter(Boolean).join("\n  ");
 }
