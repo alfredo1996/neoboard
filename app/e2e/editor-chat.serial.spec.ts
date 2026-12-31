@@ -16,6 +16,7 @@ import {
   type StubModelServer,
 } from "./stub-model-server";
 import { AuthPage } from "./pages/auth";
+import { box, expectChatFits, log, rect, SIZES } from "./chat-layout";
 
 /**
  * The widget editor's chat (#2845). The provider is tenant-wide, so this spec
@@ -97,50 +98,6 @@ async function chooseGraph(page: Page, dialog: Locator) {
     .getByRole("combobox", { name: "Connection", exact: true })
     .click();
   await page.getByRole("option", { name: /Movies Graph/ }).click();
-}
-
-const box = (dialog: Locator) =>
-  dialog.getByRole("textbox", { name: "Ask for a chart", exact: true });
-const log = (dialog: Locator) =>
-  dialog.getByRole("log", { name: "Conversation", exact: true });
-
-const SIZES = [
-  { width: 1180, height: 820 },
-  { width: 768, height: 1024 },
-];
-
-async function rect(of: Locator) {
-  const r = (await of.boundingBox())!;
-  return { ...r, bottom: r.y + r.height };
-}
-
-/** At both sizes the box, Send and what is sent are whole above the footer,
- * and the model picker too when there is one (#2854). */
-async function expectChatFits(page: Page, dialog: Locator) {
-  for (const size of SIZES) {
-    await page.setViewportSize(size);
-    await expect(async () => {
-      const pane = await rect(dialog.getByTestId("editor-pane"));
-      const footer = await rect(dialog.getByTestId("editor-footer"));
-      expect(pane.bottom).toBeLessThanOrEqual(footer.y);
-      for (const part of [
-        log(dialog),
-        box(dialog),
-        dialog.getByRole("button", { name: "Send", exact: true }),
-        dialog.locator("#ask-ai-sends"),
-        ...(await dialog
-          .getByRole("combobox", { name: "Model", exact: true })
-          .all()),
-      ]) {
-        const at = await rect(part);
-        expect(at.y).toBeGreaterThanOrEqual(pane.y);
-        expect(at.bottom).toBeLessThanOrEqual(pane.bottom);
-      }
-      expect((await rect(log(dialog))).height).toBeGreaterThanOrEqual(160);
-      expect((await rect(box(dialog))).width).toBeGreaterThanOrEqual(110);
-    }).toPass({ timeout: 10_000 });
-  }
-  await page.setViewportSize(SIZES[0]);
 }
 
 /** A refusal's heading, its query and the way to edit it, in view together. */

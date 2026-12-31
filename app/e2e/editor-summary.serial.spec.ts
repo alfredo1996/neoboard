@@ -15,6 +15,7 @@ import {
   type StubModelServer,
 } from "./stub-model-server";
 import { AuthPage } from "./pages/auth";
+import { expectChatFits } from "./chat-layout";
 
 /**
  * The chat's Summarise button (#2852): the one AI request that carries rows.
@@ -27,6 +28,9 @@ const QUESTION = "Count to three hundred";
 const QUERY = "UNWIND range(1, 300) AS n RETURN n";
 const OFF =
   "Summaries are off. An admin can turn them on in Settings → AI provider.";
+/** The line under the question box, and what a press adds to it. */
+const NEVER =
+  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values";
 
 let stub: StubModelServer;
 test.beforeAll(async () => {
@@ -135,6 +139,7 @@ test.describe("Summarise in the editor chat (#2852)", () => {
       async ({ creator, connectionId, askForChart }) => {
         const dialog = await askForChart();
         await expect(dialog.getByText(OFF, { exact: true })).toBeVisible();
+        await expect(dialog.locator("#ask-ai-sends")).toHaveText(`${NEVER}.`);
         await expect(
           dialog.getByRole("button", { name: "Summarise", exact: true }),
         ).toHaveCount(0);
@@ -184,6 +189,15 @@ test.describe("Summarise in the editor chat (#2852)", () => {
         exact: true,
       });
       await expect(summarise).toBeVisible();
+      await expect(dialog.locator("#ask-ai-sends")).toHaveText(
+        `${NEVER}, unless you press Summarise.`,
+      );
+      await expectChatFits(creator, dialog, [
+        summarise,
+        dialog.getByText("Sends up to 200 rows to your AI provider", {
+          exact: true,
+        }),
+      ]);
       // The chat's question was the only request: nothing before the press.
       const calls = stub.completions();
       expect(stub.lastBody()).toContain("Says: <one sentence");
@@ -191,11 +205,15 @@ test.describe("Summarise in the editor chat (#2852)", () => {
       await expect(dialog.getByText(SUMMARY, { exact: true })).toBeVisible({
         timeout: 15_000,
       });
-      await expect(
-        dialog.getByText("Sent the first 200 of 300 rows to your AI provider", {
-          exact: true,
-        }),
-      ).toBeVisible();
+      const sentLine = dialog.getByText(
+        "Sent the first 200 of 300 rows to your AI provider",
+        { exact: true },
+      );
+      await expect(sentLine).toBeVisible();
+      await expectChatFits(creator, dialog, [
+        dialog.getByText(SUMMARY, { exact: true }),
+        sentLine,
+      ]);
 
       expect(stub.completions()).toBe(calls + 1);
       const { messages } = JSON.parse(stub.lastBody()) as {
