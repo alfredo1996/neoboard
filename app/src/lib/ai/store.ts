@@ -34,6 +34,14 @@ export class SummariesOffError extends Error {
   }
 }
 
+/** Thrown when the model named is no tick of the row it would be sent with. */
+export class ModelNotOfferedError extends Error {
+  constructor() {
+    super("That model is not offered.");
+    this.name = "ModelNotOfferedError";
+  }
+}
+
 /** The address is stored and returned in clear, so no user:pass@ in it. */
 function hasCredentials(url: string): boolean {
   try {
@@ -164,7 +172,8 @@ export async function toConfig(c: {
  * (#2418) owns the signal and its deadline. Throws
  * `ModelProviderNotConfiguredError` when nothing is saved and `ProviderError`
  * (code `auth`, `model`, `unreachable`, `timeout`, ...) when the provider fails.
- * `model` replaces the typed one: the caller has checked it is a ticked one.
+ * `model` replaces the typed one, and only if it is ticked on the very row it
+ * is sent with: else `ModelNotOfferedError` (#2854).
  *
  * `sendingRows` marks a request that carries rows of data (#2852): it goes only
  * if the very row it is sent with allows summaries, and it is called once, when
@@ -181,6 +190,9 @@ export async function complete(
   const row = await getProviderRow(tenantId);
   if (!row) throw new ModelProviderNotConfiguredError();
   if (sendingRows && !row.allowSummaries) throw new SummariesOffError();
+  if (model !== undefined && !row.models.some((m) => m.id === model)) {
+    throw new ModelNotOfferedError();
+  }
   const config = await toConfig({
     kind: row.kind,
     baseUrl: row.baseUrl,

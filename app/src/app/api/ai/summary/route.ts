@@ -15,6 +15,7 @@ import {
 import { ProviderError } from "@/lib/ai/provider";
 import {
   getProviderRow,
+  ModelNotOfferedError,
   ModelProviderNotConfiguredError,
   SummariesOffError,
 } from "@/lib/ai/store";
@@ -73,7 +74,8 @@ function withoutWords(e: unknown): never {
   if (
     e instanceof ProviderError ||
     e instanceof ModelProviderNotConfiguredError ||
-    e instanceof SummariesOffError
+    e instanceof SummariesOffError ||
+    e instanceof ModelNotOfferedError
   ) {
     throw e;
   }

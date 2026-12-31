@@ -68,7 +68,7 @@ An admin saves one provider for everyone under **Settings → AI provider**: its
 
 To let people choose a model in the chat, save the provider first, press **Load models**, tick the models to offer and press **Save**. The first one ticked is the default (marked **Default**). With more than one ticked, a **Model** picker shows beside the question box, and each browser remembers the choice; a remembered model that is no longer ticked falls back to the default. With one ticked, the chat uses it; with none, it uses the model typed above, as do the other AI features.
 
-An endpoint that cannot list its models (no `/models`, an error, an empty list) says so, and the typed model is used. Changing the kind or the address clears the ticks. A list of more than 1,000 models is cut, and the page says so.
+An endpoint that cannot list its models (no `/models`, an error, an empty list) says so. The typed model is used only when no model is ticked: models already ticked stay offered when a later load fails. Changing the kind or the address clears the ticks. A list of more than 1,000 models is cut, and the page says so.
 
 ## Card Options
 

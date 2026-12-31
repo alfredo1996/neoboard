@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
@@ -11,10 +11,20 @@ const m = vi.hoisted(() => ({
   grounding: vi.fn(),
   connections: vi.fn(),
   audit: vi.fn(),
+  stored: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: m.session }));
 vi.mock("next/server", () => nextResponseMockFactory());
+// Only the real `complete()` reads this: `getProviderRow` is faked below.
+vi.mock("@/lib/db", () => {
+  const chain: Record<string, unknown> = {};
+  for (const fn of ["select", "from", "leftJoin", "where"]) {
+    chain[fn] = () => chain;
+  }
+  chain.limit = () => m.stored();
+  return { db: chain };
+});
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: m.audit }));
 vi.mock("@/lib/ontology/grounding", async (orig) => ({
   ...(await orig<typeof import("@/lib/ontology/grounding")>()),
@@ -283,5 +293,41 @@ describe("POST /api/ai/chat: the audit row (#2852)", () => {
     m.complete.mockRejectedValue(new ProviderError("unreachable", "down"));
     expect((await post(body())).status).toBe(502);
     expect(m.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/ai/chat: the provider changes before the send (#2854)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["no longer ticks the model: nothing is sent", "b", 400, 0],
+    ["still ticks it: the model is sent", "a", 200, 1],
+  ])("the row then %s", async (_n, tickedThen, status, calls) => {
+    const reason = status === 400 ? "model_not_offered" : undefined;
+    const actual =
+      await vi.importActual<typeof import("@/lib/ai/store")>("@/lib/ai/store");
+    m.complete.mockImplementation(actual.complete);
+    // Ticked when the route looks; the row read for the send is another.
+    m.row.mockResolvedValue({ id: "p", models: [{ id: "a" }] });
+    m.stored.mockResolvedValue([
+      {
+        kind: "openai-compatible",
+        baseUrl: "https://b.example/v1",
+        credentialsEncrypted: null,
+        model: "typed",
+        models: [{ id: tickedThen }],
+      },
+    ]);
+    const fetched = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: ANSWER } }] }),
+        ),
+    );
+    vi.stubGlobal("fetch", fetched);
+    const res = await post(body({ model: "a" }));
+    expect(res.status).toBe(status);
+    expect(fetched).toHaveBeenCalledTimes(calls);
+    expect((await res.json()).error?.details.reason).toBe(reason);
   });
 });

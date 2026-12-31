@@ -162,7 +162,12 @@ async function send<T>(
   const invalid: string | undefined =
     body?.error?.code === "VALIDATION_ERROR" ? body.error.message : undefined;
   throw new DescribeError(
-    messageFor(res.status, details, invalid ?? fallback, "model" in input),
+    messageFor(
+      res.status,
+      details,
+      invalid ?? fallback,
+      (input as Partial<ChatRequest>).model !== undefined,
+    ),
     details?.reason,
     invalid !== undefined || FINAL_REASONS.has(details?.reason),
   );

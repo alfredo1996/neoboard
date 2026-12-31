@@ -20,6 +20,7 @@ import { ProviderError, type ModelChoice } from "@/lib/ai/provider";
 import {
   complete,
   getProviderRow,
+  ModelNotOfferedError,
   ModelProviderNotConfiguredError,
 } from "@/lib/ai/store";
 import {
@@ -76,6 +77,12 @@ export const refuse = (
   headers?: Record<string, string>,
 ) => apiError(code, message, details, headers);
 
+/** The answer to a model that is not a tick of the saved provider (#2854). */
+export const modelNotOffered = () =>
+  refuse("BAD_REQUEST", "That model is not offered.", {
+    reason: "model_not_offered",
+  });
+
 /** Who asks what, or why not: session, role, body and database. */
 export async function readSentence<
   T extends { database?: string } = SentenceBody,
@@ -127,11 +134,7 @@ export function chosenModel(
   asked: string | undefined,
 ) {
   if (asked && !ticked.some((m) => m.id === asked)) {
-    return {
-      refused: refuse("BAD_REQUEST", "That model is not offered.", {
-        reason: "model_not_offered",
-      }),
-    };
+    return { refused: modelNotOffered() };
   }
   return { model: asked ?? ticked[0]?.id };
 }
@@ -219,6 +222,7 @@ export function sentenceFailure(
       reason: "not_configured",
     });
   }
+  if (e instanceof ModelNotOfferedError) return modelNotOffered();
   if (e instanceof ProviderError) return providerFailure(e);
   if (e instanceof GroundingStructureUnavailableError) {
     return refuse(

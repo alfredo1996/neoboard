@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
+import { ModelNotOfferedError } from "@/lib/ai/store";
 import { encryptJson } from "@/lib/crypto/crypto";
 
 process.env.ENCRYPTION_KEY = "ab".repeat(32);
@@ -253,6 +254,15 @@ describe("POST /api/ai/summary", () => {
     const res = await post(body({ model: "other" }));
     expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
     refusedBeforeAnything();
+  });
+
+  // Unticked while the query ran: `complete` refuses on the row it sends with.
+  it("refuses a model unticked before the send, and says so", async () => {
+    m.complete.mockRejectedValue(new ModelNotOfferedError());
+    const res = await post(body());
+    expect(res.status).toBe(400);
+    expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
+    expect(m.audit).not.toHaveBeenCalled();
   });
 
   it("sends nothing for a result with no rows", async () => {

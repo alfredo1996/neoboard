@@ -67,49 +67,74 @@ export async function PUT(request: Request) {
     if (!parsed.success) return parsed.response;
     const body = parsed.data;
 
-    const stored = await getProviderRow(tenantId);
-    const kept =
-      !body.apiKey && stored && sameTarget(stored, body)
-        ? stored.credentialsEncrypted
-        : null;
-    const credentialsEncrypted = body.apiKey ? encrypt(body.apiKey) : kept;
-    if (body.kind === "anthropic" && !credentialsEncrypted) {
-      return apiError("VALIDATION_ERROR", "Enter the API key.");
-    }
-    const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
-    const moved = !!stored && !sameEndpoint(stored, body);
+    // One transaction over the locked row: what this save keeps or clears is
+    // decided on the row it writes over, not on an earlier read (#2854).
+    const saved = await db.transaction(async (tx) => {
+      const [stored] = await tx
+        .select({
+          kind: modelProviders.kind,
+          baseUrl: modelProviders.baseUrl,
+          credentialsEncrypted: modelProviders.credentialsEncrypted,
+          allowSummaries: modelProviders.allowSummaries,
+        })
+        .from(modelProviders)
+        .where(eq(modelProviders.tenantId, tenantId))
+        .for("update");
+      const kept =
+        !body.apiKey && stored && sameTarget(stored, body)
+          ? stored.credentialsEncrypted
+          : null;
+      const credentialsEncrypted = body.apiKey ? encrypt(body.apiKey) : kept;
+      if (body.kind === "anthropic" && !credentialsEncrypted) {
+        return null;
+      }
+      const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
+      const moved = !!stored && !sameEndpoint(stored, body);
 
-    // No switch sent: a saved row keeps its own, a new one starts with it off.
-    const unsentSwitch = stored ? undefined : false;
-
-    const values = {
-      tenantId,
-      kind: body.kind,
-      baseUrl,
-      credentialsEncrypted,
-      model: body.model,
       // Ticks belong to an endpoint: a changed one clears them, whatever is
       // sent. None sent for the same one: the saved ones stay (undefined is
       // left out of the write).
-      models: moved ? [] : (body.models ?? (stored ? undefined : [])),
-      // Rows go to an endpoint too: a changed one turns summaries off, whatever
-      // is sent (#2852).
-      allowSummaries: moved ? false : (body.allowSummaries ?? unsentSwitch),
-      updatedBy: userId,
-    };
-    // A kept key stays in SQL: the update does not write the ciphertext read
-    // above back, so a key rotation that lands in between is not undone.
-    const { credentialsEncrypted: _written, ...rest } = values;
-    await db
-      .insert(modelProviders)
-      .values(values)
-      .onConflictDoUpdate({
-        target: modelProviders.tenantId,
-        set: {
-          ...(kept && !body.apiKey ? rest : values),
-          updatedAt: new Date(),
-        },
-      });
+      let models = moved ? [] : body.models;
+      if (!stored) models ??= [];
+
+      // No switch sent: a saved row keeps its own, a new one starts with it off.
+      const unsentSwitch = stored ? undefined : false;
+
+      const values = {
+        tenantId,
+        kind: body.kind,
+        baseUrl,
+        credentialsEncrypted,
+        model: body.model,
+        models,
+        // Rows go to an endpoint too: a changed one turns summaries off, whatever
+        // is sent (#2852).
+        allowSummaries: moved ? false : (body.allowSummaries ?? unsentSwitch),
+        updatedBy: userId,
+      };
+      // A kept key stays in SQL: the update does not write the ciphertext read
+      // above back, so a key rotation that lands in between is not undone.
+      const { credentialsEncrypted: _written, ...rest } = values;
+      await tx
+        .insert(modelProviders)
+        .values(values)
+        .onConflictDoUpdate({
+          target: modelProviders.tenantId,
+          set: {
+            ...(kept && !body.apiKey ? rest : values),
+            updatedAt: new Date(),
+          },
+        });
+      return {
+        keyChanged:
+          credentialsEncrypted !== (stored?.credentialsEncrypted ?? null),
+        allowSummaries:
+          values.allowSummaries ?? stored?.allowSummaries ?? false,
+      };
+    });
+    if (saved === null) {
+      return apiError("VALIDATION_ERROR", "Enter the API key.");
+    }
 
     auditRequest(request, {
       tenantId,
@@ -117,14 +142,7 @@ export async function PUT(request: Request) {
       action: "model_provider.update",
       resourceType: "model_provider",
       // That the key changed, never the key.
-      details: {
-        kind: body.kind,
-        model: body.model,
-        allowSummaries:
-          values.allowSummaries ?? stored?.allowSummaries ?? false,
-        keyChanged:
-          credentialsEncrypted !== (stored?.credentialsEncrypted ?? null),
-      },
+      details: { kind: body.kind, model: body.model, ...saved },
     });
     return apiSuccess({ success: true });
   } catch (e) {

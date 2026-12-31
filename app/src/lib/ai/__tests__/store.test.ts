@@ -99,10 +99,10 @@ describe("the ticked models (#2854)", () => {
   });
 
   it.each([
-    ["the model asked for", "picked", "picked"],
+    ["the model asked for, ticked on that row", "picked", "picked"],
     ["the typed one with none asked", undefined, "claude-x"],
   ])("complete() sends %s", async (_n, model, want) => {
-    mockRows.mockResolvedValue([row([])]);
+    mockRows.mockResolvedValue([row([{ id: "picked" }])]);
     await complete("s", "p", new AbortController().signal, model);
     expect(mockCompleteWith.mock.calls[0][0].model).toBe(want);
   });
