@@ -62,7 +62,7 @@ const CHAT: Record<string, string> = {
 
 const MODELS = [
   { id: "stub-model" },
-  { id: "stub-large", name: "Stub Large" },
+  { id: "stub-large", name: "Stub Large Instruct 2026-12-01 Preview" },
   { id: "stub-mini" },
 ];
 

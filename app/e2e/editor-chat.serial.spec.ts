@@ -25,6 +25,8 @@ import { AuthPage } from "./pages/auth";
 test.describe.configure({ mode: "serial" });
 
 const KEY = "sk-e2e-never-shown";
+/** Long, as a real model id is: the picker must not squeeze the box. */
+const LARGE = "Stub Large Instruct 2026-12-01 Preview";
 const PER_YEAR = "RETURN m.released AS year, count(m) AS movies ORDER BY year";
 
 let stub: StubModelServer;
@@ -135,6 +137,7 @@ async function expectChatFits(page: Page, dialog: Locator) {
         expect(at.bottom).toBeLessThanOrEqual(pane.bottom);
       }
       expect((await rect(log(dialog))).height).toBeGreaterThanOrEqual(160);
+      expect((await rect(box(dialog))).width).toBeGreaterThanOrEqual(110);
     }).toPass({ timeout: 10_000 });
   }
   await page.setViewportSize(SIZES[0]);
@@ -524,9 +527,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
       await page
         .getByRole("checkbox", { name: "stub-model", exact: true })
         .click();
-      await page
-        .getByRole("checkbox", { name: "Stub Large", exact: true })
-        .click();
+      await page.getByRole("checkbox", { name: LARGE, exact: true }).click();
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(
         page.getByText("Saved. AI features are on.", { exact: true }).first(),
@@ -575,7 +576,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
           await picker.click();
           await expect(creator.getByRole("option")).toHaveCount(2);
           await creator
-            .getByRole("option", { name: "Stub Large", exact: true })
+            .getByRole("option", { name: LARGE, exact: true })
             .click();
           await ask(dialog, "How many movies came out each year?");
           await expect(log(dialog).getByTestId("chat-rows")).toBeVisible({
@@ -599,14 +600,14 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
           await creator.getByRole("option", { name }).click();
           await expect(
             template.getByRole("combobox", { name: "Model", exact: true }),
-          ).toHaveText("Stub Large");
+          ).toHaveText(LARGE);
           await expectChatFits(creator, template);
 
           await creator.reload();
           const again = await chooseModelAndAsk();
           await expect(
             again.getByRole("combobox", { name: "Model", exact: true }),
-          ).toHaveText("Stub Large");
+          ).toHaveText(LARGE);
         } finally {
           await cleanup();
         }

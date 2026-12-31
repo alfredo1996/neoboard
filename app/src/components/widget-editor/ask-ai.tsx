@@ -379,7 +379,8 @@ export function AskAi(props: AskAiProps) {
           <Select value={props.model} onValueChange={props.onPickModel}>
             <SelectTrigger
               aria-label="Model"
-              className="h-9 w-auto max-w-[11rem] shrink-0 gap-1 text-xs [&>span]:truncate"
+              // A real model id is long: a share of the row at most.
+              className="h-9 w-auto max-w-[min(11rem,40%)] shrink-0 gap-1 text-xs [&>span]:truncate"
             >
               <SelectValue />
             </SelectTrigger>
