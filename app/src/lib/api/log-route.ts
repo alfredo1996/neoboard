@@ -1,4 +1,5 @@
 import { apiLogger } from "@/lib/logger";
+import { withoutStatementParams } from "@/lib/log-redact";
 import { recordRequest } from "@/lib/metrics";
 
 /**
@@ -73,8 +74,12 @@ export async function logRoute<T extends Response>(
         err:
           err instanceof Error
             ? {
-                message: err.message,
-                ...(isProd ? {} : { stack: err.stack }),
+                // A plain object, so the logger cannot tell a failed statement
+                // from its words: its parameters come out here (#2862).
+                message: withoutStatementParams(err, err.message),
+                ...(isProd
+                  ? {}
+                  : { stack: withoutStatementParams(err, err.stack ?? "") }),
               }
             : String(err),
       },

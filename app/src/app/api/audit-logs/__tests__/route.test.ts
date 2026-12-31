@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 
 const mockRequireSession = vi.fn();
@@ -71,6 +72,42 @@ describe("GET /api/audit-logs", () => {
 
     const mod = await import("../route");
     GET = mod.GET;
+  });
+
+  it("answers a failed statement itself, without it (#2862)", async () => {
+    mockRequireSession.mockRejectedValueOnce(
+      new DrizzleQueryError(
+        "select $1",
+        ["zq9-planted-key-hash"],
+        new Error("zq cause"),
+      ),
+    );
+    const res = await GET(makeRequest());
+    expect(res.status).toBe(500);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain("zq9-planted");
+    expect(body).not.toContain("select $1");
+  });
+
+  it("answers a failed audit read itself, without it (#2862)", async () => {
+    mockRequireSession.mockResolvedValue({ tenantId: "t1", role: "admin" });
+    vi.resetModules();
+    vi.doMock("@/lib/db", () => ({
+      db: {
+        select: () => {
+          throw new DrizzleQueryError(
+            "select $1",
+            ["zq9-planted-tenant"],
+            new Error("zq cause"),
+          );
+        },
+      },
+    }));
+    const res = await (await import("../route")).GET(makeRequest());
+    expect(res.status).toBe(500);
+    const body = JSON.stringify(await res.json());
+    expect(body).toContain("Failed to read the audit log");
+    expect(body).not.toContain("zq9-planted");
   });
 
   it("returns 403 for non-admin users", async () => {

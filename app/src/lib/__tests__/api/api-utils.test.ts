@@ -23,6 +23,7 @@ import {
   INFLATED_BODY_LIMIT_BYTES,
 } from "@/lib/api/api-utils";
 import { gzipSync } from "node:zlib";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { UnauthorizedError, ForbiddenError } from "@/lib/auth/errors";
 import {
   ConnectorError,
@@ -717,6 +718,24 @@ describe("handleRouteError", () => {
     );
     errSpy.mockRestore();
   });
+});
+
+describe("handleRouteError — a failed statement (#2862)", () => {
+  it.each([{}, { safeMessage: true }])(
+    "answers the fallback, never the statement or its values (%o)",
+    async (options) => {
+      const err = new DrizzleQueryError(
+        "select $1",
+        ["planted.zq9@example.test"],
+        new Error("zq cause"),
+      );
+      for (const thrown of [err, new Error(err.message, { cause: err })]) {
+        const res = await handleRouteError(thrown, "Failed to save", options);
+        expect(res.status).toBe(500);
+        expect((await res.json()).error.message).toBe("Failed to save");
+      }
+    },
+  );
 });
 
 describe("validateBody", () => {

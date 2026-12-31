@@ -12,7 +12,8 @@ import { getCachedSsoProviders } from "@/lib/auth/sso/provider-cache";
 import { resolveRoleFromClaims } from "@/lib/auth/sso/claim-mapping";
 import { isBreakGlassEmail, isSsoEnforced } from "@/lib/auth/sso/policy";
 import type { LoadedSsoProvider } from "@/lib/auth/sso/provider-loader";
-import { authLogger, logger } from "@/lib/logger";
+import { authLogger, LOG_ANONYMIZE, logger } from "@/lib/logger";
+import { redactString, scrubQuotedValues } from "@/lib/log-redact";
 import { isTenantIdSet, resolveTenantId } from "@/lib/auth/tenant-id";
 import { emailSchema, normalizeEmail } from "@/lib/auth/email-schema";
 import { tenantScopedAdapter } from "@/lib/auth/tenant-adapter";
@@ -438,6 +439,43 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
             session.user.tenantId = token.tenantId ?? resolveTenantId();
           }
           return session;
+        },
+      },
+      logger: {
+        // Auth.js's own logger prints the cause's stack to the console, past
+        // the redactor: a failed lookup at sign-in showed its e-mail (#2862).
+        error(error) {
+          const cause = error.cause as Record<string, unknown> | undefined;
+          // The identity provider's reason, by name: the rest of the cause can
+          // hold token claims or the driver's `detail`. Scrubbed as
+          // `err.message` is, then capped, so a cut cannot unmask a password.
+          // A secret a provider writes into its own prose is not recognisable.
+          const text = (v: unknown) => {
+            if (typeof v !== "string") return undefined;
+            const safe = redactString(v);
+            return (LOG_ANONYMIZE ? scrubQuotedValues(safe) : safe).slice(
+              0,
+              500,
+            );
+          };
+          const authError = (error as { type?: string }).type ?? error.name;
+          // A wrong password or a stale cookie is not a server error.
+          const level = ["CredentialsSignin", "JWTSessionError"].includes(
+            authError,
+          )
+            ? "warn"
+            : "error";
+          authLogger[level](
+            {
+              event: "auth_error",
+              authError,
+              provider: cause?.provider,
+              providerError: text(cause?.error),
+              providerErrorDescription: text(cause?.error_description),
+              err: cause?.err ?? error,
+            },
+            "auth_error",
+          );
         },
       },
       events: {
