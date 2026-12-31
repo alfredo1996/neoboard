@@ -11,74 +11,60 @@ import type { AddressInfo } from "node:net";
 export interface StubModelServer {
   /** `http://127.0.0.1:<port>/v1`, the address a provider is saved with. */
   baseUrl: string;
-  /** The last request's raw body, to see what was sent (#2418). */
+  /** The last request's raw body, to see what was sent (#2418, #2845). */
   lastBody: () => string;
   /** The last request's bearer token, model and path. */
   last: () => { auth?: string; model?: string; path?: string };
   close: () => Promise<void>;
 }
 
-const ONE_ENTITY = { start: "Movie", steps: [] };
-const year = { step: 0, field: "released" };
+const chart = (type: string, query: string, says: string) =>
+  `Chart: ${type}\n\`\`\`cypher\n${query}\n\`\`\`\nSays: ${says}`;
+const PER_YEAR = "RETURN m.released AS year, count(m) AS movies ORDER BY year";
 
-/** The demo databases' picks, by the sentence a spec types (#2663). */
-const FILLS: Record<string, unknown> = {
-  "Movies released before 1990, with their title and year": {
-    picks: {
-      path: ONE_ENTITY,
-      shape: "fields",
-      fields: [{ step: 0, field: "title" }, year],
-      filters: [{ ...year, op: "<", value: "1990" }],
-    },
-  },
-  "Movies per release year": {
-    picks: {
-      path: ONE_ENTITY,
-      shape: "measureByGroup",
-      group: year,
-      measure: { fn: "count", step: 0 },
-      sort: { by: "group", direction: "asc" },
-    },
-  },
-  "Movies not yet reviewed": {
-    misfit: { part: "not yet reviewed", reason: "absent" },
-  },
-  // The PostgreSQL demo: the kind of credit is a stored code, and the
-  // sentence says the word in other capitals.
-  "Who directed Top Gun": {
-    picks: {
-      path: {
-        start: "people",
-        steps: [
-          {
-            relationship: "roles(person_id)->people(id)",
-            direction: "in",
-            entity: "roles",
-          },
-          {
-            relationship: "roles(movie_id)->movies(id)",
-            direction: "out",
-            entity: "movies",
-          },
-        ],
-      },
-      shape: "fields",
-      fields: [{ step: 0, field: "name" }],
-      filters: [
-        { step: 2, field: "title", op: "=", value: "Top Gun" },
-        { step: 1, field: "relationship", op: "=", value: "DIRECTED" },
-      ],
-    },
-  },
+/** The chat's answers (#2845), by the question a spec asks. */
+const CHAT: Record<string, string> = {
+  "How many movies came out each year?": chart(
+    "line",
+    `MATCH (m:Movie) ${PER_YEAR}`,
+    "Counted the movies for each release year, oldest first.",
+  ),
+  "Only since 1995": chart(
+    "line",
+    `MATCH (m:Movie) WHERE m.released >= 1995 ${PER_YEAR}`,
+    "Same chart, only since 1995.",
+  ),
+  "Movies of the chosen actor": chart(
+    "table",
+    "MATCH (:Person {name: $param_actor})-[:ACTED_IN]->(m:Movie) RETURN m.title AS title, m.released AS released",
+    "The chosen actor's movies.",
+  ),
+  "Movies of the chosen year": chart(
+    "table",
+    "MATCH (m:Movie) WHERE m.released = $param_year RETURN m.title AS title",
+    "The chosen year's movies.",
+  ),
+  "Movies of the chosen city": chart(
+    "table",
+    "MATCH (m:Movie) WHERE m.city = $param_city RETURN m.title AS title",
+    "The chosen city's movies.",
+  ),
+  "Make the bars red":
+    "Cannot: chart settings are changed in the editor's Style tab.",
+  "Break the query": chart(
+    "table",
+    "MATCH (m:Movie) RETURN length(m.released) AS broken",
+    "A query the database refuses.",
+  ),
 };
 
-/** The answer to a request for picks: the sentence is its last line. */
-function fillFor(body: string): string {
+/** The question is the last line of what was sent. */
+function chatFor(body: string): string {
   const { messages } = JSON.parse(body) as {
     messages: Array<{ content: string }>;
   };
-  const sentence = messages.at(-1)?.content.split("Request: ").at(-1) ?? "";
-  return JSON.stringify(FILLS[sentence] ?? "no picks for this sentence");
+  const question = messages.at(-1)?.content.split("Request: ").at(-1) ?? "";
+  return CHAT[question] ?? "Sure, here is some prose with no query.";
 }
 
 export async function startStubModelServer(): Promise<StubModelServer> {
@@ -109,21 +95,10 @@ export async function startStubModelServer(): Promise<StubModelServer> {
       if (model === "no-such-model") {
         return send(404, { error: { message: "model not found" } });
       }
-      // A Describe request (#2418) asks for one fenced query; a sentence with
-      // "prose" gets prose back, to see a refusal. Anything else gets "ok".
-      let content = "ok";
-      if (body.includes("You fill the picks")) content = fillFor(body);
-      if (body.includes("one fenced code block")) {
-        if (body.includes("write prose")) {
-          content = "Sure, here is some prose with no query.";
-        } else if (body.includes("per decade")) {
-          content =
-            "```cypher\nMATCH (m:Movie) RETURN m.released / 10 * 10 AS decade, count(m) AS movies ORDER BY decade\n```";
-        } else {
-          content =
-            "```cypher\nMATCH (m:Movie) WHERE m.released >= 1990 RETURN m.released AS year, count(m) AS movies ORDER BY year\n```";
-        }
-      }
+      // A chat question asks for a "Says:" line (#2845); anything else is "ok".
+      const content = body.includes("Says: <one sentence")
+        ? chatFor(body)
+        : "ok";
       send(200, { choices: [{ message: { content } }] });
     });
   });

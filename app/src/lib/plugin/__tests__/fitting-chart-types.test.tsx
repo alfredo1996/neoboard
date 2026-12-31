@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { pluginRegistry } from "@/plugins";
-import { fittingChartTypes } from "../fitting-chart-types";
+import { chosenType, drawnAs, fittingChartTypes } from "../fitting-chart-types";
 import type { ChartType } from "../chart-helpers";
 
 const ALL: ChartType[] = [
@@ -148,5 +148,70 @@ describe("fittingChartTypes", () => {
 
   it("does not offer a type the connection cannot feed", () => {
     expect(fits([{ m: node }], ["table", "bar"])).toEqual(["table"]);
+  });
+});
+
+const PER_YEAR = [
+  { year: 1999, count: 3 },
+  { year: 2003, count: 1 },
+];
+const PLACES = [
+  { lat: 1.5, lng: 2.5, name: "a" },
+  { lat: 3.5, lng: 4.5, name: "b" },
+];
+const WITH_MAP: ChartType[] = [...ALL, "map"];
+
+describe("drawnAs (#2845)", () => {
+  it("is the shape rule's list, the type keeping its place in it", () => {
+    expect(drawnAs(PER_YEAR, "bar", get, ALL)).toEqual([
+      "line",
+      "bar",
+      "table",
+    ]);
+  });
+  it("leads with a type the shape rule does not name, when its own check takes the rows", () => {
+    expect(drawnAs(PLACES, "map", get, WITH_MAP)[0]).toBe("map");
+    expect(drawnAs([{ x: "a" }], "map", get, WITH_MAP)).not.toContain("map");
+  });
+  it("leaves such a type out on a connection that cannot feed it", () => {
+    expect(drawnAs(PLACES, "map", get, ALL)).not.toContain("map");
+  });
+});
+
+describe("chosenType (#2845)", () => {
+  const choose = (
+    over: Partial<Parameters<typeof chosenType>[1]>,
+    rows: unknown = PER_YEAR,
+  ) =>
+    chosenType(
+      rows,
+      { current: "bar", ai: "line", picked: false, followUp: false, ...over },
+      get,
+      WITH_MAP,
+    );
+
+  it.each<[string, Parameters<typeof choose>, ChartType]>([
+    ["the AI's when none is picked", [{}], "line"],
+    ["the first that fits when the AI's does not", [{ ai: "pie" }], "line"],
+    ["the picked one, on a first question", [{ picked: true }], "bar"],
+    [
+      "the AI's on a follow-up, which changes it only when asked",
+      [{ picked: true, followUp: true }],
+      "line",
+    ],
+    [
+      "the picked one when a follow-up names one the rows cannot feed",
+      [{ picked: true, followUp: true, ai: "single-value" }],
+      "bar",
+    ],
+    [
+      "another when the rows stop fitting the picked one",
+      [{ picked: true, current: "gauge" }],
+      "line",
+    ],
+    ["the AI's with no rows to judge by", [{ ai: "pie" }, []], "pie"],
+    ["a map the AI names for places", [{ ai: "map" }, PLACES], "map"],
+  ])("draws %s", (_name, args, expected) => {
+    expect(choose(...args)).toBe(expected);
   });
 });

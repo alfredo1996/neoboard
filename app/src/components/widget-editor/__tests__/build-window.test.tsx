@@ -10,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BuildWindow } from "../build/build-window";
-import { DESCRIBE_HELP } from "../describe-row";
+import { DESCRIBE_HELP } from "../build/sentence-row";
 import { BuildButton, showsBuild } from "../build/build-launcher";
 import { emptyState } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";

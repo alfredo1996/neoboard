@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  askChart,
   DescribeError,
   fillPicks,
   useDescribeAvailable,
@@ -103,8 +104,62 @@ describe("fillPicks (#2663)", () => {
     [502, "provider", "The AI provider failed.", "other"],
   ])("words a %s %s", async (status, reason, words, code?: string) => {
     reply(status, { error: { details: { reason, code } } });
-    await expect(fillPicks(input, signal)).rejects.toThrow(
-      new DescribeError(words),
+    await expect(fillPicks(input, signal)).rejects.toMatchObject({
+      name: "Error",
+      message: words,
+      reason,
+    });
+  });
+});
+
+describe("askChart (#2845)", () => {
+  const input = {
+    connectionId: "c1",
+    database: "",
+    chartType: "bar",
+    picked: false,
+    query: "",
+    filters: ["actor"],
+    sentence: "movies",
+  };
+  const reply = (status: number, body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status })),
     );
+  const signal = new AbortController().signal;
+
+  it("posts the question and returns the answer", async () => {
+    reply(200, { data: { cannot: "no sales here" } });
+    await expect(askChart(input, signal)).resolves.toEqual({
+      cannot: "no sales here",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/ai/chat",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(input),
+        signal,
+      }),
+    );
+  });
+
+  it.each([
+    [
+      422,
+      "unusable",
+      "The AI’s answer could not be used, so nothing changed. Ask in other words.",
+    ],
+    [
+      400,
+      "chart_not_written",
+      "The AI cannot write a query for this chart yet.",
+    ],
+    [504, "timeout", "The AI provider did not answer in time. Try again."],
+  ])("says why on %s %s", async (status, reason, message) => {
+    reply(status, { error: { details: { reason } } });
+    const error = await askChart(input, signal).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DescribeError);
+    expect(error).toMatchObject({ message, reason });
   });
 });

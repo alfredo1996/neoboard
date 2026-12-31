@@ -17,7 +17,10 @@ import {
   chartSupportsClickAction,
   chartSupportsStyling,
   getChartDefaults,
+  getChartConfig,
+  type ChartType,
 } from "@/lib/plugin/chart-helpers";
+import { chosenType } from "@/lib/plugin/fitting-chart-types";
 import { migrateColorThresholds } from "@/lib/dashboard/migrate-color-thresholds";
 import { stableStringify } from "@/lib/stable-stringify";
 import { emptyState, type BuildState } from "@/lib/query-builder/build-state";
@@ -116,6 +119,33 @@ export interface QueryHistoryEntry {
 
 const MAX_QUERY_HISTORY = 10;
 
+/** A query the chat's AI wrote, with its line and the model names in it. */
+export interface ChatWritten {
+  chart: ChartType;
+  query: string;
+  says: string;
+  terms: { kind: string; key: string }[];
+}
+
+/** What came of one question (#2845). */
+export type ChatReply =
+  | { kind: "asking" }
+  | { kind: "cannot"; why: string }
+  | { kind: "failed"; message: string }
+  | (ChatWritten &
+      (
+        | { kind: "running" }
+        | { kind: "drawn"; rows: number; truncated: boolean }
+        | { kind: "refused"; error: string }
+        | { kind: "waiting"; names: string[] }
+      ));
+
+export interface ChatTurn {
+  id: number;
+  words: string;
+  reply: ChatReply;
+}
+
 export interface WidgetEditorState {
   /** `editorSnapshot` of what the open editor started with; null while it is
    *  closed or still loading. */
@@ -127,9 +157,6 @@ export interface WidgetEditorState {
   typeNotPicked: boolean;
   /** A result has given it a type; until then the selector says any (#2847). */
   typeFitted: boolean;
-  /** The type a new widget opened with: what Describe and Build are asked
-   *  for while nobody has picked one (#2847). */
-  openingType: string;
   connectionId: string;
   query: string;
   title: string;
@@ -194,6 +221,12 @@ export interface WidgetEditorState {
   /** Build (#2664): the picks and the text they wrote; saved with the widget. */
   builder: SavedBuild | null;
 
+  // ── The chat (#2845): lives with the open editor, never saved ──
+  askView: "ask" | "write";
+  chat: ChatTurn[];
+  /** The query the AI wrote: while the editor holds it, its type stands. */
+  aiQuery: string | null;
+
   // ── UI state ────────────────────────────────────────────────────
   dialogStep: "main" | "styling-rules" | "templates";
   connectorChanged: boolean;
@@ -210,6 +243,21 @@ export interface WidgetEditorState {
   /** Put the text Describe replaced back; it stays unrun if it was unrun. */
   restoreDescribed: () => void;
   markDescribeRun: () => void;
+  setAskView: (v: WidgetEditorState["askView"]) => void;
+  addChatTurn: (turn: ChatTurn) => void;
+  setChatReply: (id: number, reply: ChatReply) => void;
+  dropChatTurn: (id: number) => void;
+  /** A question nobody waits for any more. */
+  stopChatTurns: () => void;
+  /** The answer's query and type, judged by its rows when it has run. */
+  applyChatAnswer: (
+    answer: { query: string; chart: ChartType },
+    ran: {
+      rows: unknown;
+      followUp: boolean;
+      feedable: readonly ChartType[];
+    },
+  ) => void;
   setTitle: (t: string) => void;
   setCardBackground: (b: CardBackground) => void;
   setDescription: (d: string) => void;
@@ -256,7 +304,7 @@ export interface WidgetEditorState {
   addToQueryHistory: (query: string) => void;
 
   // ── Bulk operations ─────────────────────────────────────────────
-  resetForAdd: (openingType?: string) => void;
+  resetForAdd: (chartType?: string) => void;
   clearQueryState: () => void;
   loadFromWidget: (widget: DashboardWidget) => void;
 
@@ -334,6 +382,9 @@ const NOT_EDITS = new Set([
   "describeNote",
   "describeUnrun",
   "openedWith",
+  "askView",
+  "chat",
+  "aiQuery",
   "typeNotPicked", // the chart type itself is what counts
   "typeFitted",
 ]);
@@ -372,7 +423,6 @@ function getInitialState() {
     chartType: "table",
     typeNotPicked: false,
     typeFitted: false,
-    openingType: "table",
     connectionId: "",
     query: "",
     title: "",
@@ -410,6 +460,9 @@ function getInitialState() {
     describeNote: null as DescribeNote | null,
     describeUnrun: null as string | null,
     builder: null as SavedBuild | null,
+    askView: "ask" as WidgetEditorState["askView"],
+    chat: [] as ChatTurn[],
+    aiQuery: null as string | null,
     dialogStep: "main" as const,
     connectorChanged: false,
   };
@@ -426,8 +479,15 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   },
   markTypePicked: () => set({ typeNotPicked: false }),
   // Picks name one connection's Model, so another connection drops them.
+  // Picks and the conversation name one connection's Model.
   setConnectionId: (id) =>
-    set({ connectionId: id, database: undefined, builder: null }),
+    set({
+      connectionId: id,
+      database: undefined,
+      builder: null,
+      chat: [],
+      aiQuery: null,
+    }),
   setDatabase: (v) => set({ database: v }),
   setAllowWrites: (v) => set({ allowWrites: v }),
   setQuery: (q) => set({ query: q }),
@@ -466,6 +526,38 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       };
     }),
   markDescribeRun: () => set({ describeUnrun: null }),
+  setAskView: (askView) => set({ askView }),
+  addChatTurn: (turn) => set((s) => ({ chat: [...s.chat, turn] })),
+  setChatReply: (id, reply) =>
+    set((s) => ({
+      chat: s.chat.map((t) => (t.id === id ? { ...t, reply } : t)),
+    })),
+  dropChatTurn: (id) =>
+    set((s) => ({ chat: s.chat.filter((t) => t.id !== id) })),
+  stopChatTurns: () =>
+    set((s) => ({
+      chat: s.chat.map((t) =>
+        t.reply.kind === "asking" || t.reply.kind === "running"
+          ? { ...t, reply: { kind: "failed", message: "Stopped." } }
+          : t,
+      ),
+    })),
+  applyChatAnswer: ({ query, chart }, { rows, followUp, feedable }) => {
+    const s = get();
+    const type = chosenType(
+      rows,
+      {
+        current: s.chartType as ChartType,
+        ai: chart,
+        picked: !s.typeNotPicked,
+        followUp,
+      },
+      getChartConfig,
+      feedable,
+    );
+    if (type !== s.chartType) s.setChartType(type);
+    set({ query, aiQuery: query, typeFitted: true });
+  },
   setTitle: (t) => set({ title: t }),
   setCardBackground: (b) => set({ cardBackground: b }),
   setDescription: (d) => set({ description: d }),
@@ -520,12 +612,11 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     set({ queryHistory: [entry, ...prev].slice(0, MAX_QUERY_HISTORY) });
   },
 
-  resetForAdd: (openingType = "table") =>
+  resetForAdd: (chartType = "table") =>
     set({
       ...getInitialState(),
       typeNotPicked: true,
-      chartType: openingType,
-      openingType,
+      chartType,
     }),
   clearQueryState: () => set({ query: "", availableFields: [] }),
 
@@ -572,6 +663,9 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       describeNote: null,
       describeUnrun: null,
       builder: parseSavedBuild(s.queryBuilder),
+      askView: "ask",
+      chat: [],
+      aiQuery: null,
       chartType: widget.chartType,
       typeNotPicked: false,
       connectionId: widget.connectionId,

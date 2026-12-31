@@ -43,6 +43,7 @@ vi.mock("@/hooks/use-query-execution", () => ({
   useQueryExecution: () => ({
     mutate: vi.fn(),
     reset: vi.fn(),
+    stop: vi.fn(),
     isPending: false,
     isError: false,
     error: null,

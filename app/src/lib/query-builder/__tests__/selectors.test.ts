@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
-import { collectSelectors } from "../selectors";
+import { collectSelectors, filterNames } from "../selectors";
 
 const sel = (
   name: unknown,
@@ -61,5 +61,21 @@ describe("collectSelectors", () => {
   // The Widget Library has no dashboard: unknown, not an empty one.
   it("does not know them without a layout", () => {
     expect(collectSelectors(undefined)).toBeUndefined();
+  });
+});
+
+describe("filterNames (#2845)", () => {
+  it.each([
+    ["select", ["x"]],
+    ["multi-select", ["x"]],
+    ["date-month", ["x"]],
+    ["date-range", ["x_from", "x_to"]],
+    ["date-relative", ["x_from", "x_to"]],
+    ["number-range", ["x_min", "x_max"]],
+  ])("names the parameters a %s filter sets", (kind, names) => {
+    expect(filterNames([{ name: "x", title: "X", kind }])).toEqual(names);
+  });
+  it("is none without a dashboard", () => {
+    expect(filterNames(undefined)).toEqual([]);
   });
 });

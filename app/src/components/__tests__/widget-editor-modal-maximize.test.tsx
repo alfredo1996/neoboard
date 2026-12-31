@@ -369,7 +369,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
   useCreateWidgetTemplate: () => ({ mutateAsync: vi.fn() }),
   useUpdateWidgetTemplate: () => ({ mutateAsync: updateTemplate }),
 }));
-// The Describe row asks whether a provider is saved; no provider here (#2418).
+// The editor asks whether a provider is saved: none, unless a test says so.
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
   generateQuery: vi.fn(),
@@ -838,7 +838,7 @@ describe("WidgetEditorModal — a stored database on a connection with per-card 
     connectorList.data = [];
   });
 
-  it("is no override: no note, the Model gets no database, and Describe stays usable", async () => {
+  it("is no override: the chat stays usable and the Model gets no database", async () => {
     seed.provider = true;
     connectorList.data = [{ type: "postgresql", queryLanguage: "sql" }];
     render(
@@ -870,10 +870,10 @@ describe("WidgetEditorModal — a stored database on a connection with per-card 
         onSave={vi.fn()}
       />,
     );
-    expect(document.getElementById("describe-override-note")).toBeNull();
     expect(
-      screen.getByRole("textbox", { name: "Describe the chart you want" }),
+      screen.getByRole("textbox", { name: "Ask for a chart" }),
     ).toBeEnabled();
+    await userEvent.click(screen.getByRole("radio", { name: "Write query" }));
     await userEvent.click(screen.getByRole("button", { name: "Model" }));
     expect(screen.getByTestId("model-pane")).toHaveAttribute(
       "data-database",
@@ -1799,5 +1799,83 @@ describe("WidgetEditorModal — the type follows the result (#2847)", () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ chartType: "single-value" }),
     );
+  });
+});
+
+// #2845: what the editor shows of the chat, and why the box is off.
+describe("WidgetEditorModal — the chat (#2845)", () => {
+  afterEach(() => {
+    seed.provider = undefined;
+  });
+  const open = (widget: Record<string, unknown>, allowPerCardDb = false) =>
+    render(
+      <WidgetEditorModal
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        widget={
+          {
+            id: "w-chat",
+            chartType: "table",
+            connectionId: "c1",
+            query: "SELECT 1",
+            ...widget,
+          } as never
+        }
+        connections={[
+          {
+            id: "c1",
+            name: "PostgreSQL",
+            type: "postgresql",
+            allowPerCardDb,
+            visibility: "private",
+            isOwner: true,
+            displayAddress: null,
+            widgetCount: 0,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ]}
+        onSave={vi.fn()}
+      />,
+    );
+  const box = () => screen.queryByRole("textbox", { name: "Ask for a chart" });
+
+  it("shows nothing of it with no provider saved", () => {
+    open({});
+    expect(box()).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Ask AI" })).toBeNull();
+  });
+
+  it.each([
+    [
+      "the widget runs on another database",
+      { database: "sales" },
+      true,
+      /this widget runs on “sales”\. Clear Database to ask/,
+    ],
+    [
+      "the chart type is not written yet",
+      { chartType: "gantt" },
+      false,
+      /cannot write a query for this chart type \(gantt[^)]*\) yet/i,
+    ],
+    [
+      "no connection is chosen",
+      { connectionId: "" },
+      false,
+      /Choose a connection first\./,
+    ],
+  ])("turns the box off and says why when %s", (_when, widget, perDb, why) => {
+    seed.provider = true;
+    open(widget, perDb);
+    expect(box()).toBeDisabled();
+    expect(screen.getByTestId("ask-ai").textContent ?? "").toMatch(why);
+  });
+
+  it("has no chat on a form", () => {
+    seed.provider = true;
+    open({ chartType: "form" });
+    expect(box()).not.toBeInTheDocument();
   });
 });

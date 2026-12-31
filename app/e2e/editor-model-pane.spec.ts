@@ -137,7 +137,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       dialog.getByTitle("Insert people", { exact: true }),
     ).toBeVisible();
   });
-  test("a widget on another database is told the Model is the default's, and Describe is greyed with the reason (#2665)", async ({
+  test("a widget on another database is told the Model is the default's (#2665)", async ({
     page,
     authPage,
   }) => {
@@ -166,7 +166,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
       .getByRole("option", { name: /Movies DB \(PostgreSQL\)/ })
       .click();
     await dialog.getByRole("button", { name: "Model", exact: true }).click();
-    // On the connection's default database: no notice, Describe is there.
+    // On the connection's default database: no notice.
     await expect(
       dialog.getByRole("button", { name: "Open people", exact: true }),
     ).toBeVisible();
@@ -183,18 +183,7 @@ test.describe("Model pane in the widget editor (#1693)", () => {
         { exact: true },
       ),
     ).toBeVisible();
-    // Describe stays, greyed, with its reason linked (as Build does).
-    const describe = dialog.getByRole("textbox", {
-      name: "Describe the chart you want",
-      exact: true,
-    });
-    await expect(describe).toBeDisabled();
-    await expect(describe).toHaveAttribute(
-      "aria-describedby",
-      "describe-override-note",
-    );
-    await expect(dialog.locator("#describe-override-note")).toContainText(
-      "this widget runs on “neoboard”. Clear Database to",
-    );
+    // With no AI provider saved nothing AI is in the editor (#2845).
+    await expect(dialog.getByRole("radio", { name: "Ask AI" })).toHaveCount(0);
   });
 });
