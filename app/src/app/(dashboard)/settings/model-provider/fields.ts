@@ -3,7 +3,8 @@
  * layout and the rules can be read (and tested) on their own.
  */
 
-import { sameTarget } from "@/lib/ai/same-target";
+import type { ModelChoice } from "@/lib/ai/provider";
+import { sameEndpoint, sameTarget } from "@/lib/ai/same-target";
 
 export type Kind = "anthropic" | "openai-compatible";
 
@@ -43,6 +44,8 @@ export interface Saved {
   kind: Kind;
   baseUrl: string | null;
   model: string;
+  /** The models ticked for the chat, the default first (#2854). */
+  models?: ModelChoice[];
   hasKey: boolean;
   keyReadable: boolean;
   updatedByName: string | null;
@@ -55,6 +58,7 @@ export interface Draft {
   baseUrl: string;
   apiKey: string;
   model: string;
+  models: ModelChoice[];
 }
 
 export const emptyDraft = (): Draft => ({
@@ -62,6 +66,7 @@ export const emptyDraft = (): Draft => ({
   baseUrl: "",
   apiKey: "",
   model: "",
+  models: [],
 });
 
 export const draftFrom = (data: ProviderData): Draft =>
@@ -71,8 +76,42 @@ export const draftFrom = (data: ProviderData): Draft =>
         baseUrl: data.baseUrl ?? "",
         apiKey: "",
         model: data.model,
+        models: data.models ?? [],
       }
     : emptyDraft();
+
+/** The draft still names the saved endpoint: its list and ticks are about it. */
+export const savedEndpoint = (data: ProviderData, d: Draft) =>
+  data.configured && sameEndpoint(data, d);
+
+/** Names too: a model renamed at the endpoint is a change to save. */
+const ticks = (models: ModelChoice[] = []) =>
+  JSON.stringify(models.map((m) => [m.id, m.name]));
+
+/**
+ * The ticked models, under the names the endpoint gives them now. The same
+ * array when no name changed: a save tells edited ticks by it.
+ */
+export function asListed(d: Draft, listed: ModelChoice[]): ModelChoice[] {
+  const byId = new Map(listed.map((m) => [m.id, m]));
+  const named = d.models.map((m) => byId.get(m.id) ?? m);
+  return ticks(named) === ticks(d.models) ? d.models : named;
+}
+
+/**
+ * What a save says about the ticks. Ticks nobody changed here are left out, so
+ * the saved ones stay: a page opened before another admin's save does not bring
+ * old ones back. They belong to one endpoint: a changed one clears them.
+ */
+export function ticksToSend(
+  data: ProviderData,
+  d: Draft,
+): ModelChoice[] | undefined {
+  if (data.configured && !sameEndpoint(data, d)) return [];
+  return ticks(d.models) === ticks(draftFrom(data).models)
+    ? undefined
+    : d.models;
+}
 
 /** A blank key keeps the saved one, but only for the same kind and address origin. */
 export const keepsSavedKey = (data: ProviderData, d: Draft) =>
@@ -106,6 +145,7 @@ export function isDirty(data: ProviderData, d: Draft): boolean {
     d.kind !== data.kind ||
     d.baseUrl !== (data.baseUrl ?? "") ||
     d.model !== data.model ||
+    ticks(d.models) !== ticks(data.models) ||
     d.apiKey !== ""
   );
 }

@@ -9,6 +9,7 @@ import { sameTarget } from "./same-target";
 import {
   completeWith,
   ProviderError,
+  type ModelChoice,
   type ProviderConfig,
   type ProviderKind,
 } from "./provider";
@@ -22,6 +23,14 @@ export class ModelProviderNotConfiguredError extends Error {
   constructor() {
     super("No AI provider is configured for this workspace.");
     this.name = "ModelProviderNotConfiguredError";
+  }
+}
+
+/** Thrown when the model named is no tick of the row it would be sent with. */
+export class ModelNotOfferedError extends Error {
+  constructor() {
+    super("That model is not offered.");
+    this.name = "ModelNotOfferedError";
   }
 }
 
@@ -41,6 +50,18 @@ export const providerBodySchema = z
     baseUrl: z.string().trim().optional(),
     apiKey: z.string().optional(),
     model: z.string().trim().min(1, "Enter the model id."),
+    /** The ticked models, the default first (#2854). Absent: left as saved. */
+    models: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(200),
+          name: z.string().max(200).optional(),
+        }),
+      )
+      .max(100, "Tick at most 100 models.")
+      // One tick each, where it was first ticked.
+      .transform((list) => [...new Map(list.map((m) => [m.id, m])).values()])
+      .optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind !== "openai-compatible") return;
@@ -69,6 +90,7 @@ export async function getProviderRow(tenantId: string) {
       baseUrl: modelProviders.baseUrl,
       credentialsEncrypted: modelProviders.credentialsEncrypted,
       model: modelProviders.model,
+      models: modelProviders.models,
       updatedAt: modelProviders.updatedAt,
       updatedByName: users.name,
     })
@@ -79,7 +101,14 @@ export async function getProviderRow(tenantId: string) {
     )
     .where(eq(modelProviders.tenantId, tenantId))
     .limit(1);
-  return row ?? null;
+  return row ? { ...row, models: ticks(row.models) } : null;
+}
+
+/** The stored ticks. A hand-edited value of another shape is "none ticked". */
+function ticks(stored: ModelChoice[]): ModelChoice[] {
+  return Array.isArray(stored)
+    ? stored.filter((m) => typeof m?.id === "string")
+    : [];
 }
 export type ProviderRow = NonNullable<
   Awaited<ReturnType<typeof getProviderRow>>
@@ -132,20 +161,26 @@ export async function toConfig(c: {
  * (#2418) owns the signal and its deadline. Throws
  * `ModelProviderNotConfiguredError` when nothing is saved and `ProviderError`
  * (code `auth`, `model`, `unreachable`, `timeout`, ...) when the provider fails.
+ * `model` replaces the typed one, and only if it is ticked on the very row it
+ * is sent with: else `ModelNotOfferedError` (#2854).
  */
 export async function complete(
   system: string,
   prompt: string,
   signal: AbortSignal,
+  model?: string,
 ): Promise<string> {
   const { tenantId } = await requireSession();
   const row = await getProviderRow(tenantId);
   if (!row) throw new ModelProviderNotConfiguredError();
+  if (model !== undefined && !row.models.some((m) => m.id === model)) {
+    throw new ModelNotOfferedError();
+  }
   const config = await toConfig({
     kind: row.kind,
     baseUrl: row.baseUrl,
     apiKey: decryptKey(row.credentialsEncrypted),
-    model: row.model,
+    model: model ?? row.model,
   });
   return completeWith(
     config,

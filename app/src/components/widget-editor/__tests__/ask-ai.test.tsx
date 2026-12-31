@@ -281,6 +281,69 @@ describe("AskAi after the review (#2845)", () => {
   });
 });
 
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => {};
+
+describe("AskAi: the model picker (#2854)", () => {
+  const TWO = [
+    { id: "m-a", name: "Model A" },
+    { id: "m-b", name: "m-b" },
+  ];
+  const picker = () => screen.queryByRole("combobox", { name: "Model" });
+
+  it.each([
+    ["none ticked", []],
+    ["one ticked", [TWO[0]]],
+  ])("has no picker with %s", (_n, models) => {
+    show({ models });
+    expect(picker()).toBeNull();
+  });
+
+  it("offers the ticked models by name and picks one", async () => {
+    const user = userEvent.setup();
+    const onPickModel = vi.fn();
+    show({ models: TWO, model: "m-a", onPickModel });
+    expect(picker()?.textContent).toContain("Model A");
+    await user.click(picker()!);
+    await user.click(screen.getByRole("option", { name: "m-b" }));
+    expect(onPickModel).toHaveBeenCalledWith("m-b");
+  });
+});
+
+describe("AskAi: names in the picker (#2854)", () => {
+  it("shows the id beside a name two models share, and titles each option", async () => {
+    const user = userEvent.setup();
+    show({
+      models: [
+        { id: "v1", name: "Twin" },
+        { id: "v2", name: "Twin" },
+        { id: "solo", name: "Solo" },
+      ],
+      model: "solo",
+    });
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
+    expect(screen.getByRole("option", { name: /Twin.*v1/ })).toBeDefined();
+    expect(screen.getByRole("option", { name: /Twin.*v2/ })).toBeDefined();
+    const solo = screen.getByRole("option", { name: "Solo" });
+    expect(solo.querySelector('[title="Solo (solo)"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["the chosen model's name and id", "m-b", "Model B (m-b)"],
+    ["nothing with no model chosen", undefined, null],
+  ])("titles the closed picker with %s", (_n, model, title) => {
+    show({
+      models: [
+        { id: "m-a", name: "Model A" },
+        { id: "m-b", name: "Model B" },
+      ],
+      model,
+    });
+    const trigger = screen.getByRole("combobox", { name: "Model" });
+    expect(trigger.getAttribute("title")).toBe(title);
+  });
+});
+
 describe("AskAi after the screen review (#2845)", () => {
   const drawn: ChatReply = {
     ...written,

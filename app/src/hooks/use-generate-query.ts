@@ -10,21 +10,34 @@ const URL = "/api/ai/generate-query";
 const FILL_URL = "/api/ai/fill-picks";
 const CHAT_URL = "/api/ai/chat";
 
-/** Whether the workspace has a model provider saved (yes or no, nothing else). */
+export interface OfferedModel {
+  id: string;
+  name: string;
+}
+
+interface AiAnswer {
+  available: boolean;
+  models: OfferedModel[];
+}
+
+/** What any signed-in user may know of the provider: one request for both. */
+const aiAnswer = {
+  queryKey: ["describe-available"],
+  queryFn: async ({ signal }: { signal: AbortSignal }) =>
+    unwrapResponse<AiAnswer>(await fetch(URL, { signal })),
+  // Asked again each time the editor opens: the app's client keeps answers
+  // for a minute, and a provider just saved in Settings must show at once.
+  staleTime: 0,
+};
+
+/** Whether the workspace has a model provider saved. */
 export function useDescribeAvailable(enabled = true) {
-  return useQuery<boolean>({
-    queryKey: ["describe-available"],
-    queryFn: async ({ signal }) =>
-      (
-        await unwrapResponse<{ available: boolean }>(
-          await fetch(URL, { signal }),
-        )
-      ).available,
-    enabled,
-    // Asked again each time the editor opens: the app's client keeps answers
-    // for a minute, and a provider just saved in Settings must show at once.
-    staleTime: 0,
-  });
+  return useQuery({ ...aiAnswer, enabled, select: (a) => a.available });
+}
+
+/** The models an admin ticked for the chat, the default first (#2854). */
+export function useOfferedModels(enabled = true) {
+  return useQuery({ ...aiAnswer, enabled, select: (a) => a.models });
 }
 
 export interface GeneratedQuery {
@@ -64,7 +77,12 @@ function messageFor(
   status: number,
   details: { reason?: string; terms?: number; code?: string } | undefined,
   fallback: string,
+  /** The person picked the model, so can pick another (#2854). */
+  picked: boolean,
 ): string {
+  if (picked && details?.reason === "provider" && details.code === "model") {
+    return "The AI provider does not know this model. Pick another one, or an admin can check it in Settings → AI provider.";
+  }
   switch (details?.reason) {
     case "not_configured":
       return "No AI provider is set for this workspace. An admin sets one in Settings → AI provider.";
@@ -82,6 +100,8 @@ function messageFor(
       return tooLargeMessage(details.terms ?? 0);
     case "database_override":
       return "The AI reads the Model of the connection’s default database. Clear Database to ask.";
+    case "model_not_offered":
+      return "That model is no longer offered. Ask again.";
     case "rate_limited":
       return "You have asked several times in a row. Try again in a minute.";
     case "structure":
@@ -123,7 +143,12 @@ async function send<T>(
   const invalid: string | undefined =
     body?.error?.code === "VALIDATION_ERROR" ? body.error.message : undefined;
   throw new DescribeError(
-    messageFor(res.status, details, invalid ?? fallback),
+    messageFor(
+      res.status,
+      details,
+      invalid ?? fallback,
+      (input as Partial<ChatRequest>).model !== undefined,
+    ),
     details?.reason,
     invalid !== undefined || FINAL_REASONS.has(details?.reason),
   );
@@ -165,6 +190,8 @@ export interface ChatRequest extends SentenceRequest {
   query: string;
   /** The dashboard's filter names. */
   filters: string[];
+  /** The picked model (#2854); absent: the workspace's default. */
+  model?: string;
 }
 
 export type ChatAnswer =

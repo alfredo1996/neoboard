@@ -13,6 +13,30 @@ export function sameTarget(
   );
 }
 
+/**
+ * Whether two address the very same endpoint (#2854): the full address, not the
+ * origin, since another path on one host can be another list of models. Ticks
+ * belong to it.
+ */
+export function sameEndpoint(
+  a: { kind: string; baseUrl?: string | null },
+  b: { kind: string; baseUrl?: string | null },
+): boolean {
+  const address = (url?: string | null) =>
+    trimTrailingSlashes(url?.trim() ?? "");
+  return (
+    a.kind === b.kind &&
+    (!KIND_USES_ADDRESS[a.kind] || address(a.baseUrl) === address(b.baseUrl))
+  );
+}
+
+/** A loop, not a regex: no backtracking on a long run of slashes. */
+export function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "/") end--;
+  return s.slice(0, end);
+}
+
 /** Whether a kind sends to an address the admin types; the others have a fixed host. */
 export const KIND_USES_ADDRESS: Record<string, boolean> = {
   anthropic: false,

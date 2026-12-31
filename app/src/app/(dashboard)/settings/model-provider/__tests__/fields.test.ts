@@ -16,6 +16,7 @@ const draft = (over: Partial<Draft> = {}): Draft => ({
   baseUrl: "http://gpu:8000/v1",
   apiKey: "",
   model: "m",
+  models: [],
   ...over,
 });
 

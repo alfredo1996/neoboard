@@ -10,7 +10,11 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
-import { KIND_USES_ADDRESS, sameTarget } from "@/lib/ai/same-target";
+import {
+  KIND_USES_ADDRESS,
+  sameEndpoint,
+  sameTarget,
+} from "@/lib/ai/same-target";
 import { decryptKey, getProviderRow, providerBodySchema } from "@/lib/ai/store";
 
 /**
@@ -36,6 +40,7 @@ export async function GET() {
       kind: row.kind,
       baseUrl: row.baseUrl,
       model: row.model,
+      models: row.models,
       hasKey: row.credentialsEncrypted !== null,
       keyReadable,
       updatedByName: row.updatedByName,
@@ -47,7 +52,7 @@ export async function GET() {
 }
 
 /**
- * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model }
+ * PUT /api/model-provider  { kind, baseUrl?, apiKey?, model, models? }
  * A blank key keeps the stored one, but only for the same kind and address origin: a saved key never
  * goes to a host the admin just typed in. Save does not wait on a passing Test.
  */
@@ -61,38 +66,62 @@ export async function PUT(request: Request) {
     if (!parsed.success) return parsed.response;
     const body = parsed.data;
 
-    const stored = await getProviderRow(tenantId);
-    const kept =
-      !body.apiKey && stored && sameTarget(stored, body)
-        ? stored.credentialsEncrypted
-        : null;
-    const credentialsEncrypted = body.apiKey ? encrypt(body.apiKey) : kept;
-    if (body.kind === "anthropic" && !credentialsEncrypted) {
+    // One transaction over the locked row: what this save keeps or clears is
+    // decided on the row it writes over, not on an earlier read (#2854).
+    const keyChanged = await db.transaction(async (tx) => {
+      const [stored] = await tx
+        .select({
+          kind: modelProviders.kind,
+          baseUrl: modelProviders.baseUrl,
+          credentialsEncrypted: modelProviders.credentialsEncrypted,
+        })
+        .from(modelProviders)
+        .where(eq(modelProviders.tenantId, tenantId))
+        .for("update");
+      const kept =
+        !body.apiKey && stored && sameTarget(stored, body)
+          ? stored.credentialsEncrypted
+          : null;
+      const credentialsEncrypted = body.apiKey ? encrypt(body.apiKey) : kept;
+      if (body.kind === "anthropic" && !credentialsEncrypted) {
+        return null;
+      }
+      const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
+      const moved = !!stored && !sameEndpoint(stored, body);
+
+      // Ticks belong to an endpoint: a changed one clears them, whatever is
+      // sent. None sent for the same one: the saved ones stay (undefined is
+      // left out of the write).
+      let models = moved ? [] : body.models;
+      if (!stored) models ??= [];
+
+      const values = {
+        tenantId,
+        kind: body.kind,
+        baseUrl,
+        credentialsEncrypted,
+        model: body.model,
+        models,
+        updatedBy: userId,
+      };
+      // A kept key stays in SQL: the update does not write the ciphertext read
+      // above back, so a key rotation that lands in between is not undone.
+      const { credentialsEncrypted: _written, ...rest } = values;
+      await tx
+        .insert(modelProviders)
+        .values(values)
+        .onConflictDoUpdate({
+          target: modelProviders.tenantId,
+          set: {
+            ...(kept && !body.apiKey ? rest : values),
+            updatedAt: new Date(),
+          },
+        });
+      return credentialsEncrypted !== (stored?.credentialsEncrypted ?? null);
+    });
+    if (keyChanged === null) {
       return apiError("VALIDATION_ERROR", "Enter the API key.");
     }
-    const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
-
-    const values = {
-      tenantId,
-      kind: body.kind,
-      baseUrl,
-      credentialsEncrypted,
-      model: body.model,
-      updatedBy: userId,
-    };
-    // A kept key stays in SQL: the update does not write the ciphertext read
-    // above back, so a key rotation that lands in between is not undone.
-    const { credentialsEncrypted: _written, ...rest } = values;
-    await db
-      .insert(modelProviders)
-      .values(values)
-      .onConflictDoUpdate({
-        target: modelProviders.tenantId,
-        set: {
-          ...(kept && !body.apiKey ? rest : values),
-          updatedAt: new Date(),
-        },
-      });
 
     auditRequest(request, {
       tenantId,
@@ -100,12 +129,7 @@ export async function PUT(request: Request) {
       action: "model_provider.update",
       resourceType: "model_provider",
       // That the key changed, never the key.
-      details: {
-        kind: body.kind,
-        model: body.model,
-        keyChanged:
-          credentialsEncrypted !== (stored?.credentialsEncrypted ?? null),
-      },
+      details: { kind: body.kind, model: body.model, keyChanged },
     });
     return apiSuccess({ success: true });
   } catch (e) {

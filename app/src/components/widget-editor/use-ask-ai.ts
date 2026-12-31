@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { askChart, DescribeError } from "@/hooks/use-generate-query";
+import {
+  askChart,
+  DescribeError,
+  useOfferedModels,
+} from "@/hooks/use-generate-query";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useStoppable } from "./use-stoppable";
 import { getMissingParamNames } from "@/hooks/use-widget-query";
@@ -17,6 +21,45 @@ import {
 
 /** Rows a chat answer's run takes; the reply says when they were cut. */
 export const CHAT_ROW_LIMIT = 1_000;
+
+/** Where this browser keeps the model last picked (#2854). */
+const MODEL_KEY = "neoboard-ai-model";
+
+/** Storage may be blocked or absent: then the choice lasts as long as the page. */
+function rememberedModel(): string | null {
+  try {
+    return localStorage.getItem(MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The offered models and the one in use: the remembered one while it is still
+ * ticked, else the first. With one or none there is no choice to make, and no
+ * model is sent: the server uses its default.
+ */
+function useModelChoice() {
+  // Only reads the answer: whether to ask at all is the editor's (#2845), and
+  // a form or an iframe widget does not.
+  const { data: models = [], refetch } = useOfferedModels(false);
+  const [picked, setPicked] = useState(rememberedModel);
+  const model =
+    models.length > 1
+      ? (models.find((m) => m.id === picked) ?? models[0]).id
+      : undefined;
+
+  function pickModel(id: string) {
+    setPicked(id);
+    try {
+      localStorage.setItem(MODEL_KEY, id);
+    } catch {
+      // Not kept: see rememberedModel.
+    }
+  }
+
+  return { models, model, pickModel, refetch };
+}
 
 type RunInput = Parameters<ReturnType<typeof useQueryExecution>["mutate"]>[0];
 type RunResult = NonNullable<ReturnType<typeof useQueryExecution>["data"]>;
@@ -58,6 +101,7 @@ export function useAskAi({
 }: UseAskAiOptions) {
   const turns = useWidgetEditorStore((s) => s.chat);
   const run = useQueryExecution();
+  const { models, model, pickModel, refetch } = useModelChoice();
   const stoppable = useStoppable(run.isPending, run.submittedAt);
   const [result, setResult] = useState<ShownRun>();
   const controller = useRef<AbortController | null>(null);
@@ -177,6 +221,7 @@ export function useAskAi({
         query: asked,
         filters: [...names].filter((n) => /^\w+$/.test(n)),
         sentence: words,
+        ...(model && { model }),
       },
       ctl.signal,
     )
@@ -191,6 +236,8 @@ export function useAskAi({
       .catch((e: unknown) => {
         if (ctl.signal.aborted) return;
         const known = e instanceof DescribeError ? e : undefined;
+        // The ticks changed under an open editor: the picker follows.
+        if (known?.reason === "model_not_offered") void refetch();
         editor.setChatReply(id, {
           kind: "failed",
           message: known?.message ?? "The question got no answer.",
@@ -205,6 +252,9 @@ export function useAskAi({
   }
 
   return {
+    models,
+    model,
+    pickModel,
     turns,
     ask,
     askAgain,

@@ -3,6 +3,8 @@ import {
   test,
   expect,
   ALICE,
+  BOB,
+  TEST_NEO4J_BOLT_URL,
   createTestDashboard,
   editingCrumb,
   getPreview,
@@ -13,6 +15,7 @@ import {
   startStubModelServer,
   type StubModelServer,
 } from "./stub-model-server";
+import { AuthPage } from "./pages/auth";
 
 /**
  * The widget editor's chat (#2845). The provider is tenant-wide, so this spec
@@ -22,6 +25,8 @@ import {
 test.describe.configure({ mode: "serial" });
 
 const KEY = "sk-e2e-never-shown";
+/** Long, as a real model id is: the picker must not squeeze the box. */
+const LARGE = "Stub Large Instruct 2026-12-01 Preview";
 const PER_YEAR = "RETURN m.released AS year, count(m) AS movies ORDER BY year";
 
 let stub: StubModelServer;
@@ -109,7 +114,8 @@ async function rect(of: Locator) {
   return { ...r, bottom: r.y + r.height };
 }
 
-/** At both sizes the box, Send and what is sent are whole above the footer. */
+/** At both sizes the box, Send and what is sent are whole above the footer,
+ * and the model picker too when there is one (#2854). */
 async function expectChatFits(page: Page, dialog: Locator) {
   for (const size of SIZES) {
     await page.setViewportSize(size);
@@ -122,12 +128,16 @@ async function expectChatFits(page: Page, dialog: Locator) {
         box(dialog),
         dialog.getByRole("button", { name: "Send", exact: true }),
         dialog.locator("#ask-ai-sends"),
+        ...(await dialog
+          .getByRole("combobox", { name: "Model", exact: true })
+          .all()),
       ]) {
         const at = await rect(part);
         expect(at.y).toBeGreaterThanOrEqual(pane.y);
         expect(at.bottom).toBeLessThanOrEqual(pane.bottom);
       }
       expect((await rect(log(dialog))).height).toBeGreaterThanOrEqual(160);
+      expect((await rect(box(dialog))).width).toBeGreaterThanOrEqual(110);
     }).toPass({ timeout: 10_000 });
   }
   await page.setViewportSize(SIZES[0]);
@@ -497,6 +507,117 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
       await expect(box(template)).toBeDisabled();
       await expectChatFits(page, template);
     } finally {
+      await page.request.delete("/api/model-provider");
+    }
+  });
+
+  test("an admin ticks two models, a creator picks the second, and the choice survives a reload (#2854)", async ({
+    page,
+    authPage,
+    browser,
+  }) => {
+    await authPage.login(ALICE.email, ALICE.password);
+    const creatorContext = await browser.newContext();
+    try {
+      await saveProvider(page);
+      await page.goto("/settings/model-provider");
+      await page
+        .getByRole("button", { name: "Load models", exact: true })
+        .click();
+      await page
+        .getByRole("checkbox", { name: "stub-model", exact: true })
+        .click();
+      await page.getByRole("checkbox", { name: LARGE, exact: true }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(
+        page.getByText("Saved. AI features are on.", { exact: true }).first(),
+      ).toBeVisible();
+
+      const creator = await creatorContext.newPage();
+      await new AuthPage(creator).login(BOB.email, BOB.password);
+      // The creator's own connection: seeded ones are not theirs to use.
+      const name = `Picker graph ${uid()}`;
+      const made = await creator.request.post("/api/connections", {
+        data: {
+          name,
+          type: "neo4j",
+          config: {
+            uri: TEST_NEO4J_BOLT_URL,
+            username: "neo4j",
+            password: "neoboard123",
+          },
+        },
+      });
+      expect(made.status()).toBe(201);
+      const connectionId = (await made.json()).data.id as string;
+      try {
+        const { id, cleanup } = await createTestDashboard(
+          creator.request,
+          `Chat model ${uid()}`,
+        );
+        try {
+          const chooseModelAndAsk = async () => {
+            await openEditor(creator, id);
+            const dialog = await addWidget(creator);
+            await dialog
+              .getByRole("combobox", { name: "Connection", exact: true })
+              .click();
+            await creator.getByRole("option", { name }).click();
+            return dialog;
+          };
+          const dialog = await chooseModelAndAsk();
+          const picker = dialog.getByRole("combobox", {
+            name: "Model",
+            exact: true,
+          });
+          // The first ticked is the default.
+          await expect(picker).toHaveText("stub-model");
+          await expectChatFits(creator, dialog);
+          await picker.click();
+          await expect(creator.getByRole("option")).toHaveCount(2);
+          await creator
+            .getByRole("option", { name: LARGE, exact: true })
+            .click();
+          await ask(dialog, "How many movies came out each year?");
+          await expect(log(dialog).getByTestId("chat-rows")).toBeVisible({
+            timeout: 15_000,
+          });
+          expect(stub.last().model).toBe("stub-large");
+          await expectChatFits(creator, dialog);
+
+          // The Widget Library's editor has the least room for the chat.
+          await creator.goto("/widget-library");
+          await creator
+            .getByRole("button", { name: "New template", exact: true })
+            .click();
+          const template = creator.getByRole("dialog", {
+            name: "Create Template",
+            exact: true,
+          });
+          await template
+            .getByRole("combobox", { name: "Connection", exact: true })
+            .click();
+          await creator.getByRole("option", { name }).click();
+          await expect(
+            template.getByRole("combobox", { name: "Model", exact: true }),
+          ).toHaveText(LARGE);
+          await expectChatFits(creator, template);
+
+          await creator.reload();
+          const again = await chooseModelAndAsk();
+          await expect(
+            again.getByRole("combobox", { name: "Model", exact: true }),
+          ).toHaveText(LARGE);
+        } finally {
+          await cleanup();
+        }
+      } finally {
+        await creator.request.delete(
+          `/api/connections/${connectionId}?force=true`,
+        );
+      }
+    } finally {
+      await creatorContext.close();
       await page.request.delete("/api/model-provider");
     }
   });

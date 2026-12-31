@@ -21,17 +21,21 @@ import { unwrapResponse } from "@/lib/api/api-client";
 import { SettingsTabs } from "../settings-tabs";
 import {
   KINDS,
+  asListed,
   draftFrom,
   isDirty,
   keyHelp,
   keepsSavedKey,
   kindInfo,
+  savedEndpoint,
+  ticksToSend,
   toBody,
   validate,
   type Draft,
   type Kind,
   type ProviderData,
 } from "./fields";
+import { ModelTicks } from "./model-ticks";
 
 type TestState =
   | { state: "idle" }
@@ -49,6 +53,8 @@ export default function ModelProviderPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [test, setTest] = useState<TestState>(IDLE);
   const [saving, setSaving] = useState(false);
+  // A new key can list other models: the list loaded with the old one goes.
+  const [keySaves, setKeySaves] = useState(0);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const load = useCallback(() => {
@@ -91,6 +97,7 @@ export default function ModelProviderPage() {
       baseUrl: same ? (data.baseUrl ?? "") : "",
       apiKey: "",
       model: same ? data.model : "",
+      models: same ? (data.models ?? []) : [],
     });
     resetTest();
   }
@@ -121,22 +128,32 @@ export default function ModelProviderPage() {
   }
 
   async function save() {
-    if (!draft) return;
+    if (!data || !draft) return;
     const sent = draft;
     setSaving(true);
     try {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
-        body: JSON.stringify(toBody(draft)),
+        body: JSON.stringify({
+          ...toBody(draft),
+          models: ticksToSend(data, draft),
+        }),
       });
       await unwrapResponse(res);
       const fresh = await unwrapResponse<ProviderData>(
         await fetch("/api/model-provider"),
       );
       setData(fresh);
-      // Edits typed while the save ran are kept.
-      setDraft((d) => (d === sent ? draftFrom(fresh) : d));
+      if (sent.apiKey) setKeySaves((n) => n + 1);
+      // Edits typed while the save ran are kept. Ticks not touched meanwhile
+      // follow the saved ones, so the next save does not send the old.
+      setDraft((d) => {
+        if (d === sent) return draftFrom(fresh);
+        return d?.models === sent.models
+          ? { ...d, models: draftFrom(fresh).models }
+          : d;
+      });
       resetTest();
       toast({ title: "Saved. AI features are on." });
     } catch (e) {
@@ -395,6 +412,17 @@ export default function ModelProviderPage() {
                 onChange={(e) => edit({ model: e.target.value })}
               />
             </Field>
+            {data.configured && savedEndpoint(data, draft) && (
+              <ModelTicks
+                key={`${data.kind} ${data.baseUrl} ${keySaves}`}
+                ticked={draft.models}
+                unsaved={draft.apiKey !== ""}
+                onChange={(models) => edit({ models })}
+                onListed={(listed) =>
+                  setDraft((d) => d && { ...d, models: asListed(d, listed) })
+                }
+              />
+            )}
             {testResult()}
           </SettingsSection>
         </form>

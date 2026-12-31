@@ -742,6 +742,12 @@ export const modelProviders = pgTable(
     baseUrl: text("base_url"),
     credentialsEncrypted: text("credentials_encrypted"),
     model: text("model").notNull(),
+    // The models an admin ticked for the chat, the first the default (#2854).
+    // Empty: the typed `model` only.
+    models: jsonb("models")
+      .$type<{ id: string; name?: string }[]>()
+      .notNull()
+      .default([]),
     updatedBy: text("updated_by").references(() => users.id, {
       onDelete: "set null",
     }),
