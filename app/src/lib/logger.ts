@@ -45,7 +45,8 @@ import { getSetting, onSettingsChange } from "./settings/core";
  * log index and the human-readable format both carry signal.
  */
 
-const LOG_ANONYMIZE = process.env.LOG_ANONYMIZE?.toLowerCase() === "true";
+export const LOG_ANONYMIZE =
+  process.env.LOG_ANONYMIZE?.toLowerCase() === "true";
 
 export function buildOptions(): pino.LoggerOptions {
   const base: pino.LoggerOptions = {

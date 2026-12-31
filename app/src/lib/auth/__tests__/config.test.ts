@@ -91,6 +91,8 @@ const {
   };
 });
 
+const logEnv = vi.hoisted(() => ({ anonymize: false }));
+
 vi.mock("@/lib/logger", () => {
   const make = (level: string) => (obj: Record<string, unknown>, msg: string) =>
     loggedEvents.push({ level, obj, msg });
@@ -101,6 +103,9 @@ vi.mock("@/lib/logger", () => {
     debug: make("debug"),
   };
   return {
+    get LOG_ANONYMIZE() {
+      return logEnv.anonymize;
+    },
     logger: child,
     authLogger: child,
     queryLogger: child,
@@ -891,6 +896,46 @@ describe("Auth.js error lines (#2862)", () => {
       providerErrorDescription: body.error_description,
     });
     expect(line).not.toContain("zq-planted");
+  });
+
+  const describedAs = (description: string) => {
+    const refused = Object.assign(new Error("refused"), {
+      cause: { error_description: description },
+    });
+    const before = loggedEvents.length;
+    captured.logger?.error(new Wrapping(refused, { provider: "sso-x" }));
+    return redactSecrets(loggedEvents[before].obj) as {
+      providerErrorDescription: string;
+    };
+  };
+
+  it.each([
+    [false, "'planted.zq9@example.test'"],
+    [true, "'[value]'"],
+  ])(
+    "keeps the provider's words and, with LOG_ANONYMIZE=%s, logs a quoted value as %s",
+    (anonymize, logged) => {
+      logEnv.anonymize = anonymize;
+      try {
+        const line = describedAs(
+          "AADSTS50034: account 'planted.zq9@example.test' does not exist",
+        );
+        expect(line.providerErrorDescription).toBe(
+          `AADSTS50034: account ${logged} does not exist`,
+        );
+      } finally {
+        logEnv.anonymize = false;
+      }
+    },
+  );
+
+  it("caps the provider's words, after the password in a URL is masked", () => {
+    // Cut first, the `@` is lost and the password is no longer recognised.
+    const line = describedAs(
+      `${"a".repeat(480)} https://u:zq-planted-password@idp.example.test/x`,
+    );
+    expect(line.providerErrorDescription).toHaveLength(500);
+    expect(line.providerErrorDescription).not.toContain("zq-pla");
   });
 
   it.each([
