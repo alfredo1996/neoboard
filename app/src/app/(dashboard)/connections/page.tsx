@@ -75,6 +75,7 @@ import {
 import { connectionsToProbe } from "@/lib/connector/connections-to-probe";
 import { runWindowed } from "@/lib/connector/run-windowed";
 import { ClientQueueTimeoutError, QueueFullError } from "@/lib/api/api-client";
+import { withBase } from "@/lib/base-path";
 
 /** How many probes "Test all", or the arrival run, keeps in flight (#1426). */
 const TEST_ALL_WINDOW = 3;
@@ -615,7 +616,7 @@ export default function ConnectionsPage() {
                           </span>
                           {installed && (
                             <a
-                              href={`/model#connection-${c.id}`}
+                              href={withBase(`/model#connection-${c.id}`)}
                               className="relative z-10 shrink-0 text-primary hover:underline"
                             >
                               Model

@@ -132,6 +132,102 @@ function boundaryBlocks() {
   ];
 }
 
+// Under a sub-path (`BASE_PATH`, #2691) Next prefixes <Link>, the router and
+// redirect(), and instrumentation-client.ts prefixes fetch("/api/…"). Every
+// other address written by hand asks the host's root, so app/src refuses a
+// literal one; `withBase()` from lib/base-path is the way through. "//host" is
+// another site, not the root.
+function subPathBlock() {
+  const rootRelative = "value=/^\\x2f($|[^\\x2f])/";
+  const rawRootRelative = "value.raw=/^\\x2f($|[^\\x2f])/";
+  /**
+   * The ways to write one, as children of `parent` in the field `field`: a
+   * string or template, either branch of a ternary, the head of a `+`. A name
+   * holding the address is not followed: that needs data flow.
+   */
+  const literal = (parent, field = "") => {
+    const written = (at, position) => [
+      `${at} > Literal${position}[${rootRelative}]`,
+      `${at} > TemplateLiteral${position} > TemplateElement:first-child[${rawRootRelative}]`,
+    ];
+    const joined = `${parent} > BinaryExpression${field}[operator='+']`;
+    return [
+      ...written(parent, field),
+      ...[".consequent", ".alternate"].flatMap((branch) =>
+        written(`${parent} > ConditionalExpression${field}`, branch),
+      ),
+      ...written(joined, ".left"),
+      ...written(`${joined} > BinaryExpression.left`, ".left"),
+    ];
+  };
+  const attribute = (owner) =>
+    [owner, `${owner} > JSXExpressionContainer`].flatMap((p) => literal(p));
+  const firstArgument = (node) => literal(node, ".arguments:first-child");
+  const element = (names, attr) =>
+    `JSXOpeningElement[name.name=/^(${names})$/] > JSXAttribute[name.name='${attr}']`;
+  const global = "/^(window|globalThis|self)$/";
+  const location = (node, side) =>
+    [`${side}name='location'`, `${side}property.name='location'`].map(
+      (at) => `${node}[${at}]`,
+    );
+  // Assumes a literal http(s):// base is another service: our origin is only known at run time.
+  const ownURL =
+    "NewExpression[callee.name='URL']:not([arguments.1.value=/^https?:\\x2f\\x2f/i])";
+  const selectors = [
+    ...attribute(element("a|ListRow", "href")),
+    ...attribute(element("img|Image|iframe|source|video|audio|embed", "src")),
+    ...attribute(element("form", "action")),
+    ...literal(
+      "JSXAttribute[name.name='breadcrumb'] Property[key.name='href']",
+    ),
+    ...literal(
+      "CallExpression[callee.name=/^sign(In|Out)$/] Property[key.name=/^(callbackUrl|redirectTo)$/]",
+    ),
+    ...[
+      `CallExpression[callee.object.name=${global}][callee.property.name='open']`,
+      "CallExpression[callee.name='open']",
+      "CallExpression[callee.property.name='sendBeacon']",
+      "NewExpression[callee.name=/^(EventSource|Request|Worker|SharedWorker)$/]",
+      // Handed to these as a URL object, Next adds no prefix either.
+      `CallExpression[callee.name='fetch'] > ${ownURL}`,
+      `CallExpression[callee.property.name='redirect'] > ${ownURL}`,
+    ].flatMap(firstArgument),
+    // XMLHttpRequest.open(method, address).
+    ...literal(
+      "CallExpression[callee.property.name='open'][arguments.0.value=/^(GET|POST|PUT|PATCH|DELETE|HEAD)$/]",
+      ".arguments:nth-child(2)",
+    ),
+    // instrumentation-client.ts prefixes "/api/…" and nothing else.
+    "CallExpression[callee.name='fetch'] > Literal.arguments:first-child[value=/^\\x2f(?!api\\x2f|\\x2f)/]",
+    ...location(
+      "CallExpression[callee.property.name=/^(assign|replace)$/]",
+      "callee.object.",
+    ).flatMap(firstArgument),
+    ...[
+      ...location(
+        "AssignmentExpression[left.property.name='href']",
+        "left.object.",
+      ),
+      `AssignmentExpression[left.object.name=${global}][left.property.name='location']`,
+      "AssignmentExpression[left.name='location']",
+    ].flatMap((assignment) => literal(assignment, ".right")),
+  ];
+  return {
+    files: ["app/src/**/*.{ts,tsx}"],
+    ignores: ["**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...selectors.map((selector) => ({
+          selector,
+          message:
+            "This address leaves the sub-path the app may be built for: wrap it in withBase() from @/lib/base-path (#2691).",
+        })),
+      ],
+    },
+  };
+}
+
 export default defineConfig([
   globalIgnores([
     "**/dist",
@@ -334,4 +430,5 @@ export default defineConfig([
     },
   },
   ...boundaryBlocks(),
+  subPathBlock(),
 ]);

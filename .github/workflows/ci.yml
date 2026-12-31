@@ -402,6 +402,26 @@ jobs:
           path: app/blob-report-enterprise/
           if-no-files-found: warn
 
+      # The app built again under a sub-path (#2691): nothing it asks for may
+      # leave /reports. After the shard's own tests, which need the root build;
+      # on shard 4, the one with the most room. No E2E_COVERAGE, as serial.
+      - name: Run sub-path E2E test (second build, BASE_PATH=/reports)
+        if: ${{ matrix.shard == 4 && !cancelled() }}
+        working-directory: app
+        run: npx playwright test --project=subpath
+        env:
+          CI: 'true'
+          E2E_BLOB_DIR: blob-report-subpath
+
+      - name: Upload sub-path blob report
+        uses: actions/upload-artifact@v7
+        if: ${{ matrix.shard == 4 && !cancelled() }}
+        with:
+          name: blob-report-subpath
+          retention-days: 1
+          path: app/blob-report-subpath/
+          if-no-files-found: warn
+
       - name: Upload blob report
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

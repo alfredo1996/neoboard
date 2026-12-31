@@ -15,6 +15,7 @@ import {
 } from "@neoboard/components";
 import { PRODUCT_PITCH } from "@/lib/branding";
 import { AuthCard } from "../auth-card";
+import { withBase } from "@/lib/base-path";
 
 /** Hydration probe helpers — module scope so the refs stay stable (#1272). */
 const subscribeNoop = () => () => {};
@@ -68,7 +69,7 @@ export function LoginForm({
   async function handleSso(providerId: string) {
     setError("");
     try {
-      await signIn(providerId, { redirectTo: callbackUrl });
+      await signIn(providerId, { redirectTo: withBase(callbackUrl) });
     } catch {
       setError("Unable to reach server. Please check your connection.");
     }

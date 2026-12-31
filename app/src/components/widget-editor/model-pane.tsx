@@ -14,6 +14,7 @@ import { buildGroups, filterGroups } from "@/lib/ontology/group";
 import type { TermGroup } from "@/lib/ontology/group";
 import type { OntologyTerm } from "@/lib/ontology/merge";
 import { quoteTerm } from "@/lib/connector/editor-language";
+import { withBase } from "@/lib/base-path";
 
 const PAGE = 50;
 
@@ -447,7 +448,7 @@ export function ModelPane({
         <div className="flex flex-wrap justify-between gap-1.5 border-t border-rule px-3 py-2 text-xs text-muted-foreground">
           <span>Hidden terms are left out.</span>
           <a
-            href={`/model#connection-${connectionId}`}
+            href={withBase(`/model#connection-${connectionId}`)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-ring hover:underline"

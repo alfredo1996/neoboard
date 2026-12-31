@@ -17,6 +17,7 @@ import {
   NavigationGuardProvider,
   useNavigationGuard,
 } from "@/components/navigation-guard";
+import { withBase } from "@/lib/base-path";
 
 const themeOptions = [
   { value: "light", label: "Light" },
@@ -68,7 +69,7 @@ function DashboardShell({
   const go = (href: string) => () => {
     if (requestNavigation(href)) router.push(href);
   };
-  const logout = () => signOut({ callbackUrl: "/login" });
+  const logout = () => signOut({ callbackUrl: withBase("/login") });
 
   return (
     <AppShell

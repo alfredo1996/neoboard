@@ -1,3 +1,5 @@
+import { withBase } from "@/lib/base-path";
+
 export const dynamic = "force-static";
 
 // integrity is sha384 of the exact files at this version (#1721). Bumping the
@@ -27,7 +29,7 @@ const HTML = `<!DOCTYPE html>
   <script>
     window.onload = function () {
       SwaggerUIBundle({
-        url: "/api/openapi.json",
+        url: "${withBase("/api/openapi.json")}",
         dom_id: "#swagger-ui",
         presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
         layout: "StandaloneLayout",

@@ -18,6 +18,7 @@ import { PASSWORD_HINT } from "@/lib/auth/password-schema";
 import { unwrapResponse } from "@/lib/api/api-client";
 import { roleLabel } from "../../users/user-list";
 import { SettingsTabs } from "../settings-tabs";
+import { withBase } from "@/lib/base-path";
 
 interface UserProfile {
   id: string;
@@ -142,8 +143,7 @@ export default function ProfilePage() {
         await signOut({ redirect: false });
         // Full reload, not router.push(): signOut() has just torn down the
         // session and the client cache must not survive into the login page.
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = "/login?passwordChanged=1";
+        window.location.href = withBase("/login?passwordChanged=1");
       }
     } catch {
       setPasswordError("Something went wrong.");

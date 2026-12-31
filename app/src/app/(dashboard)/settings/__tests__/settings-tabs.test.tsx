@@ -104,6 +104,16 @@ describe("SettingsTabs — API docs discoverability (#1056, #2255)", () => {
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
   });
 
+  it("under a sub-path, opens the API docs inside it (#2691)", () => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    render(<SettingsTabs />);
+    expect(screen.getByRole("link", { name: /API docs/i })).toHaveAttribute(
+      "href",
+      "/reports/api/docs",
+    );
+    vi.unstubAllEnvs();
+  });
+
   it("renders the Profile and API keys tabs as links to their routes (#2268)", () => {
     render(<SettingsTabs />);
     expect(screen.getByRole("link", { name: "Profile" })).toHaveAttribute(

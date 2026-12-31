@@ -48,6 +48,10 @@ const componentSrc = resolve(import.meta.dirname, "..", "component", "src");
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Runs under a sub-path such as /reports (#2691). Read here, at build time:
+  // Next bakes it into the client bundle, and so does the app's own half.
+  basePath: process.env.BASE_PATH || undefined,
+  env: { NEXT_PUBLIC_BASE_PATH: process.env.BASE_PATH ?? "" },
   // Enable source maps in production for E2E coverage collection (nextcov).
   productionBrowserSourceMaps: process.env.E2E_COVERAGE === "1",
   outputFileTracingRoot: resolve(import.meta.dirname, ".."),

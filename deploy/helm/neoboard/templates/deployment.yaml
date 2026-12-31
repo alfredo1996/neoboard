@@ -1,4 +1,5 @@
 {{- if and .Values.metrics.enabled (not .Values.metrics.tokenSecret.name) }}{{ fail "metrics.tokenSecret.name is required when metrics.enabled" }}{{- end }}
+{{- with .Values.basePath }}{{- if or (not (hasPrefix "/" .)) (hasSuffix "/" .) }}{{ fail "basePath must start with \"/\" and not end with one, such as /reports" }}{{- end }}{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -48,7 +49,7 @@ spec:
           # localhost and RFC1918 hosts, so a pod IP on IPv6 or 100.64/10 would get a 301.
           startupProbe:
             httpGet:
-              path: /api/health
+              path: {{ .Values.basePath }}/api/health
               port: http
               httpHeaders:
                 - name: Host
@@ -56,7 +57,7 @@ spec:
             {{- toYaml .Values.probes.startup | nindent 12 }}
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: {{ .Values.basePath }}/api/health
               port: http
               httpHeaders:
                 - name: Host
