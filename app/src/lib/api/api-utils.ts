@@ -9,7 +9,7 @@ import {
 } from "@/lib/connector/connection-error-classifier";
 import type { ConnectorErrorClassification } from "@neoboard/connection";
 import { apiLogger } from "@/lib/logger";
-import { redactString } from "@/lib/log-redact";
+import { isFailedStatement, redactString } from "@/lib/log-redact";
 import { headers } from "next/headers";
 
 /**
@@ -228,15 +228,18 @@ interface RouteErrorOptions {
 }
 
 /**
- * What the client reads: the fallback on a `safeMessage` route, else the
- * driver's message, sanitized.
+ * What the client reads: the fallback on a `safeMessage` route and for a
+ * failed statement against the app's own database, whose message holds its
+ * parameters (#2862); else the driver's message, sanitized.
  */
 function clientMessage(
   error: unknown,
   fallbackMsg: string,
   safeMessage: boolean,
 ): string {
-  if (safeMessage || !(error instanceof Error)) return fallbackMsg;
+  if (safeMessage || !(error instanceof Error) || isFailedStatement(error)) {
+    return fallbackMsg;
+  }
   return sanitizeErrorMessage(error.message, fallbackMsg);
 }
 
@@ -389,7 +392,6 @@ export async function handleRouteError(
     options,
   );
   if (classified) return classified;
-  const message = error instanceof Error ? error.message : fallbackMsg;
   apiLogger.error(
     {
       event: "api_error",
@@ -414,7 +416,7 @@ export async function handleRouteError(
   }
   return apiError(
     "INTERNAL_ERROR",
-    sanitizeErrorMessage(message, fallbackMsg),
+    clientMessage(error, fallbackMsg, false),
     blockedWriteDetails(classification),
   );
 }

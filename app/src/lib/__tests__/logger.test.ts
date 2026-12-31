@@ -389,4 +389,28 @@ describe("logger", () => {
       expect(rows[2].msg).toBe(MESSAGE);
     });
   });
+
+  it.each(["false", "true"])(
+    "writes no parameter of a failed statement, LOG_ANONYMIZE=%s (#2862)",
+    async (anonymize) => {
+      process.env.LOG_ANONYMIZE = anonymize;
+      const { DrizzleQueryError } = await import("drizzle-orm/errors");
+      const err = new DrizzleQueryError(
+        "select $1",
+        ["planted.zq9@example.test"],
+        new Error("zq cause"),
+      );
+      const out = await capture((log) => {
+        log.error({ err }, "with_message");
+        // The two shapes where pino takes the message from the error itself.
+        log.error({ err });
+        log.error(err);
+        log.child({ module: "x" }).warn({ err }, "child");
+      });
+      expect(out.trim().split("\n")).toHaveLength(4);
+      expect(out).not.toContain("planted.zq9");
+      expect(out).toContain("Failed query: select $1");
+      expect(out).toContain("zq cause");
+    },
+  );
 });

@@ -3,9 +3,11 @@ import {
   redactSecrets,
   redactString,
   scrubQuotedValues,
+  isFailedStatement,
 } from "@/lib/log-redact";
 import { ConnectorErrorType, wrapError } from "@neoboard/connector-sdk";
 import { QueueRejectedError } from "@/lib/query/scheduler";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 
 /**
  * Real secret-shaped values. Every assertion checks the SECRET STRING is
@@ -663,5 +665,185 @@ describe("a string err under LOG_ANONYMIZE (#2468)", () => {
     }) as { err: { message: string } };
     expect(out.err.message).toContain("example.com/x");
     expect(JSON.stringify(out)).not.toContain(SECRET);
+  });
+});
+
+describe("redactSecrets — the parameters of a failed statement (#2862)", () => {
+  const SQL =
+    'insert into "users" ("email","password_hash","name") values ($1,$2,$3)';
+  const PLANTED = [
+    "$2b$12$Zq9PlantedHashXv7Km2",
+    "planted.zq9@example.test",
+    "Zq9-first-line\nparams: Zq9-second-line",
+  ];
+  const leaks = ["Zq9PlantedHash", "planted.zq9", "Zq9-first", "Zq9-second"];
+
+  const failed = (params: unknown[] = PLANTED) =>
+    new DrizzleQueryError(
+      SQL,
+      params,
+      Object.assign(new Error("duplicate key value violates zq_unique"), {
+        code: "23505",
+      }),
+    );
+
+  const lineOf = (value: unknown, anonymize = false) =>
+    JSON.stringify(redactSecrets(value, { anonymize }));
+  const leaked = (value: unknown, anonymize = false) =>
+    leaks.filter((planted) => lineOf(value, anonymize).includes(planted));
+
+  const shapes: Array<[string, () => unknown]> = [
+    ["at the top", () => ({ err: failed() })],
+    [
+      "as a cause",
+      () => ({ err: new Error("save failed", { cause: failed() }) }),
+    ],
+    [
+      "as a cause whose text the wrapper copied",
+      () => {
+        const inner = failed();
+        return { err: new Error(`save: ${inner.message}`, { cause: inner }) };
+      },
+    ],
+    ["inside an array", () => ({ errors: [failed()] })],
+    ["nested in an object", () => ({ a: { b: failed() } })],
+  ];
+
+  it.each(
+    shapes.flatMap(([n, f]) => [[n, false, f] as const, [n, true, f] as const]),
+  )(
+    "drops them %s (anonymize %s), and keeps what says where it failed",
+    (_name, anonymize, build) => {
+      const value = build();
+      expect(leaked(value, anonymize)).toEqual([]);
+      const out = lineOf(value, anonymize);
+      expect(out).toContain('Failed query: insert into \\"users\\"');
+      expect(out).toContain("values ($1,$2,$3)");
+      // A wrapper's type is the wrapper's own.
+      expect(out).toMatch(/"type":"(DrizzleQueryError|Error)"/);
+      expect(out).toContain("duplicate key value violates zq_unique");
+      expect(out).toContain("23505");
+    },
+  );
+
+  it("keeps the error's type and takes the driver's code from the cause", () => {
+    const { err } = redactSecrets({ err: failed() }) as {
+      err: Record<string, string>;
+    };
+    expect(err.type).toBe("DrizzleQueryError");
+    expect(err.code).toBe("23505");
+    expect(err.message).toBe(
+      `Failed query: ${SQL}: duplicate key value violates zq_unique`,
+    );
+    expect(err.stack).toMatch(/\n\s+at /);
+  });
+
+  it("does not mutate the error, and takes a frozen one", () => {
+    const err = Object.freeze(failed());
+    const { message, stack } = err;
+    expect(leaked({ err }, true)).toEqual([]);
+    expect(lineOf({ err }, true)).toContain("Failed query: insert into");
+    expect([err.message, err.stack]).toEqual([message, stack]);
+    expect(err.params).toEqual(PLANTED);
+  });
+
+  it("drops them when the message was rewritten after the stack was taken", () => {
+    const err = failed();
+    // V8 formats a stack on first read: read it before the rewrite.
+    expect(err.stack).toContain("Zq9PlantedHash");
+    err.message = "gone";
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("drops every copy a wrapper made", () => {
+    const inner = failed();
+    const err = new Error(`${inner.message} / ${inner.message}`, {
+      cause: inner,
+    });
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("finds a failed statement three causes down", () => {
+    let err: Error = failed();
+    for (const name of ["c", "b", "a"]) {
+      err = new Error(`${name}: ${err.message}`, { cause: err });
+    }
+    expect(leaked({ err })).toEqual([]);
+    expect(isFailedStatement(err)).toBe(true);
+  });
+
+  // By shape, not by class name: a production build minifies that (#1957).
+  it("knows a failed statement by its query and params, whatever its class", () => {
+    const err = Object.assign(new Error(`bad values ${PLANTED.join(",")}`), {
+      query: SQL,
+      params: PLANTED,
+    });
+    expect(isFailedStatement(err)).toBe(true);
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("counts an error it cannot read as a failed statement", () => {
+    const err = new Error("x");
+    Object.defineProperty(err, "cause", {
+      get: () => {
+        throw new Error("nope");
+      },
+    });
+    expect(isFailedStatement(err)).toBe(true);
+  });
+
+  it("does not blame the database for an error it cannot read", () => {
+    const err = new Error("x");
+    Object.defineProperty(err, "message", {
+      get: () => {
+        throw new Error("nope");
+      },
+    });
+    expect(redactSecrets({ err })).toEqual({
+      err: { type: "Error", message: "[unreadable error]" },
+    });
+  });
+
+  it("survives a circular cause", () => {
+    const err = failed();
+    const wrapper = new Error("outer", { cause: err });
+    err.cause = wrapper;
+    expect(leaked({ err: wrapper })).toEqual([]);
+  });
+
+  it("takes a very long params list", () => {
+    const params = Array.from({ length: 200_000 }, (_, i) => `Zq9-first${i}`);
+    expect(leaked({ err: failed(params) }, true)).toEqual([]);
+  });
+
+  it.each([
+    ["query", () => failed()],
+    ["message", () => failed()],
+    ["cause", () => failed()],
+  ])("fails closed when reading %s throws", (field, build) => {
+    const err = build();
+    Object.defineProperty(err, field, {
+      get: () => {
+        throw new Error("nope");
+      },
+    });
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("fails closed when a parameter cannot be turned into text", () => {
+    const hostile = { toString: () => "Zq9-first" };
+    const err = failed([hostile]);
+    hostile.toString = () => {
+      throw new Error("nope");
+    };
+    expect(leaked({ err })).toEqual([]);
+  });
+
+  it("leaves an error whose params are not an array alone", () => {
+    const err = Object.assign(new Error("kept words"), {
+      query: "select 1",
+      params: "not-a-list",
+    });
+    expect(line({ err })).toContain("kept words");
   });
 });

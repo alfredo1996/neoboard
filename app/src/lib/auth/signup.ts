@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { authLogger } from "@/lib/logger";
 import { users } from "@/lib/db/schema";
 import { signupRateLimiter } from "@/lib/crypto/rate-limiter";
 import { newPasswordSchema } from "@/lib/auth/password-schema";
@@ -29,6 +30,18 @@ export async function areUsersEmpty(): Promise<boolean> {
 }
 
 export async function signup(formData: FormData): Promise<SignupResult> {
+  // Everything is caught here: Next prints an error a server action throws,
+  // with the values of the failed statement, e-mail and password hash
+  // included (#2862).
+  try {
+    return await createAccount(formData);
+  } catch (err) {
+    authLogger.error({ event: "signup_failed", err }, "signup_failed");
+    return { success: false, error: "Sign-up failed. Please try again." };
+  }
+}
+
+async function createAccount(formData: FormData): Promise<SignupResult> {
   // Rate limit by IP — 10 attempts per minute
   const hdrs = await headers();
   const ip = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
@@ -110,7 +123,10 @@ export async function signup(formData: FormData): Promise<SignupResult> {
     if (role === "admin") {
       const anyUser = await tx.select({ id: users.id }).from(users).limit(1);
       if (anyUser.length > 0) {
-        return { success: false as const, error: "Admin already bootstrapped" };
+        return {
+          success: false as const,
+          error: "Admin already bootstrapped",
+        };
       }
     }
 
