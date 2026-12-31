@@ -63,7 +63,7 @@ Startup validation fails fast if any of these is missing or malformed — you ge
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `NEXTAUTH_URL` | Public URL of the instance. Set it to your public URL when running behind a reverse proxy so callback URLs are built correctly | Unset in the app: auth URLs are derived from the request host, and page metadata falls back to `http://localhost:3000`. The Compose files and the `neoboard` CLI set `http://localhost:<app port>` (3000 by default), which overrides the request host until you change it |
+| `NEXTAUTH_URL` | Public URL of the instance. Set it to your public URL when running behind a reverse proxy so callback URLs are built correctly | Set it on every install. Unset in the app: sign-in and callback URLs use the server's own host name and port (`0.0.0.0:3000` in the Docker image), not the address in the browser, and page metadata falls back to `http://localhost:3000`. The Compose files use `http://localhost:3000` if you give no value, even with another `PORT`. The full Docker stack started by the `neoboard` CLI always uses `http://localhost:<app port>`; for a public URL, deploy with the [Compose files](/deploy/production) |
 | `TENANT_ID` | Tenant for single-tenant deployments | `default` |
 | `SESSION_MAX_AGE` | Session lifetime in seconds | `28800` (8 hours) |
 | `SETTINGS_LOCKED` | Comma-separated settings an admin cannot change in Settings → System (for example `REGISTRATION_ENABLED,LOG_LEVEL`) | unset |

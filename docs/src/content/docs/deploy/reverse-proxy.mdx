@@ -9,8 +9,9 @@ NeoBoard is designed to run behind a reverse proxy in production:
 
 - HTTPS terminates at the proxy; NeoBoard honors `X-Forwarded-Proto` for its
   `FORCE_HTTPS` redirect logic.
-- Auth.js needs the public URL in `NEXTAUTH_URL` and correct
-  `X-Forwarded-Host` / `X-Forwarded-Proto` headers to build callback URLs.
+- Auth.js builds callback URLs from `NEXTAUTH_URL`, so set it to the public URL.
+  Without it they carry the server's own host name, even if the proxy sends
+  `X-Forwarded-Host`.
 - Load balancers should probe `GET /api/health` (200/degraded = healthy,
   503 = unhealthy).
 
