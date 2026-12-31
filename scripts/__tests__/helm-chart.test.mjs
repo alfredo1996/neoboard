@@ -159,6 +159,13 @@ describe.skipIf(!HAS_HELM)("helm chart (#2441)", () => {
     },
   );
 
+  // The app build refuses these, so a probe built from one would ask nothing.
+  it.each(["reports", "/reports/", "/"])("refuses basePath %j", (basePath) => {
+    expect(() => render({ basePath })).toThrow(
+      /basePath must start with "\/" and not end with one/,
+    );
+  });
+
   it("meets Pod Security Standards restricted", () => {
     const dep = render().Deployment[0];
     expect(dep).toMatch(/seccompProfile:\n\s+type: RuntimeDefault/);

@@ -140,43 +140,74 @@ function boundaryBlocks() {
 function subPathBlock() {
   const rootRelative = "value=/^\\x2f($|[^\\x2f])/";
   const rawRootRelative = "value.raw=/^\\x2f($|[^\\x2f])/";
-  /** The two ways to write one, as children of `parent` in the field `field`. */
-  const literal = (parent, field = "") => [
-    `${parent} > Literal${field}[${rootRelative}]`,
-    `${parent} > TemplateLiteral${field} > TemplateElement:first-child[${rawRootRelative}]`,
-  ];
+  /**
+   * The ways to write one, as children of `parent` in the field `field`: a
+   * string or template, either branch of a ternary, the head of a `+`. A name
+   * holding the address is not followed: that needs data flow.
+   */
+  const literal = (parent, field = "") => {
+    const written = (at, position) => [
+      `${at} > Literal${position}[${rootRelative}]`,
+      `${at} > TemplateLiteral${position} > TemplateElement:first-child[${rawRootRelative}]`,
+    ];
+    const joined = `${parent} > BinaryExpression${field}[operator='+']`;
+    return [
+      ...written(parent, field),
+      ...[".consequent", ".alternate"].flatMap((branch) =>
+        written(`${parent} > ConditionalExpression${field}`, branch),
+      ),
+      ...written(joined, ".left"),
+      ...written(`${joined} > BinaryExpression.left`, ".left"),
+    ];
+  };
   const attribute = (owner) =>
     [owner, `${owner} > JSXExpressionContainer`].flatMap((p) => literal(p));
+  const firstArgument = (node) => literal(node, ".arguments:first-child");
+  const element = (names, attr) =>
+    `JSXOpeningElement[name.name=/^(${names})$/] > JSXAttribute[name.name='${attr}']`;
+  const global = "/^(window|globalThis|self)$/";
   const location = (node, side) =>
     [`${side}name='location'`, `${side}property.name='location'`].map(
       (at) => `${node}[${at}]`,
     );
   const selectors = [
-    ...attribute(
-      "JSXOpeningElement[name.name=/^(a|ListRow)$/] > JSXAttribute[name.name='href']",
-    ),
+    ...attribute(element("a|ListRow", "href")),
+    ...attribute(element("img|Image|iframe|source|video|audio|embed", "src")),
+    ...attribute(element("form", "action")),
     ...literal(
       "JSXAttribute[name.name='breadcrumb'] Property[key.name='href']",
     ),
     ...literal(
       "CallExpression[callee.name=/^sign(In|Out)$/] Property[key.name=/^(callbackUrl|redirectTo)$/]",
     ),
+    ...[
+      `CallExpression[callee.object.name=${global}][callee.property.name='open']`,
+      "CallExpression[callee.name='open']",
+      "CallExpression[callee.property.name='sendBeacon']",
+      "NewExpression[callee.name=/^(EventSource|Request|Worker|SharedWorker)$/]",
+      // Handed to these as a URL object, Next adds no prefix either.
+      "CallExpression[callee.name='fetch'] > NewExpression[callee.name='URL']",
+      "CallExpression[callee.property.name='redirect'] > NewExpression[callee.name='URL']",
+    ].flatMap(firstArgument),
+    // XMLHttpRequest.open(method, address).
     ...literal(
-      "CallExpression[callee.object.name='window'][callee.property.name='open']",
-      ".arguments:first-child",
+      "CallExpression[callee.property.name='open'][arguments.0.value=/^(GET|POST|PUT|PATCH|DELETE|HEAD)$/]",
+      ".arguments:nth-child(2)",
     ),
+    // instrumentation-client.ts prefixes "/api/…" and nothing else.
+    "CallExpression[callee.name='fetch'] > Literal.arguments:first-child[value=/^\\x2f(?!api\\x2f|\\x2f)/]",
     ...location(
       "CallExpression[callee.property.name=/^(assign|replace)$/]",
       "callee.object.",
-    ).flatMap((call) => literal(call, ".arguments:first-child")),
-    ...location(
-      "AssignmentExpression[left.property.name='href']",
-      "left.object.",
-    ).flatMap((assignment) => literal(assignment, ".right")),
-    ...literal(
-      "NewExpression[callee.name='EventSource']",
-      ".arguments:first-child",
-    ),
+    ).flatMap(firstArgument),
+    ...[
+      ...location(
+        "AssignmentExpression[left.property.name='href']",
+        "left.object.",
+      ),
+      `AssignmentExpression[left.object.name=${global}][left.property.name='location']`,
+      "AssignmentExpression[left.name='location']",
+    ].flatMap((assignment) => literal(assignment, ".right")),
   ];
   return {
     files: ["app/src/**/*.{ts,tsx}"],

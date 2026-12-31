@@ -546,6 +546,13 @@ describe("proxy under a sub-path (#2691)", () => {
       "/reports/login?callbackUrl=%2Fconnections",
     ],
     ["signed out", "/change-password", null, "/reports/login"],
+    [
+      "signed out",
+      "/abc/edit",
+      null,
+      "/reports/login?callbackUrl=%2Fabc%2Fedit",
+    ],
+    ["signed in", "/login?callbackUrl=%2Fabc%2Fedit", {}, "/reports/abc/edit"],
     ["signed in", "/login", {}, "/reports"],
     ["signed in", "/login?callbackUrl=%2Fusers", {}, "/reports/users"],
     [

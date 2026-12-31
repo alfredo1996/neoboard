@@ -10,14 +10,16 @@ import { NextRequest } from "next/server";
  * what it builds itself; this pins what the app prefixes, both ways.
  */
 
-const seen = vi.hoisted(() => ({ urls: [] as string[] }));
+const seen = vi.hoisted(() => ({ requests: [] as Request[] }));
 vi.mock("@/lib/auth/config", () => {
-  const record = (req: { url: string }) => {
-    seen.urls.push(req.url);
+  const record = (req: Request) => {
+    seen.requests.push(req);
     return new Response();
   };
   return { GET: record, POST: record };
 });
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 const session = vi.hoisted(() => ({ basePath: "" as string | undefined }));
 vi.mock("next-auth/react", () => ({
@@ -40,7 +42,7 @@ async function built<T>(base: string, load: () => Promise<T>): Promise<T> {
 }
 
 beforeEach(() => {
-  seen.urls.length = 0;
+  seen.requests.length = 0;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -104,8 +106,37 @@ describe("Auth.js route", () => {
     const req = () => new NextRequest("http://h/api/auth/providers?a=1");
     await route.GET(req());
     await route.POST(req());
-    expect(seen.urls).toEqual([expected, expected]);
+    expect(seen.requests.map((r) => r.url)).toEqual([expected, expected]);
   });
+
+  // The rewrite builds a new request: nothing of the old one may be lost.
+  it.each([
+    ["/reports", "/reports/api/auth/callback/credentials"],
+    ["", "/api/auth/callback/credentials"],
+  ])(
+    "built for %j, a callback POST reaches Auth.js whole at %s",
+    async (base, pathname) => {
+      const route = await built(
+        base,
+        () => import("@/app/api/auth/[...nextauth]/route"),
+      );
+      await route.POST(
+        new NextRequest("http://h/api/auth/callback/credentials", {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            "x-forwarded-for": "203.0.113.7",
+          },
+          body: "email=a%40example.com",
+        }),
+      );
+      const [asked] = seen.requests;
+      expect(new URL(asked.url).pathname).toBe(pathname);
+      expect(asked.method).toBe("POST");
+      expect(asked.headers.get("x-forwarded-for")).toBe("203.0.113.7");
+      expect(await asked.text()).toBe("email=a%40example.com");
+    },
+  );
 });
 
 describe("session client", () => {
@@ -145,6 +176,17 @@ describe("addresses Next does not prefix", () => {
         { url: `${base}/og-image.svg`, width: 1200, height: 630 },
       ]);
       expect(metadata.twitter?.images).toEqual([`${base}/og-image.svg`]);
+    },
+  );
+
+  it.each(["/reports", ""])(
+    "the Settings crumb, built for %j",
+    async (base) => {
+      const { useSettingsCrumb } = await built(
+        base,
+        () => import("@/app/(dashboard)/settings/settings-crumb"),
+      );
+      expect(useSettingsCrumb().href).toBe(`${base}/settings/profile`);
     },
   );
 

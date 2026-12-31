@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { encode } from "next-auth/jwt";
 import { test, expect, ALICE } from "../fixtures";
 import { openAccountMenu } from "../pages/sidebar";
 
@@ -46,10 +47,32 @@ test("a sign-in, a dashboard, an export and a sign-out stay under /reports", asy
     await page.getByLabel("Password", { exact: true }).fill(ALICE.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
+  // What a browser still holds of the root install this one replaced: a
+  // session on Path=/ under Auth.js's own name. It must count for nothing, or
+  // nothing here can clear it and /login and the app loop (#2691).
+  const old = "authjs.session-token";
+  await context.addCookies([
+    {
+      name: old,
+      value: await encode({
+        token: { id: "gone", tenantId: "default" },
+        secret: process.env.NEXTAUTH_SECRET!,
+        salt: old,
+      }),
+      url: origin,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
   const sessionCookies = async () =>
     (await context.cookies())
-      .filter((cookie) => cookie.name.endsWith("authjs.session-token"))
-      .map((cookie) => cookie.path);
+      .filter((c) => c.name.endsWith("session-token") && c.name !== old)
+      .map(({ name, path, httpOnly, sameSite }) => ({
+        name,
+        path,
+        httpOnly,
+        sameSite,
+      }));
 
   // The app's own address, signed out: the proxy has to run for it.
   await page.goto(BASE);
@@ -62,14 +85,37 @@ test("a sign-in, a dashboard, an export and a sign-out stay under /reports", asy
     expect((await page.request.get(href!)).status()).toBe(200);
   }
 
-  // A deep link, then the way back to it.
-  await page.goto(`${BASE}/connections`);
+  // A deep link, then the way back to it, with the prefix once.
+  await page.goto(`${BASE}/dash-001/edit`);
+  await expect(page).toHaveURL(
+    `${origin}${BASE}/login?callbackUrl=%2Fdash-001%2Fedit`,
+  );
   await signIn();
-  await expect(page).toHaveURL(`${origin}${BASE}/connections`);
+  await expect(page).toHaveURL(`${origin}${BASE}/dash-001/edit`);
+
+  // A Settings page: its crumb is a plain link.
+  await page.goto(`${BASE}/settings/api-keys`);
+  await expect(
+    page.getByRole("link", { name: "Settings", exact: true }).first(),
+  ).toBeVisible();
+  await expectLinksInside();
+
+  await page.goto(`${BASE}/connections`);
   await expect(
     page.getByRole("heading", { name: "Connections", level: 1, exact: true }),
   ).toBeVisible();
-  expect(await sessionCookies()).toEqual([BASE]);
+  expect(await sessionCookies()).toEqual([
+    {
+      name: "authjs.reports.session-token",
+      path: BASE,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  // The rows carry the page's plain links; the heading paints before them.
+  await expect(
+    page.getByRole("link", { name: "Model", exact: true }).first(),
+  ).toBeVisible();
   await expectLinksInside();
 
   // The list, an export through the app's own fetch, then a dashboard.
@@ -110,6 +156,8 @@ test("a sign-in, a dashboard, an export and a sign-out stay under /reports", asy
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(`${origin}${BASE}/login`);
   await expect.poll(sessionCookies).toEqual([]);
+  // Signed out, with the old cookie still there: the form stays.
+  await expect(page.locator('form[data-hydrated="true"]')).toBeVisible();
 
   expect(leaks).toEqual([]);
   expect(failed).toEqual([]);

@@ -123,6 +123,8 @@ image serves only the root: build your own from the source.
 - `BASE_PATH` starts with `/` and does not end with one, such as `/reports`.
 - `NEXTAUTH_URL` stays the plain public address, **without** the path:
   `https://host.example.com`.
+- Every address these docs give gains the prefix: the assistant (MCP) server is
+  `https://host.example.com/reports/api/mcp`.
 - The proxy must **keep** the prefix when it passes a request on. A gateway that
   can only remove it is not supported.
 - Health checks and metrics move too: `/reports/api/health`,

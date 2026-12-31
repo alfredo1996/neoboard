@@ -34,6 +34,7 @@ import { returnFocus } from "@/lib/return-focus";
 import { SettingsTabs } from "../settings-tabs";
 import { useSettingsCrumb } from "../settings-crumb";
 import { ToolDialog } from "./tool-dialog";
+import { withBase } from "@/lib/base-path";
 
 const countOf = (n: number) => `${n} ${n === 1 ? "parameter" : "parameters"}`;
 
@@ -169,8 +170,7 @@ export default function ToolsPage() {
 
   const labelOf = (type: string) =>
     connectors.find((c) => c.type === type)?.label ?? type;
-  const meta =
-    "Saved queries an assistant can call by name at /api/mcp with an API key. Every tool runs read-only.";
+  const meta = `Saved queries an assistant can call by name at ${withBase("/api/mcp")} with an API key. Every tool runs read-only.`;
 
   return (
     <div className="flex min-h-full flex-col">
