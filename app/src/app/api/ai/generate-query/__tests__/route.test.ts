@@ -76,14 +76,25 @@ beforeEach(() => {
 
 describe("GET /api/ai/generate-query", () => {
   it.each([
-    [{ id: "p" }, true],
-    [null, false],
-  ])("says whether a provider is saved (%j)", async (row, available) => {
-    m.row.mockResolvedValue(row);
-    const res = await GET();
-    expect((await res.json()).data).toEqual({ available });
-    expect(m.row).toHaveBeenCalledWith("t-1");
-  });
+    [{ id: "p", models: [] }, true, []],
+    [null, false, []],
+    [
+      { id: "p", models: [{ id: "a", name: "Model A" }, { id: "b" }] },
+      true,
+      [
+        { id: "a", name: "Model A" },
+        { id: "b", name: "b" },
+      ],
+    ],
+  ])(
+    "says whether a provider is saved and which models it offers (%j)",
+    async (row, available, models) => {
+      m.row.mockResolvedValue(row);
+      const res = await GET();
+      expect((await res.json()).data).toEqual({ available, models });
+      expect(m.row).toHaveBeenCalledWith("t-1");
+    },
+  );
 });
 
 describe("POST /api/ai/generate-query", () => {

@@ -2,7 +2,15 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
-import { Button, ChoiceChips } from "@neoboard/components";
+import {
+  Button,
+  ChoiceChips,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@neoboard/components";
 import { queryParameterNames } from "@/lib/parameter/collect-parameter-names";
 import {
   STOPPED,
@@ -11,6 +19,7 @@ import {
 } from "@/stores/widget-editor-store";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { MAX_SENTENCE } from "@/lib/ai/generate-query";
+import { ModelName, modelTitle, repeatedNames } from "../model-name";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
@@ -27,6 +36,10 @@ export interface AskAiProps {
   readonly chartType: string;
   /** The chat sits below other fields: scroll to it when it is in use. */
   readonly reveal?: boolean;
+  /** The ticked models; a picker shows with more than one (#2854). */
+  readonly models?: readonly { id: string; name: string }[];
+  readonly model?: string;
+  readonly onPickModel?: (id: string) => void;
   readonly onSend: (words: string) => void;
   readonly onStop: () => void;
   readonly onAskAgain: (turn: ChatTurn) => void;
@@ -83,7 +96,7 @@ function QueryBlock({
           Query
         </button>
         {reply.kind === "drawn" && reply.rows > 0 && (
-          <span className="shrink-0">
+          <span className="shrink-0" data-testid="chat-rows">
             {rowsText(reply.rows, reply.truncated)}
           </span>
         )}
@@ -274,6 +287,7 @@ export function AskAi(props: AskAiProps) {
 
   // What was pressed leaves the screen or turns into something else.
   const toBox = () => box.current?.focus();
+  const chosen = props.models?.find((m) => m.id === props.model);
   const inReply: AskAiProps = {
     ...props,
     onAskAgain: (turn) => {
@@ -365,6 +379,34 @@ export function AskAi(props: AskAiProps) {
             send();
           }}
         />
+        {props.models && props.models.length > 1 && (
+          <Select value={props.model} onValueChange={props.onPickModel}>
+            <SelectTrigger
+              aria-label="Model"
+              // The trigger cuts the name first, and Radix's value takes no hover.
+              title={chosen && modelTitle(chosen.id, chosen.name)}
+              // A real model id is long: a share of the row at most.
+              className="h-9 w-auto max-w-[min(11rem,40%)] shrink-0 gap-1 text-xs [&>span]:truncate"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="max-w-[min(24rem,90vw)]">
+              {props.models.map((m) => (
+                <SelectItem
+                  key={m.id}
+                  value={m.id}
+                  className="[&>span:last-child]:min-w-0"
+                >
+                  <ModelName
+                    id={m.id}
+                    name={m.name}
+                    repeated={repeatedNames(props.models ?? []).has(m.name)}
+                  />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         {pending ? (
           <Button
             type="button"

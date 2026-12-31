@@ -58,6 +58,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 // The Describe row asks whether a provider is saved; no provider here (#2418).
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: false }),
+  useOfferedModels: () => ({ data: [], refetch: vi.fn() }),
   generateQuery: vi.fn(),
   DescribeError: class extends Error {},
 }));

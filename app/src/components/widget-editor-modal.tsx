@@ -818,6 +818,9 @@ export function WidgetEditorModal({
   }
   const askAi = aiOn ? (
     <AskAi
+      models={chat.models}
+      model={chat.model}
+      onPickModel={chat.pickModel}
       turns={chat.turns}
       hasQuery={!!query.trim()}
       blocked={blockedReason()}

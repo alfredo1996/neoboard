@@ -2,7 +2,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { completeWith, ProviderError, type ProviderConfig } from "../provider";
+import {
+  completeWith,
+  listModelsWith,
+  ProviderError,
+  type ProviderConfig,
+} from "../provider";
 
 /** A stub model server: each test sets how it answers the next request. */
 let server: Server;
@@ -281,4 +286,170 @@ describe("completeWith — anthropic wire format", () => {
     await failure(completeWith(anthropic(), req, new AbortController().signal));
     expect(calls).toBe(1);
   });
+});
+
+describe("listModelsWith (#2854)", () => {
+  const list = (config: ProviderConfig, ms = 2_000) =>
+    listModelsWith(config, AbortSignal.timeout(ms));
+
+  it.each([
+    [
+      "openai-compatible",
+      compat,
+      "/v1/models",
+      {
+        object: "list",
+        data: [{ id: "qwen" }, { id: "llama", name: "Llama 3" }, { n: 1 }],
+      },
+      [{ id: "qwen" }, { id: "llama", name: "Llama 3" }],
+    ],
+    [
+      "anthropic",
+      anthropic,
+      "/v1/models",
+      {
+        data: [
+          { type: "model", id: "claude-a", display_name: "Claude A" },
+          { type: "model", id: "claude-b" },
+        ],
+        has_more: false,
+      },
+      [{ id: "claude-a", name: "Claude A" }, { id: "claude-b" }],
+    ],
+  ])(
+    "%s: asks the endpoint for its list",
+    async (_k, make, path, json, want) => {
+      reply = () => ({ status: 200, json });
+      expect(await list(make())).toEqual(want);
+      expect(seen.url?.split("?")[0]).toBe(path);
+    },
+  );
+
+  it("sends the key as the completion does, and none when there is none", async () => {
+    reply = () => ({ status: 200, json: { data: [] } });
+    await list(compat());
+    expect(seen.auth).toBe("Bearer sk-secret");
+    await list(compat({ apiKey: null }));
+    expect(seen.auth).toBeUndefined();
+  });
+
+  it.each([
+    ["openai-compatible", compat],
+    ["anthropic", anthropic],
+  ])("%s: an empty list is empty", async (_k, make) => {
+    reply = () => ({ status: 200, json: { data: [], has_more: false } });
+    expect(await list(make())).toEqual([]);
+  });
+
+  it("an answer with no list is empty", async () => {
+    reply = () => ({ status: 200, json: {} });
+    expect(await list(compat())).toEqual([]);
+  });
+
+  it.each([
+    ["openai-compatible", compat, { status: 404 }, 2_000, "model"],
+    ["anthropic", anthropic, { status: 404 }, 2_000, "model"],
+    ["openai-compatible", compat, { status: 200, delayMs: 300 }, 30, "timeout"],
+    ["anthropic", anthropic, { status: 200, delayMs: 300 }, 30, "timeout"],
+    ["openai-compatible", compat, { status: 401 }, 2_000, "auth"],
+    ["anthropic", anthropic, { status: 401 }, 2_000, "auth"],
+  ])(
+    "%s: %#, a failure never carries the key",
+    async (_k, make, r, ms, code) => {
+      reply = () => ({
+        ...r,
+        json: { error: { message: "sk-secret sk-ant-secret" } },
+      });
+      const e = await failure(list(make(), ms));
+      expect(e).toBeInstanceOf(ProviderError);
+      expect(e?.code).toBe(code);
+      expect(`${e?.message} ${e?.stack} ${JSON.stringify(e)}`).not.toMatch(
+        /sk-(ant-)?secret/,
+      );
+    },
+  );
+});
+
+describe("listModelsWith: what is passed on (#2854)", () => {
+  const long = "x".repeat(201);
+  // Both wire formats from one list: `name` is one kind's, `display_name` the other's.
+  const listing = (rows: { id: string; name?: string }[]) => () => ({
+    status: 200,
+    json: {
+      data: rows.map((m) => ({ ...m, display_name: m.name })),
+      has_more: false,
+    },
+  });
+  const list = (config: ProviderConfig) =>
+    listModelsWith(config, AbortSignal.timeout(5_000));
+
+  describe.each([
+    ["openai-compatible", compat, "sk-secret"],
+    ["anthropic", anthropic, "sk-ant-secret"],
+  ])("%s", (_k, make, key) => {
+    it.each([
+      ["an id that carries the key", { id: `Bearer ${key}` }],
+      ["a blank id", { id: "  " }],
+      ["an id over 200 characters", { id: long }],
+    ])("drops %s", async (_n, bad) => {
+      reply = listing([bad, { id: "ok" }]);
+      expect(await list(make())).toEqual([{ id: "ok" }]);
+    });
+
+    it("drops a name that carries the key, or is blank, and cuts a long one", async () => {
+      reply = listing([
+        { id: "a", name: `Bearer ${key}` },
+        { id: "b", name: long },
+        { id: "c", name: "  " },
+      ]);
+      expect(await list(make())).toEqual([
+        { id: "a" },
+        { id: "b", name: "x".repeat(200) },
+        { id: "c" },
+      ]);
+    });
+
+    it("lists an id once, as first listed", async () => {
+      reply = listing([
+        { id: "a", name: "First" },
+        { id: "a", name: "Again" },
+      ]);
+      expect(await list(make())).toEqual([{ id: "a", name: "First" }]);
+    });
+
+    it("stops one past the cap, so a cut list can be told", async () => {
+      reply = listing(
+        Array.from({ length: 1_500 }, (_, i) => ({ id: `m${i}` })),
+      );
+      expect(await list(make())).toHaveLength(1_001);
+    });
+  });
+
+  it("anthropic: reads every page", async () => {
+    let page = 0;
+    reply = () =>
+      ++page === 1
+        ? {
+            status: 200,
+            json: { data: [{ id: "one" }], has_more: true, last_id: "one" },
+          }
+        : { status: 200, json: { data: [{ id: "two" }], has_more: false } };
+    expect(await list(anthropic())).toEqual([{ id: "one" }, { id: "two" }]);
+    expect(seen.url).toContain("after_id=one");
+  });
+
+  it.each([
+    ["openai-compatible", compat],
+    ["anthropic", anthropic],
+  ])(
+    "%s: the caller's own abort is not a provider failure",
+    async (_k, make) => {
+      reply = () => ({ status: 200, delayMs: 300, json: { data: [] } });
+      const ctl = new AbortController();
+      setTimeout(() => ctl.abort(), 30);
+      const e = await failure(listModelsWith(make(), ctl.signal));
+      expect(e).not.toBeNull();
+      expect(e).not.toBeInstanceOf(ProviderError);
+    },
+  );
 });

@@ -7,6 +7,7 @@ import {
   DescribeError,
   fillPicks,
   useDescribeAvailable,
+  useOfferedModels,
 } from "../use-generate-query";
 
 const answer = (available: boolean) =>
@@ -202,5 +203,79 @@ describe("a refusal that can never succeed (#2845)", () => {
     ["rate_limited", false],
   ])("%s: %s", async (reason, final) => {
     expect(await fail(400, { details: { reason } })).toMatchObject({ final });
+  });
+});
+
+describe("useOfferedModels (#2854)", () => {
+  it("reads the ticked models from the same answer as the yes or no", async () => {
+    const data = { available: true, models: [{ id: "a", name: "A" }] };
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data, error: null, meta: null })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => [useDescribeAvailable(), useOfferedModels()] as const,
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current[1].data).toEqual(data.models));
+    expect(result.current[0].data).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("askChart: the words for a refused model (#2854)", () => {
+  const refusal = async (
+    details: Record<string, unknown>,
+    ...model: [(string | undefined)?]
+  ): Promise<string> => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { details } }), { status: 400 }),
+      ),
+    );
+    const e = await askChart(
+      {
+        connectionId: "c1",
+        database: "",
+        chartType: "bar",
+        sentence: "s",
+        picked: false,
+        query: "",
+        filters: [],
+        ...(model.length > 0 && { model: model[0] }),
+      },
+      new AbortController().signal,
+    ).catch((error: unknown) => error);
+    return (e as DescribeError).message;
+  };
+  const unknown = { reason: "provider", code: "model" };
+
+  it("offers another pick when the person's model is unknown", async () => {
+    const words = await refusal(unknown, "picked");
+    expect(words).toContain("Pick another");
+    expect(words).not.toContain("saved model");
+  });
+
+  it.each([
+    ["no model key", []],
+    ["a model key with nothing in it", [undefined]],
+  ])(
+    "points at the saved model when none was picked: %s",
+    async (_n, model) => {
+      expect(await refusal(unknown, ...model)).toContain("saved model");
+    },
+  );
+
+  it("says a model is no longer offered", async () => {
+    expect(await refusal({ reason: "model_not_offered" }, "gone")).toBe(
+      "That model is no longer offered. Ask again.",
+    );
   });
 });

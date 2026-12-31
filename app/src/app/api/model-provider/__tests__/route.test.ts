@@ -15,6 +15,9 @@ const upserted: {
   set?: Record<string, unknown>;
 } = {};
 const mockDelete = vi.fn();
+/** The row as the save finds it under its lock, and the lock it asked for. */
+const mockLocked = vi.fn();
+const mockLock = vi.fn();
 
 vi.mock("@/lib/auth/session", () => ({ requireAdmin: mockRequireAdmin }));
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: mockAudit }));
@@ -23,21 +26,35 @@ vi.mock("@/lib/ai/store", async (orig) => ({
   ...(await orig<typeof import("@/lib/ai/store")>()),
   getProviderRow: mockGetRow,
 }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    insert: () => ({
-      values: (v: Record<string, unknown>) => {
-        upserted.values = v;
-        return {
-          onConflictDoUpdate: async (o: { set: Record<string, unknown> }) => {
-            upserted.set = o.set;
-          },
-        };
-      },
+vi.mock("@/lib/db", () => {
+  const insert = () => ({
+    values: (v: Record<string, unknown>) => {
+      upserted.values = v;
+      return {
+        onConflictDoUpdate: async (o: { set: Record<string, unknown> }) => {
+          upserted.set = o.set;
+        },
+      };
+    },
+  });
+  const select = () => ({
+    from: () => ({
+      where: () => ({
+        for: async (strength: string) => {
+          mockLock(strength);
+          const row = await mockLocked();
+          return row ? [row] : [];
+        },
+      }),
     }),
-    delete: () => ({ where: mockDelete }),
-  },
-}));
+  });
+  return {
+    db: {
+      transaction: (run: (tx: unknown) => unknown) => run({ select, insert }),
+      delete: () => ({ where: mockDelete }),
+    },
+  };
+});
 
 const { GET, PUT, DELETE } = await import("../route");
 
@@ -60,6 +77,7 @@ beforeEach(() => {
   upserted.set = undefined;
   mockRequireAdmin.mockResolvedValue({ userId: "admin-1", tenantId: "t-1" });
   mockGetRow.mockResolvedValue(null);
+  mockLocked.mockImplementation(() => mockGetRow());
 });
 
 describe("admin only", () => {
@@ -255,5 +273,114 @@ describe("DELETE", () => {
       action: "model_provider.delete",
       tenantId: "t-1",
     });
+  });
+});
+
+describe("the ticked models (#2854)", () => {
+  const TICKED = [{ id: "b" }, { id: "a", name: "Model A" }];
+  const body = (over: Record<string, unknown> = {}) => ({
+    kind: "anthropic",
+    model: "claude-x",
+    ...over,
+  });
+
+  it("saves them in the order ticked, one of each", async () => {
+    mockGetRow.mockResolvedValue(stored());
+    const res = await put(body({ models: [...TICKED, { id: "b" }] }));
+    expect(res.status).toBe(200);
+    expect(upserted.values?.models).toEqual(TICKED);
+    expect(upserted.set?.models).toEqual(TICKED);
+  });
+
+  it.each([[[{ id: 5 }]], [["a"]], [[{ id: "" }]], ["a"]])(
+    "refuses %j",
+    async (models) => {
+      mockGetRow.mockResolvedValue(stored());
+      expect((await put(body({ models }))).status).toBe(400);
+      expect(upserted.values).toBeUndefined();
+    },
+  );
+
+  it("saves no ticks for a first provider that sends none", async () => {
+    await put(body({ apiKey: "sk-ant-new" }));
+    expect(upserted.values?.models).toEqual([]);
+  });
+
+  it("keeps the saved ticks when none are sent, for the same endpoint only", async () => {
+    mockGetRow.mockResolvedValue(stored({ models: TICKED }));
+    await put(body());
+    expect(upserted.set?.models).toBeUndefined();
+    await put({
+      kind: "openai-compatible",
+      baseUrl: "http://other.example/v1",
+      model: "m",
+    });
+    expect(upserted.set?.models).toEqual([]);
+  });
+
+  const compat = {
+    kind: "openai-compatible",
+    baseUrl: "https://gw.example/openai/v1",
+    model: "m",
+  };
+  const savedCompat = () =>
+    stored({ ...compat, credentialsEncrypted: null, models: TICKED });
+
+  it.each([
+    [
+      "another path on the same host",
+      { ...compat, baseUrl: "https://gw.example/mistral/v1" },
+    ],
+    ["another host", { ...compat, baseUrl: "https://other.example/openai/v1" }],
+    ["another kind", { kind: "anthropic", apiKey: "k", model: "m" }],
+  ])("clears them for %s, ticks sent or not", async (_n, next) => {
+    mockGetRow.mockResolvedValue(savedCompat());
+    for (const models of [TICKED, undefined]) {
+      expect((await put({ ...next, models })).status).toBe(200);
+      expect(upserted.set?.models).toEqual([]);
+    }
+  });
+
+  it("takes a trailing slash for the same address", async () => {
+    mockGetRow.mockResolvedValue(savedCompat());
+    await put({ ...compat, baseUrl: `${compat.baseUrl}/`, models: TICKED });
+    expect(upserted.set?.models).toEqual(TICKED);
+  });
+
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `m${i}` }));
+  it.each([
+    ["100 ticks", many(100), 200],
+    ["101 ticks", many(101), 400],
+    ["an id of 200", [{ id: "x".repeat(200) }], 200],
+    ["an id of 201", [{ id: "x".repeat(201) }], 400],
+    ["a name of 200", [{ id: "a", name: "x".repeat(200) }], 200],
+    ["a name of 201", [{ id: "a", name: "x".repeat(201) }], 400],
+  ])("%s", async (_n, models, status) => {
+    mockGetRow.mockResolvedValue(stored());
+    expect((await put(body({ models }))).status).toBe(status);
+  });
+
+  it("answers them to the admin", async () => {
+    mockGetRow.mockResolvedValue(stored({ models: TICKED }));
+    expect((await (await GET()).json()).data.models).toEqual(TICKED);
+  });
+});
+
+describe("PUT: the row it decides from (#2854)", () => {
+  const at = (path: string) => ({
+    kind: "openai-compatible",
+    baseUrl: `https://gw.example/${path}/v1`,
+  });
+
+  it("is the one locked for the write, not an earlier read", async () => {
+    // Another admin moved the provider and ticked there since.
+    mockGetRow.mockResolvedValue(stored(at("a")));
+    mockLocked.mockResolvedValue(
+      stored({ ...at("b"), models: [{ id: "of-b" }] }),
+    );
+    expect((await put({ ...at("a"), model: "m" })).status).toBe(200);
+    expect(upserted.set?.models).toEqual([]);
+    expect(mockLock).toHaveBeenCalledWith("update");
   });
 });

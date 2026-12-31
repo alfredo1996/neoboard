@@ -80,6 +80,7 @@ const {
     data?: unknown;
     previewOptions?: unknown;
     provider?: boolean;
+    models?: { id: string; name: string }[];
   },
   /** What useConnectors answers. One object, so `data` keeps its identity
    *  across renders as TanStack's does. */
@@ -108,6 +109,32 @@ vi.mock("@neoboard/components", async () => {
   const OpenContext = React.createContext(false);
   return {
     Field: FieldStub,
+    // The chat's model picker (#2854), as a native select.
+    Select: ({
+      value,
+      onValueChange,
+      children,
+    }: React.PropsWithChildren<{
+      value?: string;
+      onValueChange?: (v: string) => void;
+    }>) => (
+      <select
+        aria-label="Model"
+        value={value}
+        onChange={(e) => onValueChange?.(e.target.value)}
+      >
+        {children}
+      </select>
+    ),
+    SelectTrigger: () => null,
+    SelectValue: () => null,
+    SelectContent: passthrough,
+    SelectItem: ({
+      value,
+      children,
+    }: React.PropsWithChildren<{ value: string }>) => (
+      <option value={value}>{children}</option>
+    ),
     ChoiceChips: ({
       options,
       onChange,
@@ -409,6 +436,7 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 // The editor asks whether a provider is saved: none, unless a test says so.
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
+  useOfferedModels: () => ({ data: seed.models ?? [], refetch: vi.fn() }),
   generateQuery: vi.fn(),
   askChart: chatMock.ask,
   tooLargeMessage: (n: number) => `${n.toLocaleString("en-US")} terms`,
@@ -1953,6 +1981,7 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
   afterEach(() => {
     seed.provider = undefined;
     seed.data = undefined;
+    seed.models = undefined;
     preview.realAutoPreview = false;
     preview.live = false;
     chatMock.ontology = undefined;
@@ -1999,6 +2028,27 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
   }
   const click = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
+
+  it("hands the ticked models to the chat, and asks with the one picked (#2854)", async () => {
+    seed.models = [
+      { id: "m-a", name: "Model A" },
+      { id: "m-b", name: "Model B" },
+    ];
+    // The one this browser remembers, not the first ticked.
+    localStorage.setItem("neoboard-ai-model", "m-b");
+    const user = userEvent.setup();
+    open();
+    const picker = screen.getByRole("combobox", { name: "Model" });
+    expect(picker).toHaveValue("m-b");
+    await user.selectOptions(picker, "m-a");
+    expect(picker).toHaveValue("m-a");
+    await user.type(
+      screen.getByRole("textbox", { name: "Ask for a chart" }),
+      "movies{Enter}",
+    );
+    expect(chatMock.ask.mock.calls[0][0].model).toBe("m-a");
+    localStorage.clear();
+  });
 
   it("puts a refused query in the editor and switches to it", async () => {
     preview.mutate.mockImplementation((_input, opts) =>

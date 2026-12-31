@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { makeRequest } from "@/__tests__/helpers/request-helpers";
 import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ProviderError } from "@/lib/ai/provider";
@@ -11,10 +11,20 @@ const m = vi.hoisted(() => ({
   grounding: vi.fn(),
   connections: vi.fn(),
   audit: vi.fn(),
+  stored: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ requireSession: m.session }));
 vi.mock("next/server", () => nextResponseMockFactory());
+// Only the real `complete()` reads this: `getProviderRow` is faked below.
+vi.mock("@/lib/db", () => {
+  const chain: Record<string, unknown> = {};
+  for (const fn of ["select", "from", "leftJoin", "where"]) {
+    chain[fn] = () => chain;
+  }
+  chain.limit = () => m.stored();
+  return { db: chain };
+});
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: m.audit }));
 vi.mock("@/lib/ontology/grounding", async (orig) => ({
   ...(await orig<typeof import("@/lib/ontology/grounding")>()),
@@ -229,5 +239,86 @@ describe("POST /api/ai/chat and what it keeps and accepts (#2845)", () => {
       "The dashboard has too many filter names to send.",
     );
     expect(m.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/ai/chat: the model asked for (#2854)", () => {
+  const ticked = { id: "p", models: [{ id: "first" }, { id: "second" }] };
+  const used = () => m.complete.mock.calls[0][3] as string | undefined;
+
+  it.each([
+    ["a ticked one", "second", "second"],
+    ["none sent: the first ticked", undefined, "first"],
+  ])("uses %s", async (_n, model, want) => {
+    m.row.mockResolvedValue(ticked);
+    const res = await post(body(model ? { model } : {}));
+    expect(res.status).toBe(200);
+    expect(used()).toBe(want);
+  });
+
+  it("leaves the typed model when none is ticked", async () => {
+    m.row.mockResolvedValue({ id: "p", models: [] });
+    expect((await post(body())).status).toBe(200);
+    expect(used()).toBeUndefined();
+  });
+
+  it.each([
+    ["one that is not ticked", ticked.models, undefined],
+    ["any, with none ticked", [], undefined],
+    ["a prefix of a ticked one", ticked.models, "sec"],
+    ["a ticked one in other case", ticked.models, "SECOND"],
+    ["a ticked one with spaces around", ticked.models, " second "],
+  ])("refuses %s, and asks the provider nothing", async (_n, models, asked) => {
+    m.row.mockResolvedValue({ id: "p", models });
+    const res = await post(body({ model: asked ?? "third" }));
+    expect(res.status).toBe(400);
+    expect(await reasonOf(res)).toEqual({ reason: "model_not_offered" });
+    expect(m.complete).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model ticked by another tenant only", async () => {
+    m.session.mockResolvedValue(session({ tenantId: "t-2" }));
+    m.row.mockImplementation(async (tenantId: string) =>
+      tenantId === "t-1" ? ticked : { id: "q", models: [{ id: "theirs" }] },
+    );
+    expect((await post(body({ model: "second" }))).status).toBe(400);
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(m.row.mock.calls.every(([t]) => t === "t-2")).toBe(true);
+  });
+});
+
+describe("POST /api/ai/chat: the provider changes before the send (#2854)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["no longer ticks the model: nothing is sent", "b", 400, 0],
+    ["still ticks it: the model is sent", "a", 200, 1],
+  ])("the row then %s", async (_n, tickedThen, status, calls) => {
+    const reason = status === 400 ? "model_not_offered" : undefined;
+    const actual =
+      await vi.importActual<typeof import("@/lib/ai/store")>("@/lib/ai/store");
+    m.complete.mockImplementation(actual.complete);
+    // Ticked when the route looks; the row read for the send is another.
+    m.row.mockResolvedValue({ id: "p", models: [{ id: "a" }] });
+    m.stored.mockResolvedValue([
+      {
+        kind: "openai-compatible",
+        baseUrl: "https://b.example/v1",
+        credentialsEncrypted: null,
+        model: "typed",
+        models: [{ id: tickedThen }],
+      },
+    ]);
+    const fetched = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: ANSWER } }] }),
+        ),
+    );
+    vi.stubGlobal("fetch", fetched);
+    const res = await post(body({ model: "a" }));
+    expect(res.status).toBe(status);
+    expect(fetched).toHaveBeenCalledTimes(calls);
+    expect((await res.json()).error?.details.reason).toBe(reason);
   });
 });

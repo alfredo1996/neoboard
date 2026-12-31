@@ -1,0 +1,1 @@
+ALTER TABLE "model_provider" ADD COLUMN IF NOT EXISTS "models" jsonb DEFAULT '[]'::jsonb NOT NULL;
