@@ -170,9 +170,9 @@ function subPathBlock() {
     [`${side}name='location'`, `${side}property.name='location'`].map(
       (at) => `${node}[${at}]`,
     );
-  // A literal http(s):// base names another service; any other base may be ours.
+  // Assumes a literal http(s):// base is another service: our origin is only known at run time.
   const ownURL =
-    "NewExpression[callee.name='URL']:not([arguments.1.value=/^https?:\\x2f\\x2f/])";
+    "NewExpression[callee.name='URL']:not([arguments.1.value=/^https?:\\x2f\\x2f/i])";
   const selectors = [
     ...attribute(element("a|ListRow", "href")),
     ...attribute(element("img|Image|iframe|source|video|audio|embed", "src")),

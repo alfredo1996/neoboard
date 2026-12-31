@@ -85,6 +85,7 @@ describe("plain addresses cannot leave the sub-path (#2691)", () => {
     'export const u = new URL("/x", "https://n.invalid");',
     'export const f = () => fetch(new URL("/v1/items", "https://api.example.com"));',
     'declare const NextResponse: { redirect: (u: URL) => void };\nexport const f = () => NextResponse.redirect(new URL("/login", "http://idp.example.com"));',
+    'export const f = () => fetch(new URL("/v1/items", "HTTPS://api.example.com"));',
     'export const q = (db: { open: (n: string) => void }) => db.open("/tmp/x");',
   ])("allows %s", async (code) => {
     expect(await refused(code)).toBe(0);
