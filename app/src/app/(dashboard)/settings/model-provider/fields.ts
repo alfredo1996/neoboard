@@ -94,6 +94,21 @@ export function asListed(d: Draft, listed: ModelChoice[]): ModelChoice[] {
 const ticks = (models: ModelChoice[] = []) =>
   JSON.stringify(models.map((m) => [m.id, m.name]));
 
+/**
+ * What a save says about the ticks. Ticks nobody changed here are left out, so
+ * the saved ones stay: a page opened before another admin's save does not bring
+ * old ones back. They belong to one endpoint: a changed one clears them.
+ */
+export function ticksToSend(
+  data: ProviderData,
+  d: Draft,
+): ModelChoice[] | undefined {
+  if (data.configured && !sameEndpoint(data, d)) return [];
+  return ticks(d.models) === ticks(draftFrom(data).models)
+    ? undefined
+    : d.models;
+}
+
 /** A blank key keeps the saved one, but only for the same kind and address origin. */
 export const keepsSavedKey = (data: ProviderData, d: Draft) =>
   data.configured && data.hasKey && sameTarget(data, d);

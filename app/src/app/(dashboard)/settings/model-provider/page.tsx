@@ -28,6 +28,7 @@ import {
   keepsSavedKey,
   kindInfo,
   savedEndpoint,
+  ticksToSend,
   toBody,
   validate,
   type Draft,
@@ -134,10 +135,9 @@ export default function ModelProviderPage() {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
-        // Ticks belong to the endpoint they were loaded from.
         body: JSON.stringify({
           ...toBody(draft),
-          models: savedEndpoint(data, draft) ? draft.models : [],
+          models: ticksToSend(data, draft),
         }),
       });
       await unwrapResponse(res);
@@ -146,8 +146,14 @@ export default function ModelProviderPage() {
       );
       setData(fresh);
       if (sent.apiKey) setKeySaves((n) => n + 1);
-      // Edits typed while the save ran are kept.
-      setDraft((d) => (d === sent ? draftFrom(fresh) : d));
+      // Edits typed while the save ran are kept. Ticks not touched meanwhile
+      // follow the saved ones, so the next save does not send the old.
+      setDraft((d) => {
+        if (d === sent) return draftFrom(fresh);
+        return d?.models === sent.models
+          ? { ...d, models: draftFrom(fresh).models }
+          : d;
+      });
       resetTest();
       toast({ title: "Saved. AI features are on." });
     } catch (e) {
