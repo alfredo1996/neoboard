@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -540,6 +541,74 @@ describe("the models offered in the chat (#2854)", () => {
     await waitFor(() =>
       expect(sentModels(calls)).toEqual([{ id: "m-a", name: "Model A" }]),
     );
+  });
+
+  /** A promise and its release: an answer that waits for the test. */
+  function gated() {
+    let release!: () => void;
+    const wait = new Promise<void>((r) => (release = r));
+    return { wait, release };
+  }
+
+  it("ignores a list that answers after its endpoint is gone", async () => {
+    const calls = stub(COMPAT);
+    const base = global.fetch;
+    const a = gated();
+    let asked = 0;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/models")) return base(url, init);
+      if (++asked > 1) {
+        return envelope({ models: [{ id: "m-b", name: "At B" }] });
+      }
+      await a.wait;
+      return envelope({ models: [{ id: "m-b", name: "At A" }] });
+    }) as never;
+    await loaded();
+    load();
+    type("Address", "https://gw.example/mistral/v1");
+    save();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    load();
+    await screen.findByRole("checkbox", { name: "At B" });
+    tick("At B");
+    await act(async () => a.release());
+    calls.length = 0;
+    save();
+    await waitFor(() =>
+      expect(sentModels(calls)).toEqual([{ id: "m-b", name: "At B" }]),
+    );
+  });
+
+  it("follows the saved ticks when an unchanged list answers during a save", async () => {
+    const puts: Record<string, unknown>[] = [];
+    const list = gated();
+    const put = gated();
+    let saved = { ...SAVED, models: [{ id: "m-b" }] };
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/models")) {
+        await list.wait;
+        return envelope({ models: LIST });
+      }
+      if (init?.method !== "PUT") return envelope(saved);
+      const body = JSON.parse(String(init.body));
+      puts.push(body);
+      // Another admin clears the ticks before this page reads them again.
+      saved = { ...saved, model: body.model, models: [] };
+      await put.wait;
+      return envelope({ success: true });
+    }) as never;
+    await loaded();
+    load();
+    type("Model", "claude-y");
+    save();
+    await act(async () => list.release());
+    await act(async () => put.release());
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(screen.getByRole("checkbox", { name: "m-b" })).not.toBeChecked();
+    type("Model", "claude-z");
+    save();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).not.toHaveProperty("models");
   });
 
   it("drops the list loaded with the old key once a new key is saved", async () => {

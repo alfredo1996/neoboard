@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Checkbox, Label, LoadingButton, Tag } from "@neoboard/components";
 import { unwrapResponse } from "@/lib/api/api-client";
 import { ModelName, repeatedNames } from "@/components/model-name";
@@ -28,6 +28,14 @@ export function ModelTicks({
   // Our own request failed: that says nothing of the endpoint.
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
+  // A changed endpoint removes this list: a late answer is about the old one.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   async function load() {
     setLoading(true);
@@ -37,6 +45,7 @@ export function ModelTicks({
         models: ModelChoice[];
         cut: boolean;
       }>(await fetch("/api/model-provider/models"));
+      if (!mounted.current) return;
       setListed(data.models);
       setCut(data.cut);
       onListed(data.models);

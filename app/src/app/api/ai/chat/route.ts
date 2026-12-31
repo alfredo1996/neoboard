@@ -11,6 +11,7 @@ import {
 import {
   askProvider,
   bodySchema,
+  modelNotOffered,
   readSentence,
   refuse,
   refusedCall,
@@ -51,11 +52,7 @@ async function chosenModel(tenantId: string, asked: string | undefined) {
   const ticked = (await getProviderRow(tenantId))?.models ?? [];
   const model = asked ?? ticked[0]?.id;
   if (asked && !ticked.some((m) => m.id === asked)) {
-    return {
-      refused: refuse("BAD_REQUEST", "That model is not offered.", {
-        reason: "model_not_offered",
-      }),
-    };
+    return { refused: modelNotOffered() };
   }
   return { model };
 }

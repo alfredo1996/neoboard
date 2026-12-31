@@ -231,7 +231,7 @@ describe("useOfferedModels (#2854)", () => {
 describe("askChart: the words for a refused model (#2854)", () => {
   const refusal = async (
     details: Record<string, unknown>,
-    model?: string,
+    ...model: [(string | undefined)?]
   ): Promise<string> => {
     vi.stubGlobal(
       "fetch",
@@ -249,7 +249,7 @@ describe("askChart: the words for a refused model (#2854)", () => {
         picked: false,
         query: "",
         filters: [],
-        ...(model && { model }),
+        ...(model.length > 0 && { model: model[0] }),
       },
       new AbortController().signal,
     ).catch((error: unknown) => error);
@@ -263,9 +263,15 @@ describe("askChart: the words for a refused model (#2854)", () => {
     expect(words).not.toContain("saved model");
   });
 
-  it("points at the saved model when none was picked", async () => {
-    expect(await refusal(unknown)).toContain("saved model");
-  });
+  it.each([
+    ["no model key", []],
+    ["a model key with nothing in it", [undefined]],
+  ])(
+    "points at the saved model when none was picked: %s",
+    async (_n, model) => {
+      expect(await refusal(unknown, ...model)).toContain("saved model");
+    },
+  );
 
   it("says a model is no longer offered", async () => {
     expect(await refusal({ reason: "model_not_offered" }, "gone")).toBe(

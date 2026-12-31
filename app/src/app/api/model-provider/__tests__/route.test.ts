@@ -15,6 +15,9 @@ const upserted: {
   set?: Record<string, unknown>;
 } = {};
 const mockDelete = vi.fn();
+/** The row as the save finds it under its lock, and the lock it asked for. */
+const mockLocked = vi.fn();
+const mockLock = vi.fn();
 
 vi.mock("@/lib/auth/session", () => ({ requireAdmin: mockRequireAdmin }));
 vi.mock("@/lib/audit/audit", () => ({ auditRequest: mockAudit }));
@@ -23,21 +26,35 @@ vi.mock("@/lib/ai/store", async (orig) => ({
   ...(await orig<typeof import("@/lib/ai/store")>()),
   getProviderRow: mockGetRow,
 }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    insert: () => ({
-      values: (v: Record<string, unknown>) => {
-        upserted.values = v;
-        return {
-          onConflictDoUpdate: async (o: { set: Record<string, unknown> }) => {
-            upserted.set = o.set;
-          },
-        };
-      },
+vi.mock("@/lib/db", () => {
+  const insert = () => ({
+    values: (v: Record<string, unknown>) => {
+      upserted.values = v;
+      return {
+        onConflictDoUpdate: async (o: { set: Record<string, unknown> }) => {
+          upserted.set = o.set;
+        },
+      };
+    },
+  });
+  const select = () => ({
+    from: () => ({
+      where: () => ({
+        for: async (strength: string) => {
+          mockLock(strength);
+          const row = await mockLocked();
+          return row ? [row] : [];
+        },
+      }),
     }),
-    delete: () => ({ where: mockDelete }),
-  },
-}));
+  });
+  return {
+    db: {
+      transaction: (run: (tx: unknown) => unknown) => run({ select, insert }),
+      delete: () => ({ where: mockDelete }),
+    },
+  };
+});
 
 const { GET, PUT, DELETE } = await import("../route");
 
@@ -60,6 +77,7 @@ beforeEach(() => {
   upserted.set = undefined;
   mockRequireAdmin.mockResolvedValue({ userId: "admin-1", tenantId: "t-1" });
   mockGetRow.mockResolvedValue(null);
+  mockLocked.mockImplementation(() => mockGetRow());
 });
 
 describe("admin only", () => {
@@ -346,5 +364,23 @@ describe("the ticked models (#2854)", () => {
   it("answers them to the admin", async () => {
     mockGetRow.mockResolvedValue(stored({ models: TICKED }));
     expect((await (await GET()).json()).data.models).toEqual(TICKED);
+  });
+});
+
+describe("PUT: the row it decides from (#2854)", () => {
+  const at = (path: string) => ({
+    kind: "openai-compatible",
+    baseUrl: `https://gw.example/${path}/v1`,
+  });
+
+  it("is the one locked for the write, not an earlier read", async () => {
+    // Another admin moved the provider and ticked there since.
+    mockGetRow.mockResolvedValue(stored(at("a")));
+    mockLocked.mockResolvedValue(
+      stored({ ...at("b"), models: [{ id: "of-b" }] }),
+    );
+    expect((await put({ ...at("a"), model: "m" })).status).toBe(200);
+    expect(upserted.set?.models).toEqual([]);
+    expect(mockLock).toHaveBeenCalledWith("update");
   });
 });

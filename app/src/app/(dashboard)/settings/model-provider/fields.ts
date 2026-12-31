@@ -84,15 +84,19 @@ export const draftFrom = (data: ProviderData): Draft =>
 export const savedEndpoint = (data: ProviderData, d: Draft) =>
   data.configured && sameEndpoint(data, d);
 
-/** The ticked models, under the names the endpoint gives them now. */
-export function asListed(d: Draft, listed: ModelChoice[]): ModelChoice[] {
-  const byId = new Map(listed.map((m) => [m.id, m]));
-  return d.models.map((m) => byId.get(m.id) ?? m);
-}
-
 /** Names too: a model renamed at the endpoint is a change to save. */
 const ticks = (models: ModelChoice[] = []) =>
   JSON.stringify(models.map((m) => [m.id, m.name]));
+
+/**
+ * The ticked models, under the names the endpoint gives them now. The same
+ * array when no name changed: a save tells edited ticks by it.
+ */
+export function asListed(d: Draft, listed: ModelChoice[]): ModelChoice[] {
+  const byId = new Map(listed.map((m) => [m.id, m]));
+  const named = d.models.map((m) => byId.get(m.id) ?? m);
+  return ticks(named) === ticks(d.models) ? d.models : named;
+}
 
 /**
  * What a save says about the ticks. Ticks nobody changed here are left out, so
