@@ -1,16 +1,13 @@
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { connections, dashboards } from "@/lib/db/schema";
+import { connections } from "@/lib/db/schema";
 import { requireSession } from "@/lib/auth/session";
+import { applyConnectionMapping } from "@/lib/dashboard/dashboard-import";
 import {
-  neoboardExportSchema,
-  applyConnectionMapping,
-} from "@/lib/dashboard/dashboard-import";
-import {
-  isNeoDashFormat,
-  convertNeoDashWithNotes,
-} from "@/lib/dashboard/neodash-converter";
+  readImportFile,
+  insertImportedDashboard,
+} from "@/lib/dashboard/import-core";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 import {
   forbidden,
@@ -23,7 +20,6 @@ import { formatImportError } from "@/lib/dashboard/format-import-error";
 import { auditRequest } from "@/lib/audit/audit";
 import { isContentOnlyChartType } from "@/lib/widget/content-only-chart";
 import { pluralWidgets } from "@/lib/widget/plural-widgets";
-import { cleanDashboardTags } from "@/lib/dashboard/dashboard-tags";
 import {
   layoutConnectionIds,
   unusableConnectionIds,
@@ -66,36 +62,30 @@ export async function POST(request: Request) {
     const skipSet = new Set(skippedConnections);
 
     // Detect format + convert to NeoBoard envelope
-    let exportData;
-    let isNeoDash = false;
-    if (isNeoDashFormat(payload)) {
-      isNeoDash = true;
-      const placeholderTarget = connectionMapping[NEODASH_PLACEHOLDER_KEY];
-      const isSkipped = skipSet.has(NEODASH_PLACEHOLDER_KEY);
-      const defaultConnectionId =
-        placeholderTarget && !isSkipped ? placeholderTarget : "";
-      const conv = convertNeoDashWithNotes(payload, defaultConnectionId);
-      exportData = conv.export;
-      importNotes.push(...conv.notes);
-      if (isSkipped) {
+    const neoDashTarget = skipSet.has(NEODASH_PLACEHOLDER_KEY)
+      ? ""
+      : (connectionMapping[NEODASH_PLACEHOLDER_KEY] ?? "");
+    const read = readImportFile(payload, neoDashTarget);
+    if (!read.ok) {
+      // Name the offending field instead of a bare "Required" (#1048).
+      return badRequest(formatImportError(read.error));
+    }
+    const { isNeoDash, file: exportData } = read;
+    importNotes.push(...read.notes);
+    if (isNeoDash) {
+      if (skipSet.has(NEODASH_PLACEHOLDER_KEY)) {
         importNotes.push(
           "Connection was skipped — all widgets imported without a connection. " +
             "Assign one in the widget editor before they will load data.",
         );
       }
     } else {
-      const parsed = neoboardExportSchema.safeParse(payload);
-      if (!parsed.success) {
-        // Name the offending field instead of a bare "Required" (#1048).
-        return badRequest(formatImportError(parsed.error));
-      }
-      exportData = parsed.data;
       // `connections` indexes the file's source keys: a mapping or a skip
       // naming any other key would otherwise be dropped silently (#1999).
       const unknownKey = [
         ...Object.keys(connectionMapping),
         ...skippedConnections,
-      ].find((key) => !Object.hasOwn(parsed.data.connections, key));
+      ].find((key) => !Object.hasOwn(exportData.connections, key));
       if (unknownKey !== undefined) {
         return badRequest(
           `Connection "${unknownKey}" is not in the file's connections`,
@@ -206,30 +196,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Append "(imported)" only if the name already exists in this tenant.
-    let name = exportData.dashboard.name;
-    const [existing] = await db
-      .select({ id: dashboards.id })
-      .from(dashboards)
-      .where(and(eq(dashboards.name, name), eq(dashboards.tenantId, tenantId)))
-      .limit(1);
-    if (existing) {
-      name = name + " (imported)";
-    }
-
-    const [created] = await db
-      .insert(dashboards)
-      .values({
-        userId,
-        tenantId,
-        name,
-        description: exportData.dashboard.description ?? null,
-        tags: cleanDashboardTags(exportData.dashboard.tags ?? []),
-        layoutJson: mappedLayout,
-        isPublic: false,
-        updatedBy: userId,
-      })
-      .returning();
+    const { created, name } = await insertImportedDashboard(db, {
+      file: exportData,
+      layout: mappedLayout,
+      userId,
+      tenantId,
+      isPublic: false,
+    });
 
     auditRequest(request, {
       tenantId,
