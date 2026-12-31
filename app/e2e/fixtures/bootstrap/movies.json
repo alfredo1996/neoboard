@@ -1,0 +1,23 @@
+{
+  "title": "Shipped Movies",
+  "version": "2.4",
+  "pages": [
+    {
+      "title": "Overview",
+      "reports": [
+        {
+          "id": "r1",
+          "title": "Movies",
+          "type": "table",
+          "query": "MATCH (m:Movie {title: 'The Matrix'}) RETURN m.title AS title, m.released AS year",
+          "x": 0,
+          "y": 0,
+          "width": 12,
+          "height": 4,
+          "settings": {},
+          "parameters": {}
+        }
+      ]
+    }
+  ]
+}
