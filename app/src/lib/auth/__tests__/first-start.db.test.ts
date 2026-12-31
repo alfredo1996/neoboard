@@ -35,6 +35,22 @@ vi.mock("@/lib/logger", () => {
   const child = { info: write, warn: write, error: write, debug: write };
   return { logger: child, authLogger: child, queryLogger: child };
 });
+// The real audit log, watched: a row written for a rolled-back start would
+// arrive on its own connection, after any count made here.
+const audited = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/audit/audit", async () => {
+  const actual =
+    await vi.importActual<typeof import("@/lib/audit/audit")>(
+      "@/lib/audit/audit",
+    );
+  return {
+    ...actual,
+    auditLog: (entry: Parameters<typeof actual.auditLog>[0]) => {
+      audited.push(entry.action);
+      actual.auditLog(entry);
+    },
+  };
+});
 vi.mock("@/lib/settings/store", () => ({
   startSettingsRefresh: async () => {},
 }));
@@ -49,7 +65,7 @@ vi.mock("@/lib/query/scheduler-metrics", () => ({
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const PASSWORD = "graph-s3cret-value";
-const fixture = (title: string) =>
+const fixture = (title: string, unsupported?: string) =>
   JSON.stringify({
     title,
     version: "2.4",
@@ -68,6 +84,9 @@ const fixture = (title: string) =>
             height: 4,
             settings: {},
           },
+          ...(unsupported
+            ? [{ id: "r2", title: "Map", type: unsupported, query: "x" }]
+            : []),
         ],
       },
     ],
@@ -129,13 +148,15 @@ afterAll(async () => {
 
 beforeEach(async () => {
   logLines.length = 0;
+  audited.length = 0;
   // DELETE, not TRUNCATE: the last test's audit writes may still be running.
   // Connections and dashboards go with their owner.
   await sql`DELETE FROM "user"`;
   await sql`DELETE FROM "audit_log"`;
   if (dir) rmSync(dir, { recursive: true, force: true });
   dir = mkdtempSync(path.join(tmpdir(), "nb-first-start-db-"));
-  writeFileSync(path.join(dir, "one.json"), fixture("One"));
+  // One report NeoBoard cannot show, so this file converts with one note.
+  writeFileSync(path.join(dir, "one.json"), fixture("One", "treemap"));
   writeFileSync(path.join(dir, "two.json"), fixture("Two"));
 });
 
@@ -154,6 +175,7 @@ describe("first start on an empty database", () => {
       name: "Neo4j",
       type: "neo4j",
       visibility: "private",
+      display_address: "bolt://graph:7687",
     });
     expect(connection.configEncrypted).not.toContain(PASSWORD);
     const { decryptJson } = await import("@/lib/crypto/crypto");
@@ -169,14 +191,40 @@ describe("first start on an empty database", () => {
     );
     await vi.waitFor(async () => {
       const audit = await sql`
-        SELECT action FROM "audit_log" WHERE user_id = ${admin.id}
-        ORDER BY action`;
-      expect(audit.map((a) => a.action)).toEqual([
-        "connection.create",
-        "dashboard.import",
-        "dashboard.import",
+        SELECT action, details FROM "audit_log" WHERE user_id = ${admin.id}
+        ORDER BY action, details->>'name'`;
+      const imported = (name: string) => ({
+        action: "dashboard.import",
+        details: { name, widgetCount: 1, source: "neodash" },
+      });
+      // Exact, so no connection setting and no credential is in any of them.
+      expect([...audit]).toEqual([
+        {
+          action: "connection.create",
+          details: { name: "Neo4j", connectorType: "neo4j" },
+        },
+        imported("One"),
+        imported("Two"),
       ]);
     });
+    expect(
+      logLines
+        .filter((l) => l.includes('"event":"first_start_dashboard_imported"'))
+        .map((l) => (JSON.parse(l) as [Record<string, unknown>])[0]),
+    ).toEqual([
+      {
+        event: "first_start_dashboard_imported",
+        file: "one.json",
+        dashboard: "One",
+        conversionNotes: 1,
+      },
+      {
+        event: "first_start_dashboard_imported",
+        file: "two.json",
+        dashboard: "Two",
+        conversionNotes: 0,
+      },
+    ]);
     expect(logLines.join("\n")).not.toContain(PASSWORD);
 
     // A second start, its folder gone: nothing changes and nothing complains.
@@ -223,6 +271,44 @@ describe("first start on an empty database", () => {
     });
   });
 
+  it("creates nothing and starts anyway for a type no connector has", async () => {
+    await expect(
+      start({ ...vars(), BOOTSTRAP_CONNECTION_TYPE: "nope-db" }),
+    ).resolves.toBeUndefined();
+
+    expect(await counts()).toEqual(NOTHING);
+    expect(logLines.join("\n")).toContain("BOOTSTRAP_CONNECTION_TYPE");
+    expect(logLines.join("\n")).not.toContain("nope-db");
+  });
+
+  it.each([
+    ["with a connection", () => ({ ...vars(), BOOTSTRAP_DASHBOARDS_DIR: "" })],
+    ["on its own", () => ({})],
+  ])(
+    "warns, %s, about a misspelt folder variable and a public switch with no folder",
+    async (_case, env) => {
+      const set = {
+        ...env(),
+        BOOTSTRAP_DASHBOARD_DIR: "/misspelt-value",
+        BOOTSTRAP_DASHBOARDS_PUBLIC: "true",
+      };
+      await start(set);
+
+      const log = logLines.join("\n");
+      expect(log).toContain(
+        '{"event":"first_start_unknown_variable","variable":"BOOTSTRAP_DASHBOARD_DIR"}',
+      );
+      expect(log).toContain('{"event":"first_start_public_without_folder"}');
+      expect(log).not.toContain("misspelt-value");
+      expect((await counts()).users).toBe(1);
+
+      // Only a first start reads them.
+      logLines.length = 0;
+      await start(set);
+      expect(logLines.join("\n")).not.toContain("first_start");
+    },
+  );
+
   it("rolls the admin and the connection back when the database refuses a dashboard", async () => {
     // PostgreSQL text cannot hold a NUL, and the file passes every check.
     writeFileSync(path.join(dir, "two.json"), fixture("nul\u0000title"));
@@ -230,6 +316,7 @@ describe("first start on an empty database", () => {
     await start(vars());
 
     expect(await counts()).toEqual(NOTHING);
+    expect(audited).toEqual([]);
     const log = logLines.join("\n");
     expect(log).toContain("admin_bootstrap_failed");
     // The file to fix is named, and nothing claims it was imported.

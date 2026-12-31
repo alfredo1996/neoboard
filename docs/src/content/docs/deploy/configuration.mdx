@@ -80,7 +80,7 @@ A first start can also create a connection and import a folder of dashboards, wi
 | `BOOTSTRAP_CONNECTION_TYPE` | Which connector: `neo4j` or `postgresql` | unset |
 | `BOOTSTRAP_CONNECTION_NAME` | The connection's name | the connector's name |
 | `BOOTSTRAP_CONNECTION_URI`, `_USERNAME`, `_PASSWORD`, `_DATABASE` | One variable per field of the connection form. An advanced field is written the same way, in capitals with `_` between words: `BOOTSTRAP_CONNECTION_CONNECTION_TIMEOUT` | unset |
-| `BOOTSTRAP_DASHBOARDS_DIR` | A folder, as the server sees it, of NeoDash or NeoBoard `*.json` exports. Subfolders are not read | unset |
+| `BOOTSTRAP_DASHBOARDS_DIR` | A folder, as the server sees it, of NeoDash or NeoBoard `*.json` exports (the extension in any case). Subfolders are not read | unset |
 | `BOOTSTRAP_DASHBOARDS_PUBLIC` | `true` makes the imported dashboards public | `false` |
 
 The connection is private to the admin and its password is stored encrypted, as when you create it in the app. It is not tested: a wrong password shows when a dashboard runs. Remove `BOOTSTRAP_CONNECTION_PASSWORD` and `BOOTSTRAP_ADMIN_PASSWORD` after the first start.
@@ -91,7 +91,7 @@ The imported dashboards are private, as the **Import** button makes them.
 With `BOOTSTRAP_DASHBOARDS_PUBLIC=true`, everyone in the workspace can open those dashboards, run their queries on your connection and **submit any form on them**, which writes to the database.
 :::
 
-**A mistake creates nothing.** If a variable is wrong or the folder cannot be read, there is no admin, no connection and no dashboard. The server still starts, and its log names the variable, never the value (`first_start_config_invalid`). Fix it and restart. A file that is not valid JSON, is not a dashboard export, or is a NeoDash file while the connection is not Neo4j, is skipped and named in the log (`first_start_file_skipped`); the rest are imported.
+**A mistake creates nothing.** If a variable is wrong or the folder cannot be read, there is no admin, no connection and no dashboard. The server still starts, and its log names the variable, never the value (`first_start_config_invalid`). Fix it and restart. A file that is not valid JSON, is not a dashboard export, or is a NeoDash file while the connection is not Neo4j, is skipped and named in the log (`first_start_file_skipped`); the rest are imported. A NeoBoard export made for another connector still imports, with its widgets unassigned; the log says how many (`first_start_widgets_unassigned`).
 
 With Compose, the folder has to be mounted into the container. Put this in `docker/docker-compose.dashboards.yml`, with your JSON files in `docker/dashboards/`:
 

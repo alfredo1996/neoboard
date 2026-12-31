@@ -9,12 +9,15 @@
  *   BOOTSTRAP_DASHBOARDS_DIR     — a folder of NeoDash or NeoBoard *.json
  *   BOOTSTRAP_DASHBOARDS_PUBLIC  — "true" shows them to the whole workspace
  *
- * A log line names variables, files and dashboards, never a value. The registry
- * and the drivers behind it are loaded only when these variables are used.
+ * A log line names variables, files and dashboards, never a value: a
+ * connector's own messages are not logged, since they may quote what was typed.
+ * The registry and the drivers behind it are loaded only when these variables
+ * are used.
  */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { bootstrapAdmin, type AdminStep } from "@/lib/auth/bootstrap";
+import { firstStartVariables } from "@/lib/auth/first-start-variables";
 import { authLogger } from "@/lib/logger";
 import { randomId } from "@/lib/random-id";
 import type { AuditEntry } from "@/lib/audit/audit";
@@ -38,14 +41,22 @@ const SWITCH = new Map([
   ["1", true],
 ]);
 
-/**
- * The connection and folder variables that hold a value. Blank is unset:
- * compose passes every listed variable, empty when the operator set none.
- */
-export function firstStartVariables(env: Env = process.env): string[] {
-  return Object.keys(env).filter(
-    (key) => (key.startsWith(PREFIX) || key === DIR) && env[key]?.trim(),
+const warn = (event: string, details: Record<string, unknown> = {}) =>
+  authLogger.warn({ event, ...details }, event);
+
+/** A folder variable nothing reads would otherwise import nothing, silently. */
+function warnAboutDashboardVariables(env: Env = process.env) {
+  const set = Object.keys(env).filter(
+    (key) => key.startsWith("BOOTSTRAP_DASHBOARD") && env[key]?.trim(),
   );
+  for (const variable of set) {
+    if (variable !== DIR && variable !== PUBLIC) {
+      warn("first_start_unknown_variable", { variable });
+    }
+  }
+  if (set.includes(PUBLIC) && !env[DIR]?.trim()) {
+    warn("first_start_public_without_folder");
+  }
 }
 
 /** `connectionTimeout` is read from BOOTSTRAP_CONNECTION_CONNECTION_TIMEOUT. */
@@ -66,6 +77,15 @@ function fieldValues(fields: ConnectorField[], env: Env) {
   );
 }
 
+/** What is wrong with a field's variable, in the app's words. */
+function problemWith(field: ConnectorField, text: string | undefined) {
+  if (!text?.trim()) return "is required";
+  const schemes = field.protocols?.length
+    ? `, which takes a host and one of: ${field.protocols.join(" ")}`
+    : "";
+  return `is not a valid ${field.label}${schemes}`;
+}
+
 async function readConnection(env: Env, problems: Problem[]) {
   const { getConnector } = await import("@/lib/connector/connection-adapter");
   const type = env[TYPE]?.trim() ?? "";
@@ -80,6 +100,16 @@ async function readConnection(env: Env, problems: Problem[]) {
     return undefined;
   }
 
+  for (const { key } of connector.fields) {
+    const variable = variableOf(key);
+    if (variable === TYPE || variable === NAME) {
+      problems.push({
+        variable,
+        problem: `is NeoBoard's own, so it cannot hold the ${connector.label} field "${key}": create this connection in the app`,
+      });
+    }
+  }
+
   const known = new Set([
     TYPE,
     NAME,
@@ -87,10 +117,7 @@ async function readConnection(env: Env, problems: Problem[]) {
   ]);
   for (const variable of firstStartVariables(env)) {
     if (variable.startsWith(PREFIX) && !known.has(variable)) {
-      authLogger.warn(
-        { event: "first_start_unknown_variable", variable },
-        "first_start_unknown_variable",
-      );
+      warn("first_start_unknown_variable", { variable });
     }
   }
 
@@ -100,8 +127,10 @@ async function readConnection(env: Env, problems: Problem[]) {
     connector,
     formToConfig(connector.fields, fieldValues(connector.fields, env)),
   );
-  for (const [key, problem] of Object.entries(errors)) {
-    problems.push({ variable: variableOf(key), problem });
+  // The validator's messages are not logged: they may quote the value.
+  for (const field of connector.fields.filter((f) => errors[f.key])) {
+    const variable = variableOf(field.key);
+    problems.push({ variable, problem: problemWith(field, env[variable]) });
   }
   return {
     id: randomId(),
@@ -115,10 +144,7 @@ async function readConnection(env: Env, problems: Problem[]) {
 type Connection = NonNullable<Awaited<ReturnType<typeof readConnection>>>;
 
 const skip = (file: string, reason: string) => {
-  authLogger.warn(
-    { event: "first_start_file_skipped", file, reason },
-    "first_start_file_skipped",
-  );
+  warn("first_start_file_skipped", { file, reason });
   return undefined;
 };
 
@@ -130,12 +156,14 @@ async function readDashboard(
 ) {
   let payload: unknown;
   try {
-    payload = JSON.parse(text);
+    // An editor's byte order mark is not part of the JSON; an upload drops it.
+    payload = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
     // The parser's message quotes the file.
     return skip(fileName, "not valid JSON");
   }
-  const { readImportFile } = await import("@/lib/dashboard/import-core");
+  const { readImportFile, countUnassignedWidgets } =
+    await import("@/lib/dashboard/import-core");
   const { applyConnectionMapping } =
     await import("@/lib/dashboard/dashboard-import");
   let read: ReturnType<typeof readImportFile>;
@@ -168,7 +196,15 @@ async function readDashboard(
     );
     layout = applyConnectionMapping(layout, mapping);
   }
-  return { fileName, file: read.file, layout, notes: read.notes.length };
+  const unassigned = countUnassignedWidgets(layout);
+  if (unassigned > 0) {
+    warn("first_start_widgets_unassigned", {
+      file: fileName,
+      widgets: unassigned,
+    });
+  }
+  const { isNeoDash, notes } = read;
+  return { fileName, file: read.file, layout, isNeoDash, notes: notes.length };
 }
 
 /** Every `*.json` in the folder, not in its subfolders, in name order. */
@@ -180,21 +216,28 @@ async function readFolder(dir: string, problems: Problem[]) {
   };
   let names: string[];
   try {
-    const entries = await readdir(dir, { withFileTypes: true });
-    // Not `isFile()`: a mounted volume may hold its files as symlinks.
-    names = entries
-      .filter((e) => !e.isDirectory() && e.name.endsWith(".json"))
-      .map((e) => e.name)
+    const found = (await readdir(dir)).filter((name) =>
+      name.toLowerCase().endsWith(".json"),
+    );
+    // `stat` follows a link: a mounted volume may hold its files as symlinks,
+    // and a link to a folder is ignored like a folder.
+    const folders = await Promise.all(
+      found.map((name) =>
+        stat(path.join(dir, name)).then(
+          (entry) => entry.isDirectory(),
+          () => false,
+        ),
+      ),
+    );
+    names = found
+      .filter((_, i) => !folders[i])
       .sort((a, b) => a.localeCompare(b));
   } catch (error) {
     unreadable(error, "the folder cannot be read");
     return [];
   }
   if (names.length === 0) {
-    authLogger.warn(
-      { event: "first_start_no_dashboard_files" },
-      "first_start_no_dashboard_files",
-    );
+    warn("first_start_no_dashboard_files");
   }
   const files: Array<{ name: string; text: string }> = [];
   for (const name of names) {
@@ -251,7 +294,7 @@ async function writeFirstStart(
   const { connections } = await import("@/lib/db/schema");
   const { encryptJson } = await import("@/lib/crypto/crypto");
   const { addressFor } = await import("@/lib/connector/connection-config");
-  const { insertImportedDashboard } =
+  const { insertImportedDashboard, importAuditDetails } =
     await import("@/lib/dashboard/import-core");
 
   const { id, name, type, config } = plan.connection;
@@ -276,7 +319,8 @@ async function writeFirstStart(
   ];
 
   const imported: Array<Record<string, unknown>> = [];
-  for (const { fileName, file, layout, notes } of plan.dashboards) {
+  for (const dashboard of plan.dashboards) {
+    const { fileName, file, layout, isNeoDash, notes } = dashboard;
     let saved: Awaited<ReturnType<typeof insertImportedDashboard>>;
     try {
       saved = await insertImportedDashboard(tx, {
@@ -305,7 +349,7 @@ async function writeFirstStart(
       action: "dashboard.import",
       resourceType: "dashboard",
       resourceId: saved.created.id,
-      details: { name: saved.name },
+      details: importAuditDetails(saved.name, layout, isNeoDash),
     });
   }
   return { audits, imported };
@@ -316,11 +360,10 @@ export async function bootstrapFirstStart(credentials: {
   email: string;
   password: string;
 }) {
-  if (firstStartVariables().length === 0) {
-    return bootstrapAdmin(credentials);
-  }
   let written: Awaited<ReturnType<typeof writeFirstStart>> | undefined;
   await bootstrapAdmin(credentials, async () => {
+    warnAboutDashboardVariables();
+    if (firstStartVariables().length === 0) return undefined;
     const plan = await readFirstStart();
     return async (tx, owner) => {
       written = await writeFirstStart(tx, owner, plan);

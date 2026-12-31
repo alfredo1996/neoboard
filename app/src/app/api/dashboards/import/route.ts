@@ -7,6 +7,8 @@ import { applyConnectionMapping } from "@/lib/dashboard/dashboard-import";
 import {
   readImportFile,
   insertImportedDashboard,
+  countUnassignedWidgets,
+  importAuditDetails,
 } from "@/lib/dashboard/import-core";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
 import {
@@ -18,7 +20,6 @@ import {
 import { apiSuccess } from "@/lib/api/api-response";
 import { formatImportError } from "@/lib/dashboard/format-import-error";
 import { auditRequest } from "@/lib/audit/audit";
-import { isContentOnlyChartType } from "@/lib/widget/content-only-chart";
 import { pluralWidgets } from "@/lib/widget/plural-widgets";
 import {
   layoutConnectionIds,
@@ -174,21 +175,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // Count widgets that need a connection and don't have one.
-    //
-    // Content-only widgets (markdown, iframe) are excluded: dashboard-export.ts
-    // writes them with connectionId:"" because they never had a connection, so
-    // counting them reported work that did not exist — importing a correctly
-    // mapped dashboard containing 3 text widgets claimed "3 widgets imported
-    // without a connection" (#1377).
-    const unassignedWidgetCount = mappedLayout.pages.reduce(
-      (sum, page) =>
-        sum +
-        page.widgets.filter(
-          (w) => !w.connectionId && !isContentOnlyChartType(w.chartType),
-        ).length,
-      0,
-    );
+    const unassignedWidgetCount = countUnassignedWidgets(mappedLayout);
     if (!isNeoDash && unassignedWidgetCount > 0) {
       importNotes.push(
         pluralWidgets(unassignedWidgetCount) +
@@ -210,14 +197,7 @@ export async function POST(request: Request) {
       action: "dashboard.import",
       resourceType: "dashboard",
       resourceId: created.id,
-      details: {
-        name,
-        widgetCount: mappedLayout.pages.reduce(
-          (sum, page) => sum + page.widgets.length,
-          0,
-        ),
-        source: isNeoDash ? "neodash" : "neoboard",
-      },
+      details: importAuditDetails(name, mappedLayout, isNeoDash),
     });
 
     // unassignedWidgetCount is returned, not merely described in a note, so the

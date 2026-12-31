@@ -12,6 +12,7 @@ import {
   convertNeoDashWithNotes,
 } from "@/lib/dashboard/neodash-converter";
 import { cleanDashboardTags } from "@/lib/dashboard/dashboard-tags";
+import { isContentOnlyChartType } from "@/lib/widget/content-only-chart";
 
 /**
  * A NeoDash or NeoBoard file as a NeoBoard export. A NeoDash file names no
@@ -39,6 +40,31 @@ type ImportedFile = Extract<
   ReturnType<typeof readImportFile>,
   { ok: true }
 >["file"];
+
+/**
+ * Widgets that need a connection and have none. Content-only ones (markdown,
+ * iframe) never had one, so counting them would report work that does not
+ * exist (#1377).
+ */
+export function countUnassignedWidgets(layout: DashboardLayoutV2) {
+  return layout.pages
+    .flatMap((page) => page.widgets)
+    .filter((w) => !w.connectionId && !isContentOnlyChartType(w.chartType))
+    .length;
+}
+
+/** What the `dashboard.import` audit entry records. */
+export function importAuditDetails(
+  name: string,
+  layout: DashboardLayoutV2,
+  isNeoDash: boolean,
+) {
+  return {
+    name,
+    widgetCount: layout.pages.flatMap((page) => page.widgets).length,
+    source: isNeoDash ? "neodash" : "neoboard",
+  };
+}
 
 /**
  * Save an imported file as `userId`'s own dashboard. `executor` is the database,

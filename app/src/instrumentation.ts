@@ -139,11 +139,10 @@ export async function register() {
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
 
-  const { bootstrapFirstStart, firstStartVariables } =
-    await import("@/lib/auth/first-start");
-
   if (!email || !password) {
     // A connection belongs to the admin, so without one there is no owner.
+    const { firstStartVariables } =
+      await import("@/lib/auth/first-start-variables");
     const variables = firstStartVariables();
     if (variables.length > 0) {
       authLogger.warn(
@@ -155,6 +154,8 @@ export async function register() {
   }
 
   try {
+    // Inside the `try`: loading it opens the database module.
+    const { bootstrapFirstStart } = await import("@/lib/auth/first-start");
     await bootstrapFirstStart({ email, password });
   } catch (err) {
     // Log but never crash the server — a missing DB at startup is recoverable.

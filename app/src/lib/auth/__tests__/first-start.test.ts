@@ -3,16 +3,37 @@
  * No database: `readFirstStart` takes the environment and a folder.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const logged: Array<{ level: string; obj: Record<string, unknown> }> = [];
+// What the calls were, and what the real logger would have printed for them.
+const { logged, lines } = vi.hoisted(() => ({
+  logged: [] as Array<{ level: string; obj: Record<string, unknown> }>,
+  lines: [] as string[],
+}));
 
 vi.mock("@/lib/db", () => ({ db: {} }));
-vi.mock("@/lib/logger", () => {
-  const make = (level: string) => (obj: Record<string, unknown>) =>
-    logged.push({ level, obj });
+vi.mock("@/lib/logger", async () => {
+  const { default: pino } = await import("pino");
+  const { buildOptions } =
+    await vi.importActual<typeof import("@/lib/logger")>("@/lib/logger");
+  const real = pino(
+    { ...buildOptions(), level: "info" },
+    { write: (line: string) => lines.push(line) },
+  );
+  const make =
+    (level: "info" | "warn" | "error") =>
+    (obj: Record<string, unknown>, message: string) => {
+      logged.push({ level, obj });
+      real[level](obj, message);
+    };
   const child = {
     info: make("info"),
     warn: make("warn"),
@@ -20,8 +41,33 @@ vi.mock("@/lib/logger", () => {
   };
   return { logger: child, authLogger: child };
 });
+// A connector whose own fields collide with the app's two variables.
+vi.mock("@/lib/connector/connection-adapter", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/connector/connection-adapter")
+  >("@/lib/connector/connection-adapter");
+  const fake = {
+    type: "fake-db",
+    label: "Fake",
+    queryLanguage: "sql",
+    fields: ["type", "name"].map((key) => ({
+      key,
+      label: key,
+      type: "text",
+      group: "connection",
+    })),
+  };
+  return {
+    ...actual,
+    getConnector: (type: string) =>
+      type === fake.type ? fake : actual.getConnector(type),
+  };
+});
 
-import { readFirstStart, firstStartVariables } from "../first-start";
+import { readFirstStart } from "../first-start";
+import { firstStartVariables } from "../first-start-variables";
+import { getConnector } from "@/lib/connector/connection-adapter";
+import { validateConnectionConfig } from "@/lib/connector/connection-config";
 
 const neodash = (title: string) => ({
   title,
@@ -96,6 +142,7 @@ const relational = () => ({
 
 beforeEach(() => {
   logged.length = 0;
+  lines.length = 0;
   dir = mkdtempSync(path.join(tmpdir(), "nb-first-start-"));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -257,6 +304,161 @@ describe("readFirstStart", () => {
       plan.dashboards[0].layout.pages[0].widgets.map((w) => w.connectionId),
     ).toEqual([plan.connection.id, ""]);
     expect(logged.map((l) => l.obj.file)).toContain("dash.json");
+  });
+
+  it.each(["neo4j", "postgresql"])(
+    "prints no part of any %s field's value",
+    async (type) => {
+      const variables = getConnector(type)!.fields.map(
+        (field) =>
+          [
+            `BOOTSTRAP_CONNECTION_${field.key.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase()}`,
+            field,
+          ] as const,
+      );
+      for (const uri of [
+        // A scheme no connector takes: the validator's message quotes it.
+        "myvalue-marker://marker-user:marker-pw@marker-host",
+        // Not a URL at all, with credentials in it.
+        "bolt://marker-user:marker-pw@[marker-host",
+        "bolt:/marker-path",
+      ]) {
+        logged.length = 0;
+        lines.length = 0;
+        const env = Object.fromEntries(
+          variables.map(([variable, field]) => [
+            variable,
+            field.type === "uri" ? uri : `marker-${field.key}`,
+          ]),
+        );
+
+        const failure = await readFirstStart({
+          ...env,
+          BOOTSTRAP_CONNECTION_TYPE: type,
+        }).catch((error: Error) => error.message);
+
+        expect(failure).toContain("BOOTSTRAP_CONNECTION_URI");
+        expect(failure).toContain("BOOTSTRAP_CONNECTION_CONNECTION_TIMEOUT");
+        expect(lines.join("")).toContain("first_start_config_invalid");
+        expect(lines.join("") + String(failure)).not.toMatch(/marker/i);
+      }
+    },
+  );
+
+  it("says what a URI must look like, from the connector's own list", async () => {
+    await expect(
+      readFirstStart({
+        ...relational(),
+        BOOTSTRAP_CONNECTION_URI: "myvalue://db",
+      }),
+    ).rejects.toThrow();
+
+    expect(logged[0].obj.problems).toEqual([
+      {
+        variable: "BOOTSTRAP_CONNECTION_URI",
+        problem:
+          "is not a valid URI, which takes a host and one of: postgresql: postgres:",
+      },
+    ]);
+  });
+
+  it.each([
+    ["nothing optional", {}, {}],
+    [
+      "a timeout equal to the default",
+      { BOOTSTRAP_CONNECTION_CONNECTION_TIMEOUT: "30000" },
+      { connectionTimeout: 30000 },
+    ],
+  ])(
+    "stores what the connection form would save, with %s",
+    async (_case, env, extra) => {
+      const typed = {
+        uri: "bolt://graph:7687",
+        username: "reader",
+        password: " s3cret-value ",
+      };
+
+      const plan = await readFirstStart({ ...graph(), ...env });
+
+      expect(plan.connection.config).toStrictEqual({ ...typed, ...extra });
+      expect(validateConnectionConfig("neo4j", { ...typed, ...extra })).toEqual(
+        {
+          success: true,
+          config: plan.connection.config,
+        },
+      );
+    },
+  );
+
+  it("refuses a connector field that would share the app's own variable", async () => {
+    await expect(
+      readFirstStart({
+        BOOTSTRAP_CONNECTION_TYPE: "fake-db",
+        BOOTSTRAP_CONNECTION_NAME: "Mine",
+      }),
+    ).rejects.toThrow(/BOOTSTRAP_CONNECTION_TYPE, BOOTSTRAP_CONNECTION_NAME/);
+
+    expect(logged[0].obj.problems).toEqual(
+      ["type", "name"].map((key) => ({
+        variable: `BOOTSTRAP_CONNECTION_${key.toUpperCase()}`,
+        problem: `is NeoBoard's own, so it cannot hold the Fake field "${key}": create this connection in the app`,
+      })),
+    );
+  });
+
+  it("reads a file with a byte order mark, an upper-case extension, and takes names in name order", async () => {
+    put("a.json", `\uFEFF${JSON.stringify(neodash("First"))}`);
+    put("B.JSON", neodash("Second"));
+
+    const plan = await readFirstStart({
+      ...graph(),
+      BOOTSTRAP_DASHBOARDS_DIR: dir,
+    });
+
+    expect(plan.dashboards.map((d) => d.file.dashboard.name)).toEqual([
+      "First",
+      "Second",
+    ]);
+  });
+
+  it("ignores a link to a folder, as it ignores a folder", async () => {
+    mkdirSync(path.join(dir, "real"));
+    symlinkSync(path.join(dir, "real"), path.join(dir, "linked.json"));
+
+    const plan = await readFirstStart({
+      ...graph(),
+      BOOTSTRAP_DASHBOARDS_DIR: dir,
+    });
+
+    expect(plan.dashboards).toEqual([]);
+    expect(logged.map((l) => l.obj.event)).toEqual([
+      "first_start_no_dashboard_files",
+    ]);
+  });
+
+  it("says how many widgets of a file are left without a connection", async () => {
+    const file = exported("postgresql");
+    file.layout.pages[0].widgets.push({
+      id: "text",
+      chartType: "markdown",
+      connectionId: "",
+      query: "",
+      settings: {},
+    });
+    put("export.json", file);
+
+    await readFirstStart({ ...relational(), BOOTSTRAP_DASHBOARDS_DIR: dir });
+
+    expect(logged).toEqual([
+      {
+        level: "warn",
+        obj: {
+          event: "first_start_widgets_unassigned",
+          file: "export.json",
+          widgets: 1,
+        },
+      },
+    ]);
   });
 
   it("warns about a folder with no JSON file in it", async () => {

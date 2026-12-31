@@ -27,7 +27,7 @@ export type AdminStep = (
  */
 export async function bootstrapAdmin(
   { email, password }: { email: string; password: string },
-  prepare?: () => Promise<AdminStep>,
+  prepare?: () => Promise<AdminStep | undefined>,
 ) {
   if (
     password.length < 8 ||

@@ -88,11 +88,36 @@ describe("register (instrumentation hook)", () => {
     process.env.BOOTSTRAP_ADMIN_PASSWORD = "password123";
     mockBootstrapAdmin.mockResolvedValue(undefined);
     await register();
-    expect(mockBootstrapAdmin).toHaveBeenCalledWith({
-      email: "admin@example.com",
-      password: "password123",
-    });
+    expect(mockBootstrapAdmin).toHaveBeenCalledWith(
+      { email: "admin@example.com", password: "password123" },
+      expect.any(Function),
+    );
   });
+
+  it.each([
+    ["no admin variables", "", 0],
+    ["admin variables", "admin@example.com", 1],
+  ])(
+    "starts with %s even when the first-start module cannot load (#2692)",
+    async (_case, email, loads) => {
+      // As an unusable DATABASE_URL does: the module throws as it loads.
+      const load = vi.fn(() => {
+        throw new Error("cannot load");
+      });
+      vi.doMock("@/lib/auth/first-start", load);
+      try {
+        process.env.NEXT_RUNTIME = "nodejs";
+        process.env.BOOTSTRAP_ADMIN_EMAIL = email;
+        process.env.BOOTSTRAP_ADMIN_PASSWORD = email && "password123";
+
+        await expect(register()).resolves.toBeUndefined();
+
+        expect(load).toHaveBeenCalledTimes(loads);
+      } finally {
+        vi.doUnmock("@/lib/auth/first-start");
+      }
+    },
+  );
 
   it("swallows errors from bootstrapAdmin without crashing", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
