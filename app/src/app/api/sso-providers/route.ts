@@ -13,6 +13,7 @@ import { apiSuccess, apiError } from "@/lib/api/api-response";
 import { invalidateProviderCache } from "@/lib/auth/sso/provider-cache";
 import { requireFeature } from "@/lib/features/require-feature";
 import { auditRequest } from "@/lib/audit/audit";
+import { isUniqueViolation } from "@/lib/mcp/tool-admin";
 
 const MAX_PROVIDERS_PER_TENANT = 5;
 
@@ -164,10 +165,7 @@ export async function POST(request: Request) {
       return apiSuccess(provider, 201);
     } catch (err: unknown) {
       // Unique constraint violation on (tenantId, issuer) — duplicate provider
-      if (
-        err instanceof Error &&
-        err.message.includes("sso_provider_tenant_issuer_unique")
-      ) {
+      if (isUniqueViolation(err, "sso_provider_tenant_issuer_unique")) {
         return apiError(
           "CONFLICT",
           "An SSO provider with this issuer already exists",
