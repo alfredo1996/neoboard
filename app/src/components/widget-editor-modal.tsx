@@ -27,6 +27,7 @@ import {
   collectParameterNames,
   findParameterCollisions,
   aggregateClickActionParamNames,
+  clickParameterNames,
 } from "@/lib/parameter/collect-parameter-names";
 import { seedRowToOption } from "@/lib/parameter/seed-option";
 import { AlertTriangle, Info, FlaskConical } from "lucide-react";
@@ -85,7 +86,10 @@ import { useBuildWidgetForSave } from "./widget-editor/use-widget-save";
 import { QueryEditorPanel } from "./widget-editor/query-editor-panel";
 import { AskAi } from "./widget-editor/ask-ai";
 import { useAskAi } from "./widget-editor/use-ask-ai";
-import { useDescribeAvailable } from "@/hooks/use-generate-query";
+import {
+  tooLargeMessage,
+  useDescribeAvailable,
+} from "@/hooks/use-generate-query";
 import { ModelPane, PaneTabs, type PaneView } from "./widget-editor/model-pane";
 import { FormFieldsEditor } from "./widget-editor/form-fields-editor";
 import { ParameterConfigSection } from "./widget-editor/parameter-config-section";
@@ -669,10 +673,9 @@ export function WidgetEditorModal({
   // ── The chat (#2845) ────────────────────────────────────────────────
   const askView = useWidgetEditorStore((s) => s.askView);
   const setAskView = useWidgetEditorStore((s) => s.setAskView);
-  const aiQuery = useWidgetEditorStore((s) => s.aiQuery);
   const chatFilters = useMemo(
-    () => filterNames(dashboardSelectors),
-    [dashboardSelectors],
+    () => [...filterNames(dashboardSelectors), ...clickParameterNames(layout)],
+    [dashboardSelectors, layout],
   );
   const chat = useAskAi({
     open,
@@ -784,12 +787,16 @@ export function WidgetEditorModal({
       const { label } = getChartTypeMeta(chartType as ChartType);
       return `The AI cannot write a query for this chart type (${label}) yet. Write the query yourself, or pick another chart type.`;
     }
-    return chat.tooLarge;
+    // The server says whether this Model is too large to send.
+    const terms = ontology?.tooLargeTerms;
+    return terms ? tooLargeMessage(terms) : undefined;
   };
   // "Drawn as" stands for the last reply while its query is the editor's.
   const lastReply = chat.turns.at(-1)?.reply;
   const drawn =
-    lastReply?.kind === "drawn" && lastReply.rows > 0 && query === aiQuery
+    lastReply?.kind === "drawn" &&
+    lastReply.rows > 0 &&
+    query === lastReply.query
       ? drawnAs(
           resultData,
           lastReply.chart,
@@ -797,6 +804,15 @@ export function WidgetEditorModal({
           compatibleChartTypes,
         )
       : [];
+  // The chart goes back with the query: its own run, shown again.
+  function restoreQuery(id: number) {
+    useWidgetEditorStore.getState().restoreChatQuery(id);
+    chat.clearResult();
+    const input = buildRunInput(useWidgetEditorStore.getState().query);
+    if (!input) return;
+    adoptRun(input);
+    previewQuery.mutate(input);
+  }
   const askAi = aiOn ? (
     <AskAi
       turns={chat.turns}
@@ -808,10 +824,11 @@ export function WidgetEditorModal({
       onSend={chat.ask}
       onStop={chat.stop}
       onAskAgain={chat.askAgain}
-      onEdit={(text) => {
-        useWidgetEditorStore.getState().setQuery(text);
+      onEdit={(id, text) => {
+        useWidgetEditorStore.getState().editChatQuery(id, text);
         setAskView("write");
       }}
+      onRestore={restoreQuery}
       onPickType={pickChartType}
     />
   ) : undefined;
@@ -1298,9 +1315,16 @@ export function WidgetEditorModal({
                   database={effectiveDatabase}
                   language={editorLanguage}
                   onInsert={(text) => {
-                    // On Ask AI there is no editor to put a name in.
-                    if (asking) setAskView("write");
-                    else editorRef.current?.insert(text);
+                    if (!asking) {
+                      editorRef.current?.insert(text);
+                      return;
+                    }
+                    // No editor on Ask AI, so no cursor: the name goes last.
+                    const gap = /(^|\s)$/.test(query) ? "" : " ";
+                    useWidgetEditorStore
+                      .getState()
+                      .setQuery(`${query}${gap}${text}`);
+                    setAskView("write");
                   }}
                   onRun={isForm ? undefined : runPreview}
                   runDisabled={!query.trim()}
@@ -1344,10 +1368,7 @@ export function WidgetEditorModal({
                   }}
                   initialPreviewData={initialPreviewData}
                   onRunPreview={handlePreview}
-                  onStopPreview={() => {
-                    if (chat.running) chat.stopRun();
-                    else previewQuery.stop();
-                  }}
+                  onStopPreview={previewQuery.stop}
                   stoppable={stoppable}
                   stopped={!chatShown && previewQuery.isStopped}
                   waitingForParams={previewWaitingForParams}

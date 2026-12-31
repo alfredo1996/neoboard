@@ -131,19 +131,30 @@ export interface ChatWritten {
 export type ChatReply =
   | { kind: "asking" }
   | { kind: "cannot"; why: string }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; final?: boolean }
   | (ChatWritten &
       (
         | { kind: "running" }
         | { kind: "drawn"; rows: number; truncated: boolean }
         | { kind: "refused"; error: string }
         | { kind: "waiting"; names: string[] }
+        | { kind: "unapplied" }
       ));
 
 export interface ChatTurn {
   id: number;
   words: string;
   reply: ChatReply;
+  /** What the editor held before it took this reply's query. */
+  undo?: Pick<
+    WidgetEditorState,
+    | "query"
+    | "aiQuery"
+    | "chartType"
+    | "chartOptions"
+    | "clickActionEnabled"
+    | "stylingEnabled"
+  >;
 }
 
 export interface WidgetEditorState {
@@ -224,6 +235,8 @@ export interface WidgetEditorState {
   // ── The chat (#2845): lives with the open editor, never saved ──
   askView: "ask" | "write";
   chat: ChatTurn[];
+  /** Words typed in the box, kept across a visit to another tab. */
+  chatDraft: string;
   /** The query the AI wrote: while the editor holds it, its type stands. */
   aiQuery: string | null;
 
@@ -247,6 +260,10 @@ export interface WidgetEditorState {
   addChatTurn: (turn: ChatTurn) => void;
   setChatReply: (id: number, reply: ChatReply) => void;
   dropChatTurn: (id: number) => void;
+  setChatDraft: (words: string) => void;
+  /** "Edit this query": puts a reply's query in the editor, once. */
+  editChatQuery: (id: number, query: string) => void;
+  restoreChatQuery: (id: number) => void;
   /** A question nobody waits for any more. */
   stopChatTurns: () => void;
   /** The answer's query and type, judged by its rows when it has run. */
@@ -256,6 +273,8 @@ export interface WidgetEditorState {
       rows: unknown;
       followUp: boolean;
       feedable: readonly ChartType[];
+      /** The turn that asked. */
+      id: number;
     },
   ) => void;
   setTitle: (t: string) => void;
@@ -384,6 +403,7 @@ const NOT_EDITS = new Set([
   "openedWith",
   "askView",
   "chat",
+  "chatDraft",
   "aiQuery",
   "typeNotPicked", // the chart type itself is what counts
   "typeFitted",
@@ -462,11 +482,25 @@ function getInitialState() {
     builder: null as SavedBuild | null,
     askView: "ask" as WidgetEditorState["askView"],
     chat: [] as ChatTurn[],
+    chatDraft: "",
     aiQuery: null as string | null,
     dialogStep: "main" as const,
     connectorChanged: false,
   };
 }
+
+const beforeAnswer = (s: WidgetEditorState): ChatTurn["undo"] => ({
+  query: s.query,
+  // The AI's own query before this one keeps its type when it comes back.
+  aiQuery: s.aiQuery,
+  chartType: s.chartType,
+  chartOptions: s.chartOptions,
+  clickActionEnabled: s.clickActionEnabled,
+  stylingEnabled: s.stylingEnabled,
+});
+
+const withUndo = (chat: ChatTurn[], id: number, undo: ChatTurn["undo"]) =>
+  chat.map((t) => (t.id === id ? { ...t, undo } : t));
 
 export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   ...getInitialState(),
@@ -478,7 +512,6 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     if (!chartSupportsStyling(t)) set({ stylingEnabled: false });
   },
   markTypePicked: () => set({ typeNotPicked: false }),
-  // Picks name one connection's Model, so another connection drops them.
   // Picks and the conversation name one connection's Model.
   setConnectionId: (id) =>
     set({
@@ -534,6 +567,19 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     })),
   dropChatTurn: (id) =>
     set((s) => ({ chat: s.chat.filter((t) => t.id !== id) })),
+  setChatDraft: (chatDraft) => set({ chatDraft }),
+  editChatQuery: (id, query) =>
+    set((s) => {
+      const turn = s.chat.find((t) => t.id === id);
+      if (!turn || turn.undo || s.query === query) return {};
+      return { query, chat: withUndo(s.chat, id, beforeAnswer(s)) };
+    }),
+  restoreChatQuery: (id) =>
+    set((s) => {
+      const undo = s.chat.find((t) => t.id === id)?.undo;
+      if (!undo) return {};
+      return { ...undo, chat: withUndo(s.chat, id, undefined) };
+    }),
   stopChatTurns: () =>
     set((s) => ({
       chat: s.chat.map((t) =>
@@ -542,8 +588,9 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
           : t,
       ),
     })),
-  applyChatAnswer: ({ query, chart }, { rows, followUp, feedable }) => {
+  applyChatAnswer: ({ query, chart }, { rows, followUp, feedable, id }) => {
     const s = get();
+    const before = beforeAnswer(s);
     const type = chosenType(
       rows,
       {
@@ -556,7 +603,12 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       feedable,
     );
     if (type !== s.chartType) s.setChartType(type);
-    set({ query, aiQuery: query, typeFitted: true });
+    set({
+      query,
+      aiQuery: query,
+      typeFitted: true,
+      chat: withUndo(get().chat, id, before),
+    });
   },
   setTitle: (t) => set({ title: t }),
   setCardBackground: (b) => set({ cardBackground: b }),
@@ -665,6 +717,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       builder: parseSavedBuild(s.queryBuilder),
       askView: "ask",
       chat: [],
+      chatDraft: "",
       aiQuery: null,
       chartType: widget.chartType,
       typeNotPicked: false,

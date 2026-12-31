@@ -1232,10 +1232,10 @@ const SPEC = {
         summary: "Ask for a chart, or for a change to one",
         description:
           "The widget editor's chat (#2845). Not for a reader. One request per question, with no earlier messages: the words, the " +
-          "query in the editor, the dashboard's filter names (never their values) and the connection's model (never rows, " +
+          "query in the editor, the names of the dashboard's filters and of the parameters its click actions and that query use (never their values) and the connection's model (never rows, " +
           "credentials or hidden terms) go to the workspace's AI provider. Answers a chart type, one query and one line about " +
-          "it, or why it cannot. An answer that is not exactly that, names a chart the connection cannot draw or reads a " +
-          "parameter that is no filter is thrown away. Runs no user query and reads no rows. Shares the limit of 10 per user " +
+          "it, or why it cannot. An answer that is not exactly that, names a chart the connection cannot draw or holds a " +
+          "`$` parameter that is not one of the sent names is thrown away. Runs no user query and reads no rows. Shares the limit of 10 per user " +
           "per minute with the other AI routes. Writes one `query.generate` audit entry with the connection and chart type, " +
           "never the words or the query.",
         requestBody: jsonBody("#/components/schemas/ChatRequest"),
@@ -1245,7 +1245,7 @@ const SPEC = {
             "#/components/schemas/ChatAnswer",
           ),
           400: describeRefusal(
-            "Not a valid request (an empty or over-long sentence, a query over 8,000 characters), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`) or `chart_not_written` (the chat does not write this chart type).",
+            "Not a valid request (an empty or over-long sentence, a query over 8,000 characters, more than 100 filter names), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`) or `chart_not_written` (the chat does not write this chart type).",
           ),
           401: R.unauthorized,
           403: R.forbidden,
@@ -2265,6 +2265,11 @@ const SPEC = {
           terms: {
             type: "array",
             items: { $ref: "#/components/schemas/OntologyTerm" },
+          },
+          tooLargeTerms: {
+            type: "integer",
+            description:
+              "Present only when the model is too large to send to the AI provider: the number of terms it would hold. The editor's chat is off then.",
           },
         },
       },

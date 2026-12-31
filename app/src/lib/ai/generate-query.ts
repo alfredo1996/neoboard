@@ -31,10 +31,10 @@ function termLine(t: Term): string {
   return JSON.stringify(out);
 }
 
-const modelText = (model: GroundingModel) =>
+const modelText = (model: Pick<GroundingModel, "terms">) =>
   model.terms.map(termLine).join("\n");
 
-export const modelTooLarge = (model: GroundingModel) =>
+export const modelTooLarge = (model: Pick<GroundingModel, "terms">) =>
   modelText(model).length > MAX_MODEL_CHARS;
 
 /** The user turn: the Model, then the sentence. */
@@ -205,12 +205,16 @@ export type ChatRead =
 const UNUSABLE: ChatRead = { kind: "unusable" };
 const MAX_LINE = 200;
 
+/**
+ * Anything a driver could bind: `$name` in any alphabet, `$1`, or a
+ * backtick-quoted name. Strings and comments count too.
+ */
+const PARAMETER = /\$(`[^`]*`?|[\p{L}\p{M}\p{N}_]+)/gu;
+
 /** A parameter that is not `$param_<filter>`. */
 function readsOtherParameter(query: string, filters: readonly string[]) {
   const allowed = new Set(filters.map((f) => `param_${f}`));
-  return [...query.matchAll(/\$([A-Za-z_]\w*)/g)].some(
-    ([, name]) => !allowed.has(name),
-  );
+  return [...query.matchAll(PARAMETER)].some(([, name]) => !allowed.has(name));
 }
 
 /**

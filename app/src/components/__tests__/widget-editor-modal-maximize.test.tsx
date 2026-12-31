@@ -63,8 +63,11 @@ const {
   connectorList,
   preview,
   editorInsert,
+  chatMock,
 } = vi.hoisted(() => ({
   editorInsert: vi.fn(),
+  /** The chat's request and the connection's terms (#2845). */
+  chatMock: { ask: vi.fn(), ontology: undefined as unknown },
   dismiss: {} as Record<string, ((e?: unknown) => void) | undefined>,
   /** The chart-type picker's props, as the user reaches them. */
   selector: {} as Partial<ChartTypeSelectProps & ConnectionSelectProps>,
@@ -347,7 +350,7 @@ vi.mock("@/hooks/use-schema", () => ({
 vi.mock("@/stores/schema-store", () => ({ useSchemaStore: () => null }));
 vi.mock("@/hooks/use-ontology", () => ({
   useEditorTerms: () => undefined,
-  useOntology: () => ({ data: undefined }),
+  useOntology: () => ({ data: chatMock.ontology }),
 }));
 vi.mock("@/hooks/use-concepts", () => ({
   useConcepts: () => ({ data: undefined }),
@@ -373,6 +376,8 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
   generateQuery: vi.fn(),
+  askChart: chatMock.ask,
+  tooLargeMessage: (n: number) => `${n.toLocaleString("en-US")} terms`,
   DescribeError: class extends Error {},
 }));
 vi.mock("@/hooks/use-connectors", () => ({
@@ -1877,5 +1882,211 @@ describe("WidgetEditorModal — the chat (#2845)", () => {
     seed.provider = true;
     open({ chartType: "form" });
     expect(box()).not.toBeInTheDocument();
+  });
+});
+
+// #2845 review F10: what the modal wires between the chat and the editor.
+describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
+  const ROWS = [
+    { year: 1999, count: 3 },
+    { year: 2003, count: 1 },
+  ];
+  const ANSWER = { chart: "bar", query: "AI QUERY", says: "S.", terms: [] };
+  const editor = () => useWidgetEditorStore.getState();
+
+  beforeEach(() => {
+    editor().resetForAdd();
+    seed.provider = true;
+    preview.realAutoPreview = true;
+    preview.mutate.mockReset();
+    preview.mutate.mockImplementation((_input, opts) =>
+      opts?.onSuccess?.({ data: ROWS }),
+    );
+    chatMock.ask.mockReset();
+    chatMock.ask.mockResolvedValue(ANSWER);
+  });
+  afterEach(() => {
+    seed.provider = undefined;
+    seed.data = undefined;
+    preview.realAutoPreview = false;
+    chatMock.ontology = undefined;
+  });
+
+  const open = (layout?: unknown) =>
+    render(
+      <WidgetEditorModal
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        layout={layout as never}
+        widget={
+          {
+            id: "w-chat",
+            chartType: "table",
+            connectionId: "c1",
+            query: "SELECT 1",
+          } as never
+        }
+        connections={[
+          {
+            id: "c1",
+            name: "PostgreSQL",
+            type: "postgresql",
+            allowPerCardDb: false,
+            visibility: "private",
+            isOwner: true,
+            displayAddress: null,
+            widgetCount: 0,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ]}
+        onSave={vi.fn()}
+      />,
+    );
+  const box = () => screen.getByRole("textbox", { name: "Ask for a chart" });
+  async function ask(words = "movies") {
+    fireEvent.change(box(), { target: { value: words } });
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: "Enter" });
+    });
+  }
+  const click = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+
+  it("puts a refused query in the editor and switches to it", async () => {
+    preview.mutate.mockImplementation((_input, opts) =>
+      opts?.onError?.(new Error("bad")),
+    );
+    open();
+    await ask();
+    click("Edit this query");
+    expect(editor()).toMatchObject({ query: "AI QUERY", askView: "write" });
+  });
+
+  it("keeps hand edits when Edit this query is pressed again", async () => {
+    open();
+    await ask();
+    click("Query");
+    click("Edit this query");
+    act(() => editor().setQuery("AI QUERY LIMIT 5 -- by hand"));
+    fireEvent.click(screen.getByRole("radio", { name: "Ask AI" }));
+    click("Query");
+    click("Edit this query");
+    expect(editor()).toMatchObject({
+      query: "AI QUERY LIMIT 5 -- by hand",
+      askView: "write",
+    });
+  });
+
+  it("restores the previous query and runs it", async () => {
+    open();
+    await ask();
+    expect(editor().query).toBe("AI QUERY");
+    preview.mutate.mockClear();
+    await act(async () => click("Restore previous query"));
+    expect(editor()).toMatchObject({ query: "SELECT 1", chartType: "table" });
+    expect(preview.mutate.mock.calls.at(-1)?.[0]).toMatchObject({
+      query: "SELECT 1",
+    });
+  });
+
+  it("restores the earlier answer's type, not the best fit for its rows", async () => {
+    // What the restored query's run returns.
+    seed.data = { data: ROWS };
+    open();
+    act(() => useWidgetEditorStore.setState({ typeNotPicked: true }));
+    await ask();
+    chatMock.ask.mockResolvedValue({
+      ...ANSWER,
+      chart: "line",
+      query: "SECOND QUERY",
+    });
+    await ask("as a line");
+    expect(editor().chartType).toBe("line");
+    await act(async () => {
+      fireEvent.click(
+        screen
+          .getAllByRole("button", { name: "Restore previous query" })
+          .at(-1)!,
+      );
+    });
+    expect(editor()).toMatchObject({ query: "AI QUERY", chartType: "bar" });
+    // The last reply's "Drawn as" stands only for its own query.
+    expect(screen.queryByTestId("chip-bar")).toBeNull();
+  });
+
+  it("keeps the type the answer was given while its query stands", async () => {
+    open();
+    act(() => useWidgetEditorStore.setState({ typeNotPicked: true }));
+    await ask();
+    // The years would make it a line; the chat answered bar.
+    expect(editor().chartType).toBe("bar");
+  });
+
+  it("offers Fits this result on Write query only", () => {
+    seed.data = { data: ROWS };
+    open();
+    expect(screen.queryByTestId("chip-bar")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Write query" }));
+    expect(screen.getByTestId("chip-bar")).toBeInTheDocument();
+  });
+
+  it("switches to Write query with the name picked in the Model", () => {
+    open();
+    fireEvent.click(screen.getByRole("radio", { name: "Model" }));
+    click("Insert title");
+    expect(editor()).toMatchObject({
+      query: "SELECT 1 title",
+      askView: "write",
+    });
+  });
+
+  it("turns the box off for a Model too large, before any question", () => {
+    chatMock.ontology = { terms: [], tooLargeTerms: 1234 };
+    open();
+    expect(box()).toBeDisabled();
+    expect(screen.getByTestId("ask-ai").textContent).toContain("1,234 terms");
+    expect(chatMock.ask).not.toHaveBeenCalled();
+  });
+
+  it("sends the names selectors and click actions set", async () => {
+    open({
+      version: 2,
+      pages: [
+        {
+          id: "p",
+          title: "p",
+          gridLayout: [],
+          widgets: [
+            {
+              id: "a",
+              chartType: "parameter-select",
+              settings: {
+                chartOptions: {
+                  parameterName: "when",
+                  parameterType: "date-range",
+                },
+              },
+            },
+            {
+              id: "b",
+              chartType: "bar",
+              settings: {
+                clickAction: {
+                  parameterMapping: { parameterName: "clicked" },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await ask();
+    expect(chatMock.ask.mock.calls[0][0].filters).toEqual([
+      "when_from",
+      "when_to",
+      "clicked",
+    ]);
   });
 });

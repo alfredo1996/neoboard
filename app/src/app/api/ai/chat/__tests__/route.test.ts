@@ -212,3 +212,22 @@ describe("POST /api/ai/chat", () => {
     expect(m.complete).toHaveBeenCalledTimes(10);
   });
 });
+
+describe("POST /api/ai/chat and what it keeps and accepts (#2845)", () => {
+  it("accepts the widget's own type, though the chat does not choose it", async () => {
+    m.complete.mockResolvedValue(ANSWER.replace("table", "json"));
+    const res = await post(body({ chartType: "json", query: "RETURN 1" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.chart).toBe("json");
+  });
+
+  it("says when the dashboard has too many filter names", async () => {
+    const filters = Array.from({ length: 101 }, (_, i) => `f${i}`);
+    const res = await post(body({ filters }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe(
+      "The dashboard has too many filter names to send.",
+    );
+    expect(m.complete).not.toHaveBeenCalled();
+  });
+});

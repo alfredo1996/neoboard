@@ -79,7 +79,7 @@ describe("fillPicks (#2663)", () => {
     [
       503,
       "rate_limited",
-      "You have described several charts in a row. Try again in a minute.",
+      "You have asked several times in a row. Try again in a minute.",
     ],
     [500, undefined, "The picks could not be filled. Try again."],
     [
@@ -161,5 +161,46 @@ describe("askChart (#2845)", () => {
     const error = await askChart(input, signal).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DescribeError);
     expect(error).toMatchObject({ message, reason });
+  });
+});
+
+describe("a refusal that can never succeed (#2845)", () => {
+  const input = {
+    connectionId: "c1",
+    database: "",
+    chartType: "bar",
+    picked: false,
+    query: "",
+    filters: [],
+    sentence: "movies",
+  };
+  const fail = async (status: number, error: unknown) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => ({ error }),
+      }),
+    );
+    return askChart(input, new AbortController().signal).catch(
+      (e: unknown) => e,
+    );
+  };
+
+  it("shows the route's own sentence for a request it does not accept", async () => {
+    const message = "The query in the editor is too long to send.";
+    expect(
+      await fail(400, { code: "VALIDATION_ERROR", message }),
+    ).toMatchObject({ message, final: true });
+  });
+
+  it.each([
+    ["model_too_large", true],
+    ["chart_not_written", true],
+    ["database_override", true],
+    ["rate_limited", false],
+  ])("%s: %s", async (reason, final) => {
+    expect(await fail(400, { details: { reason } })).toMatchObject({ final });
   });
 });

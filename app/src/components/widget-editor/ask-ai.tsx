@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowUp, ChevronDown, ChevronRight, Square } from "lucide-react";
 import { Button, ChoiceChips } from "@neoboard/components";
-import type { ChatTurn } from "@/stores/widget-editor-store";
+import {
+  useWidgetEditorStore,
+  type ChatTurn,
+} from "@/stores/widget-editor-store";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { MAX_SENTENCE } from "@/lib/ai/generate-query";
 import { getChartTypeMeta } from "./chart-type-selector";
@@ -25,7 +28,8 @@ export interface AskAiProps {
   readonly onSend: (words: string) => void;
   readonly onStop: () => void;
   readonly onAskAgain: (turn: ChatTurn) => void;
-  readonly onEdit: (query: string) => void;
+  readonly onEdit: (id: number, query: string) => void;
+  readonly onRestore: (id: number) => void;
   readonly onPickType: (type: string) => void;
 }
 
@@ -51,8 +55,11 @@ function QueryBlock({
   last,
   onEdit,
 }: Readonly<{ reply: Written; last: boolean; onEdit: () => void }>) {
-  // A refused query is what there is to look at.
-  const [open, setOpen] = useState(reply.kind === "refused");
+  // A query the editor did not take is what there is to look at.
+  const [toggled, setToggled] = useState<boolean>();
+  const taken =
+    reply.kind === "running" || (reply.kind === "drawn" && reply.rows > 0);
+  const open = toggled ?? !taken;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div className="min-w-0 space-y-1.5">
@@ -61,7 +68,7 @@ function QueryBlock({
           type="button"
           aria-expanded={open}
           className="inline-flex shrink-0 items-center gap-0.5 font-medium hover:text-foreground"
-          onClick={() => setOpen(!open)}
+          onClick={() => setToggled(!open)}
         >
           <Chevron className="h-3.5 w-3.5" aria-hidden />
           Query
@@ -118,6 +125,13 @@ function Outcome({ reply }: Readonly<{ reply: Written }>) {
           </p>
         </>
       );
+    case "unapplied":
+      return (
+        <p>
+          You changed the query while the AI was working, so this answer was not
+          applied.
+        </p>
+      );
     case "drawn":
       return reply.rows === 0 ? <p>{rowsText(0, false)}</p> : null;
   }
@@ -148,7 +162,7 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
         <p role="alert" className="text-destructive">
           {reply.message}
         </p>
-        {last && (
+        {last && !reply.final && !props.blocked && (
           <Button
             type="button"
             variant="secondary"
@@ -179,8 +193,17 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
       <QueryBlock
         reply={reply}
         last={last}
-        onEdit={() => props.onEdit(reply.query)}
+        onEdit={() => props.onEdit(turn.id, reply.query)}
       />
+      {turn.undo?.query.trim() && (
+        <button
+          type="button"
+          className="text-xs font-medium underline"
+          onClick={() => props.onRestore(turn.id)}
+        >
+          Restore previous query
+        </button>
+      )}
     </>
   );
 }
@@ -191,13 +214,20 @@ function ReplyCard({ turn, last, props }: ReplyCardProps) {
  */
 export function AskAi(props: AskAiProps) {
   const { turns, hasQuery, blocked, compact, onSend, onStop } = props;
-  const [words, setWords] = useState("");
+  const words = useWidgetEditorStore((s) => s.chatDraft);
+  const setWords = useWidgetEditorStore((s) => s.setChatDraft);
   const log = useRef<HTMLDivElement>(null);
   const pending = isPending(turns.at(-1)?.reply);
   // The newest reply stays in view.
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [turns, props.drawn.length]);
+
+  function stop(event: MouseEvent) {
+    // Send turns into Stop under the pointer: a double-click must not undo it.
+    if (event.detail >= 2) return;
+    onStop();
+  }
 
   function send() {
     const sentence = words.trim();
@@ -274,7 +304,7 @@ export function AskAi(props: AskAiProps) {
             size="icon"
             variant="secondary"
             aria-label="Stop"
-            onClick={onStop}
+            onClick={stop}
           >
             <Square className="h-3.5 w-3.5 fill-current" aria-hidden />
           </Button>

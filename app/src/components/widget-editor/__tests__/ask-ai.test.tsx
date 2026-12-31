@@ -2,10 +2,17 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@/plugins";
-import type { ChatReply, ChatTurn } from "@/stores/widget-editor-store";
+import {
+  useWidgetEditorStore,
+  type ChatReply,
+  type ChatTurn,
+} from "@/stores/widget-editor-store";
 import { AskAi, type AskAiProps } from "../ask-ai";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useWidgetEditorStore.getState().resetForAdd();
+});
 
 const written = {
   chart: "line" as const,
@@ -28,11 +35,12 @@ const show = (over: Partial<AskAiProps> = {}) => {
     onStop: vi.fn(),
     onAskAgain: vi.fn(),
     onEdit: vi.fn(),
+    onRestore: vi.fn(),
     onPickType: vi.fn(),
     ...over,
   };
-  render(<AskAi {...props} />);
-  return props;
+  const view = render(<AskAi {...props} />);
+  return { ...props, ...view, props };
 };
 const box = () => screen.getByRole("textbox", { name: "Ask for a chart" });
 
@@ -73,12 +81,29 @@ describe("AskAi (#2845)", () => {
     [
       "a filter has no value",
       { ...written, kind: "waiting", names: ["actor"] },
-      ["Waiting for a value in the filter “actor”."],
+      [
+        "Waiting for a value in the filter “actor”.",
+        "RETURN 1 AS one",
+        "Edit this query",
+      ],
     ],
     [
       "no rows",
       { ...written, kind: "drawn", rows: 0, truncated: false },
-      ["The query ran and returned no rows."],
+      [
+        "The query ran and returned no rows.",
+        "RETURN 1 AS one",
+        "Edit this query",
+      ],
+    ],
+    [
+      "the query was changed meanwhile",
+      { ...written, kind: "unapplied" },
+      [
+        "You changed the query while the AI was working, so this answer was not applied.",
+        "RETURN 1 AS one",
+        "Edit this query",
+      ],
     ],
     [
       "rows drawn",
@@ -112,7 +137,7 @@ describe("AskAi (#2845)", () => {
     expect(screen.queryByText("RETURN 1 AS one")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Query" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit this query" }));
-    expect(onEdit).toHaveBeenCalledWith("RETURN 1 AS one");
+    expect(onEdit).toHaveBeenCalledWith(1, "RETURN 1 AS one");
   });
 
   it("offers the other types on the last reply", () => {
@@ -146,5 +171,92 @@ describe("AskAi (#2845)", () => {
       "placeholder",
       "Ask for a change to this chart…",
     );
+  });
+});
+
+describe("AskAi after the review (#2845)", () => {
+  const drawn = {
+    ...written,
+    kind: "drawn",
+    rows: 2,
+    truncated: false,
+  } as const;
+
+  it("opens the query of a reply that is refused after it ran", () => {
+    const running = turn({ ...written, kind: "running" });
+    const { rerender, props } = show({ turns: [running] });
+    expect(screen.queryByText("RETURN 1 AS one")).toBeNull();
+    rerender(
+      <AskAi
+        {...props}
+        turns={[turn({ ...written, kind: "refused", error: "Type mismatch" })]}
+      />,
+    );
+    expect(screen.getByText("RETURN 1 AS one")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Edit this query" }),
+    ).toBeTruthy();
+  });
+
+  const failed = { kind: "failed", message: "No." } as const;
+  it.each<[string, Partial<AskAiProps>]>([
+    ["the box is off", { turns: [turn(failed)], blocked: "Choose." }],
+    ["it can never succeed", { turns: [turn({ ...failed, final: true })] }],
+  ])("does not offer Ask again when %s", (_why, over) => {
+    show(over);
+    expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull();
+  });
+
+  it("offers Restore previous query on a reply that replaced one", () => {
+    const before = {
+      query: "OLD",
+      aiQuery: null,
+      chartType: "bar",
+      chartOptions: {},
+      clickActionEnabled: false,
+      stylingEnabled: false,
+    };
+    const { onRestore } = show({
+      turns: [
+        { ...turn(drawn, 1), undo: before },
+        { ...turn(drawn, 2), undo: { ...before, query: "" } },
+        turn(drawn, 3),
+      ],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore previous query" }),
+    );
+    expect(onRestore).toHaveBeenCalledWith(1);
+  });
+
+  it("ignores the second click of a double-click on Stop", () => {
+    const { onStop } = show({ turns: [turn({ kind: "asking" })] });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), {
+      detail: 2,
+    });
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("does not send on the Enter that ends an input method's word", () => {
+    const { onSend } = show();
+    fireEvent.change(box(), { target: { value: "movies" } });
+    fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("does not send words typed before the box went off", () => {
+    const { onSend, rerender, props } = show();
+    fireEvent.change(box(), { target: { value: "movies" } });
+    rerender(<AskAi {...props} blocked="Choose a connection first." />);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps the words across a visit to another tab", () => {
+    const { unmount } = show();
+    fireEvent.change(box(), { target: { value: "half a question" } });
+    unmount();
+    show();
+    expect(box()).toHaveProperty("value", "half a question");
   });
 });

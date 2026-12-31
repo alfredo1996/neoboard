@@ -307,3 +307,35 @@ describe("readChatAnswer", () => {
     expect(readChatAnswer(text, allowed)).toEqual({ kind: "unusable" });
   });
 });
+
+// #2845 review F9: every `$` parameter form is checked, in both languages.
+describe("readChatAnswer and other parameter forms (#2845)", () => {
+  const allowed = { charts: ["bar"], filters: ["actor"] };
+  const answer = (language: string, query: string) =>
+    `Chart: bar\n\`\`\`${language}\n${query}\n\`\`\`\nSays: Counts.`;
+  it.each([
+    ["sql", "SELECT $1"],
+    ["sql", "SELECT $param_actor, $1"],
+    ["sql", "SELECT $param_actoré"],
+    ["cypher", "RETURN $0"],
+    ["cypher", "RETURN $`param_city`"],
+    ["cypher", "RETURN $`param_actor`"],
+    ["cypher", "RETURN $param_actoré"],
+    ["cypher", "RETURN $param_actor\u0301"],
+    ["cypher", "RETURN $é"],
+  ])("throws away %s %s", (language, query) => {
+    expect(readChatAnswer(answer(language, query), allowed)).toEqual({
+      kind: "unusable",
+    });
+  });
+
+  it.each([
+    "RETURN $param_actor",
+    "RETURN 'a$' =~ '.*\\$'",
+    "RETURN $param_actor, '$'",
+  ])("keeps %s", (query) => {
+    expect(readChatAnswer(answer("cypher", query), allowed)).toMatchObject({
+      kind: "query",
+    });
+  });
+});

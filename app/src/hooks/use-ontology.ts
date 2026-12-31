@@ -9,6 +9,8 @@ import type { OntologyTerm } from "@/lib/ontology/merge";
 
 interface OntologyResponse {
   terms: OntologyTerm[];
+  /** Set when the Model is too large to send to the AI: its term count. */
+  tooLargeTerms?: number;
 }
 
 /** What a creator says about one term. */

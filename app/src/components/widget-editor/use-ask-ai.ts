@@ -5,6 +5,7 @@ import { askChart, DescribeError } from "@/hooks/use-generate-query";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { getMissingParamNames } from "@/hooks/use-widget-query";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
+import { queryParameterNames } from "@/lib/parameter/collect-parameter-names";
 import { toRecords } from "@/plugins/transforms/shared-utils";
 import {
   useWidgetEditorStore,
@@ -19,7 +20,6 @@ type RunInput = Parameters<ReturnType<typeof useQueryExecution>["mutate"]>[0];
 type RunResult = NonNullable<ReturnType<typeof useQueryExecution>["data"]>;
 
 export interface ShownRun extends RunResult {
-  connectionId: string;
   /** When it was sent: the preview shows whichever run is the newer. */
   at: number;
 }
@@ -28,7 +28,7 @@ interface UseAskAiOptions {
   open: boolean;
   connectionId: string;
   database: string;
-  /** The dashboard's filter names. */
+  /** The names the dashboard's selectors and click actions set. */
   filters: string[];
   paramValues: Record<string, unknown>;
   /** The chart types the connection can feed. */
@@ -41,7 +41,8 @@ interface UseAskAiOptions {
 /**
  * The chat's half that acts (#2845): one request per question, the answer's
  * query run read-only through `/api/query`, then taken into the editor. A query
- * the database refuses changes nothing.
+ * that is refused, waits for a filter or returns nothing changes nothing, and
+ * neither does an answer to a query the person has changed since.
  */
 export function useAskAi({
   open,
@@ -56,8 +57,6 @@ export function useAskAi({
   const turns = useWidgetEditorStore((s) => s.chat);
   const run = useQueryExecution();
   const [result, setResult] = useState<ShownRun>();
-  // A connection's Model that is too large to send stays so.
-  const [tooLarge, setTooLarge] = useState<{ id: string; message: string }>();
   const controller = useRef<AbortController | null>(null);
   const stopRun = useRef(run.stop);
   useEffect(() => {
@@ -79,13 +78,27 @@ export function useAskAi({
     [open, connectionId, database, stop],
   );
 
-  function runAnswer(id: number, written: ChatWritten, followUp: boolean) {
+  /**
+   * Whether an answer may still be applied to the query it was asked about. A
+   * question that is gone says nothing; a changed query shows the answer only.
+   */
+  function outdated(id: number, written: ChatWritten, asked: string) {
+    const s = useWidgetEditorStore.getState();
+    const gone = !s.chat.some((t) => t.id === id);
+    if (!gone && s.query === asked) return false;
+    s.setChatReply(id, { ...written, kind: "unapplied" });
+    return true;
+  }
+
+  function runAnswer(
+    id: number,
+    written: ChatWritten,
+    { followUp, asked }: { followUp: boolean; asked: string },
+  ) {
     const { applyChatAnswer, setChatReply } = useWidgetEditorStore.getState();
-    const apply = (rows: unknown) =>
-      applyChatAnswer(written, { rows, followUp, feedable });
+    if (outdated(id, written, asked)) return;
     const names = getMissingParamNames(written.query, paramValues);
     if (names.length > 0) {
-      apply(undefined);
       setChatReply(id, { ...written, kind: "waiting", names });
       return;
     }
@@ -97,13 +110,22 @@ export function useAskAi({
       { ...input, rowLimit: CHAT_ROW_LIMIT },
       {
         onSuccess: (ran) => {
-          adoptRun(input);
-          apply(ran.data);
-          setResult({ ...ran, connectionId, at });
+          if (outdated(id, written, asked)) return;
+          const rows = toRecords(ran.data).length;
+          if (rows > 0) {
+            adoptRun(input);
+            applyChatAnswer(written, {
+              rows: ran.data,
+              followUp,
+              feedable,
+              id,
+            });
+            setResult({ ...ran, at });
+          }
           setChatReply(id, {
             ...written,
             kind: "drawn",
-            rows: toRecords(ran.data).length,
+            rows,
             truncated: !!ran.truncated,
           });
         },
@@ -121,18 +143,21 @@ export function useAskAi({
   function ask(words: string) {
     const editor = useWidgetEditorStore.getState();
     const id = Date.now();
-    const followUp = !!editor.query.trim();
+    const asked = editor.query;
+    const followUp = !!asked.trim();
     const ctl = new AbortController();
     controller.current = ctl;
     editor.addChatTurn({ id, words, reply: { kind: "asking" } });
+    // Names only, never values: the answer may use these and no other.
+    const names = new Set([...filters, ...queryParameterNames(asked)]);
     askChart(
       {
         connectionId,
-        database: "",
+        database,
         chartType: editor.chartType,
         picked: !editor.typeNotPicked,
-        query: editor.query,
-        filters,
+        query: asked,
+        filters: [...names].filter((n) => /^\w+$/.test(n)),
         sentence: words,
       },
       ctl.signal,
@@ -143,16 +168,16 @@ export function useAskAi({
           editor.setChatReply(id, { kind: "cannot", why: answer.cannot });
           return;
         }
-        runAnswer(id, answer, followUp);
+        runAnswer(id, answer, { followUp, asked });
       })
       .catch((e: unknown) => {
         if (ctl.signal.aborted) return;
         const known = e instanceof DescribeError ? e : undefined;
-        const message = known?.message ?? "The question got no answer.";
-        if (known?.reason === "model_too_large") {
-          setTooLarge({ id: connectionId, message });
-        }
-        editor.setChatReply(id, { kind: "failed", message });
+        editor.setChatReply(id, {
+          kind: "failed",
+          message: known?.message ?? "The question got no answer.",
+          ...(known?.final && { final: true }),
+        });
       });
   }
 
@@ -166,10 +191,8 @@ export function useAskAi({
     ask,
     askAgain,
     stop,
-    stopRun: run.stop,
     running: run.isPending,
-    result: result?.connectionId === connectionId ? result : undefined,
-    tooLarge:
-      tooLarge && tooLarge.id === connectionId ? tooLarge.message : undefined,
+    result,
+    clearResult: () => setResult(undefined),
   };
 }

@@ -37,10 +37,21 @@ export class DescribeError extends Error {
   constructor(
     message: string,
     readonly reason?: string,
+    /** The same request can never succeed: no "Ask again". */
+    readonly final = false,
   ) {
     super(message);
   }
 }
+
+export const tooLargeMessage = (terms: number) =>
+  `This connection's model has ${terms.toLocaleString("en-US")} terms, too many to send in one request. Hiding terms on the Model page brings it down.`;
+
+const FINAL_REASONS = new Set([
+  "model_too_large",
+  "chart_not_written",
+  "database_override",
+]);
 
 const PROVIDER_WORDS: Record<string, string> = {
   auth: "The AI provider rejected its key. An admin can check it in Settings → AI provider.",
@@ -68,9 +79,11 @@ function messageFor(
     case "not_a_query":
       return "The model did not return a query. Try describing the chart in other words.";
     case "model_too_large":
-      return `This connection's model has ${(details.terms ?? 0).toLocaleString("en-US")} terms, too many to send in one request. Hiding terms on the Model page brings it down.`;
+      return tooLargeMessage(details.terms ?? 0);
+    case "database_override":
+      return "The AI reads the Model of the connection’s default database. Clear Database to ask.";
     case "rate_limited":
-      return "You have described several charts in a row. Try again in a minute.";
+      return "You have asked several times in a row. Try again in a minute.";
     case "structure":
       return "This connection's structure cannot be read, so there is nothing to base a query on.";
     case "timeout":
@@ -106,9 +119,13 @@ async function send<T>(
   const body = await res.json().catch(() => null);
   if (res.ok && body?.data) return body.data as T;
   const details = body?.error?.details;
+  // A request the route does not accept: its own sentence says why.
+  const invalid: string | undefined =
+    body?.error?.code === "VALIDATION_ERROR" ? body.error.message : undefined;
   throw new DescribeError(
-    messageFor(res.status, details, fallback),
+    messageFor(res.status, details, invalid ?? fallback),
     details?.reason,
+    invalid !== undefined || FINAL_REASONS.has(details?.reason),
   );
 }
 

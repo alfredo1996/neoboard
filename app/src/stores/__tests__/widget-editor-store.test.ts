@@ -1064,6 +1064,7 @@ describe("the editor chat (#2845)", () => {
       rows: PER_YEAR,
       followUp: false,
       feedable,
+      id: 0,
     });
     expect(getState()).toMatchObject({
       query: "RETURN 1",
@@ -1079,7 +1080,12 @@ describe("the editor chat (#2845)", () => {
     ["drops it when the rows stop fitting it", [{ a: "x", b: "y" }], "table"],
   ])("%s, whatever the AI names", (_name, rows, type) => {
     getState().markTypePicked();
-    getState().applyChatAnswer(answer, { rows, followUp: false, feedable });
+    getState().applyChatAnswer(answer, {
+      rows,
+      followUp: false,
+      feedable,
+      id: 0,
+    });
     expect(getState().chartType).toBe(type);
   });
 
@@ -1117,5 +1123,55 @@ describe("the editor chat (#2845)", () => {
       "cannot",
       "failed",
     ]);
+  });
+});
+
+// #2845 review F3 and F13: the way back from an answer.
+describe("the chat's query and the way back (#2845)", () => {
+  const getState = () => useWidgetEditorStore.getState();
+  const feedable = ["bar", "line", "table"] as const;
+  const rows = [
+    { year: 1999, count: 3 },
+    { year: 2003, count: 1 },
+  ];
+  const turn = { id: 1, words: "w", reply: { kind: "asking" } } as const;
+  beforeEach(() => {
+    getState().resetForAdd("bar");
+    getState().setQuery("MINE");
+    getState().setChartOptions({ kept: true });
+    useWidgetEditorStore.setState({ stylingEnabled: true });
+    getState().addChatTurn(turn);
+  });
+
+  it("restores the query and the chart an answer replaced", () => {
+    getState().applyChatAnswer(
+      { query: "AI", chart: "line" },
+      { rows, followUp: true, feedable, id: 1 },
+    );
+    expect(getState().chartType).toBe("line");
+    getState().restoreChatQuery(1);
+    expect(getState()).toMatchObject({
+      query: "MINE",
+      chartType: "bar",
+      chartOptions: { kept: true },
+      stylingEnabled: true,
+      aiQuery: null,
+    });
+    expect(getState().chat[0].undo).toBeUndefined();
+  });
+
+  it("takes a reply's query once, so later hand edits stay", () => {
+    getState().editChatQuery(1, "AI");
+    expect(getState().query).toBe("AI");
+    getState().setQuery("AI -- by hand");
+    getState().editChatQuery(1, "AI");
+    expect(getState().query).toBe("AI -- by hand");
+    getState().restoreChatQuery(1);
+    expect(getState().query).toBe("MINE");
+  });
+
+  it("records nothing when the editor already holds the reply's query", () => {
+    getState().editChatQuery(1, "MINE");
+    expect(getState().chat[0].undo).toBeUndefined();
   });
 });

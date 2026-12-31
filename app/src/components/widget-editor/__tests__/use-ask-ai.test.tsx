@@ -9,14 +9,16 @@ vi.mock("@/hooks/use-generate-query", () => ({
     constructor(
       message: string,
       readonly reason?: string,
+      readonly final = false,
     ) {
       super(message);
     }
   },
 }));
 const mutate = vi.hoisted(() => vi.fn());
+const stopRun = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-query-execution", () => ({
-  useQueryExecution: () => ({ mutate, stop: vi.fn(), isPending: false }),
+  useQueryExecution: () => ({ mutate, stop: stopRun, isPending: false }),
 }));
 
 import { DescribeError } from "@/hooks/use-generate-query";
@@ -25,21 +27,28 @@ import { useAskAi } from "../use-ask-ai";
 const ANSWER = { chart: "table", query: "RETURN 1", says: "One.", terms: [] };
 const adoptRun = vi.fn();
 
-function hook(connectionId = "c1") {
+function hook(database = "") {
   return renderHook(
-    (id: string) =>
+    ({ id, open }) =>
       useAskAi({
-        open: true,
+        open,
         connectionId: id,
-        database: "",
-        filters: ["year"],
+        database,
+        filters: ["year", "not a name"],
         paramValues: {},
-        feedable: ["table"],
+        feedable: ["table", "bar"],
         buildRunInput: (query) => ({ connectionId: id, query }),
         adoptRun,
       }),
-    { initialProps: connectionId },
+    { initialProps: { id: "c1", open: true } },
   );
+}
+const editor = () => useWidgetEditorStore.getState();
+/** A promise and its resolver: a request the test answers when it wants. */
+function held<T>() {
+  let resolve: (v: T) => void = () => {};
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
 }
 
 const lastReply = () => useWidgetEditorStore.getState().chat.at(-1)?.reply;
@@ -79,12 +88,28 @@ describe("useAskAi (#2845)", () => {
     expect(adoptRun).not.toHaveBeenCalled();
   });
 
-  it("runs nothing while a filter in the query has no value", async () => {
-    askChart.mockResolvedValue({ ...ANSWER, query: "RETURN $param_year" });
+  it("runs nothing and changes nothing while a filter has no value", async () => {
+    askChart.mockResolvedValue({
+      ...ANSWER,
+      chart: "bar",
+      query: "RETURN $param_year",
+    });
     const { result } = hook();
     await act(async () => result.current.ask("one"));
     expect(lastReply()).toMatchObject({ kind: "waiting", names: ["year"] });
     expect(mutate).not.toHaveBeenCalled();
+    expect(editor()).toMatchObject({ query: "RETURN 0", chartType: "table" });
+  });
+
+  it("changes nothing when the query returns no rows", async () => {
+    askChart.mockResolvedValue({ ...ANSWER, chart: "bar" });
+    mutate.mockImplementation((_i, o) => o.onSuccess({ data: [] }));
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(lastReply()).toMatchObject({ kind: "drawn", rows: 0 });
+    expect(editor()).toMatchObject({ query: "RETURN 0", chartType: "table" });
+    expect(result.current.result).toBeUndefined();
+    expect(adoptRun).not.toHaveBeenCalled();
   });
 
   it("changes nothing on a Cannot", async () => {
@@ -95,16 +120,124 @@ describe("useAskAi (#2845)", () => {
     expect(useWidgetEditorStore.getState().query).toBe("RETURN 0");
   });
 
-  it("disables the box for a Model too large, until the connection changes", async () => {
-    askChart.mockRejectedValue(
-      new DescribeError("Too large.", "model_too_large"),
+  it("marks a refusal that cannot succeed", async () => {
+    askChart.mockRejectedValue(new DescribeError("Too long.", undefined, true));
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(lastReply()).toEqual({
+      kind: "failed",
+      message: "Too long.",
+      final: true,
+    });
+  });
+
+  it("sends the widget's database and the names in the query", async () => {
+    askChart.mockResolvedValue({ cannot: "no" });
+    editor().setQuery("RETURN $param_clicked, $param_year");
+    const { result } = hook("sales");
+    await act(async () => result.current.ask("one"));
+    expect(askChart.mock.calls[0][0]).toMatchObject({
+      database: "sales",
+      query: "RETURN $param_clicked, $param_year",
+      filters: ["year", "clicked"],
+    });
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("says the type was picked: %s", async (notPicked, picked) => {
+    askChart.mockResolvedValue({ cannot: "no" });
+    useWidgetEditorStore.setState({ typeNotPicked: notPicked });
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(askChart.mock.calls[0][0].picked).toBe(picked);
+  });
+
+  it("adopts the run it made and says when the rows were cut", async () => {
+    askChart.mockResolvedValue(ANSWER);
+    mutate.mockImplementation((_i, o) =>
+      o.onSuccess({ data: [{ n: 1 }], truncated: true }),
     );
     const { result, rerender } = hook();
     await act(async () => result.current.ask("one"));
-    expect(result.current.tooLarge).toBe("Too large.");
-    expect(lastReply()).toEqual({ kind: "failed", message: "Too large." });
-    rerender("c2");
-    expect(result.current.tooLarge).toBeUndefined();
+    expect(adoptRun).toHaveBeenCalledWith({
+      connectionId: "c1",
+      query: "RETURN 1",
+    });
+    expect(lastReply()).toMatchObject({ truncated: true });
+    // The result is one connection's.
+    rerender({ id: "c2", open: true });
+    expect(result.current.result).toBeUndefined();
+    rerender({ id: "c1", open: true });
+    expect(result.current.result).toBeUndefined();
+  });
+
+  it.each([
+    ["closing", { id: "c1", open: false }],
+    ["another connection", { id: "c2", open: true }],
+  ])("stops the question on %s", (_what, next) => {
+    askChart.mockReturnValue(held().promise);
+    const { result, rerender } = hook();
+    act(() => result.current.ask("one"));
+    const signal = askChart.mock.calls[0][1] as AbortSignal;
+    stopRun.mockClear();
+    rerender(next);
+    expect(signal.aborted).toBe(true);
+    expect(stopRun).toHaveBeenCalled();
+  });
+
+  it("stops the running query on Stop", () => {
+    askChart.mockReturnValue(held().promise);
+    const { result } = hook();
+    act(() => result.current.ask("one"));
+    stopRun.mockClear();
+    act(() => result.current.stop());
+    expect(stopRun).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["typed while the AI wrote", () => editor().setQuery("MY HAND EDIT")],
+    [
+      "typed while the query ran",
+      () => editor().setQuery("MY HAND EDIT"),
+      true,
+    ],
+  ])(
+    "does not apply an answer over a query %s",
+    async (_when, edit, duringRun = false) => {
+      const answer = held<unknown>();
+      askChart.mockReturnValue(answer.promise);
+      let ran: () => void = () => {};
+      mutate.mockImplementation((_i, o) => {
+        ran = () => o.onSuccess({ data: [{ n: 1 }] });
+      });
+      const { result } = hook();
+      act(() => result.current.ask("one"));
+      if (!duringRun) act(() => edit());
+      await act(async () => answer.resolve(ANSWER));
+      if (duringRun) act(() => edit());
+      act(() => ran());
+      expect(editor().query).toBe("MY HAND EDIT");
+      expect(lastReply()).toMatchObject({
+        kind: "unapplied",
+        query: "RETURN 1",
+      });
+      expect(result.current.result).toBeUndefined();
+      expect(adoptRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it("applies nothing for a question that is gone", async () => {
+    const answer = held<unknown>();
+    askChart.mockReturnValue(answer.promise);
+    const { result } = hook();
+    act(() => result.current.ask("one"));
+    // A template applied meanwhile, holding the same query.
+    act(() => useWidgetEditorStore.setState({ chat: [] }));
+    await act(async () => answer.resolve(ANSWER));
+    expect(mutate).not.toHaveBeenCalled();
+    expect(editor().query).toBe("RETURN 0");
   });
 
   it("drops an answer that arrives after Stop, and Ask again sends the words anew", async () => {

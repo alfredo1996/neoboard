@@ -8,6 +8,18 @@ import { filterClearNames } from "@/lib/parameter/dashboard-filters";
 
 const PARAM_REGEX = /\$param_(\w+)/g;
 
+/** The `$param_<name>` names a text holds. */
+export const queryParameterNames = (text: string) =>
+  [...text.matchAll(PARAM_REGEX)].map((m) => m[1]);
+
+/** The names click actions on the dashboard set (#2845). */
+export function clickParameterNames(layout: DashboardLayoutV2 | undefined) {
+  return (layout?.pages ?? [])
+    .flatMap((page) => page.widgets)
+    .filter((w) => w.chartType !== "parameter-select")
+    .flatMap(getWidgetParameterNames);
+}
+
 export interface ParameterCollision {
   widgetId: string;
   title: string;
@@ -62,12 +74,8 @@ export function collectParameterNames(layout: DashboardLayoutV2): string[] {
       }
 
       // $param_xxx in queries
-      if (widget.query) {
-        let match: RegExpExecArray | null;
-        PARAM_REGEX.lastIndex = 0;
-        while ((match = PARAM_REGEX.exec(widget.query)) !== null) {
-          names.add(match[1]);
-        }
+      for (const name of queryParameterNames(widget.query ?? "")) {
+        names.add(name);
       }
     }
   }

@@ -117,6 +117,27 @@ function joinsOf(t: OntologyTerm, entities: Set<string>) {
   return joins.length > 0 ? joins : undefined;
 }
 
+/** Visible terms as the prompt carries them, in a fixed order. */
+export function promptTerms(shown: OntologyTerm[]): GroundingModel["terms"] {
+  const entities = new Set(
+    shown.filter((t) => t.kind === "entity").map((t) => t.key),
+  );
+  return shown
+    .map((t) => ({
+      kind: t.kind,
+      key: t.key,
+      parentKey: t.parentKey,
+      type: t.type,
+      primaryKey: t.primaryKey,
+      joins: joinsOf(t, entities),
+      displayName: t.displayName,
+      description: t.description,
+    }))
+    .sort((a, b) =>
+      byKey([a.kind, a.key, a.parentKey], [b.kind, b.key, b.parentKey]),
+    );
+}
+
 /**
  * A connection's model ready to go into a prompt (#2574): its live, visible
  * terms and the concepts with a live, visible side on it, each with its other
@@ -216,23 +237,7 @@ export async function getGroundingModel(
     }),
   );
 
-  const entities = new Set(
-    shown.filter((t) => t.kind === "entity").map((t) => t.key),
-  );
-  const terms = shown
-    .map((t) => ({
-      kind: t.kind,
-      key: t.key,
-      parentKey: t.parentKey,
-      type: t.type,
-      primaryKey: t.primaryKey,
-      joins: joinsOf(t, entities),
-      displayName: t.displayName,
-      description: t.description,
-    }))
-    .sort((a, b) =>
-      byKey([a.kind, a.key, a.parentKey], [b.kind, b.key, b.parentKey]),
-    );
+  const terms = promptTerms(shown);
 
   const outConcepts = keep
     .map(({ c, mine, others }) => ({

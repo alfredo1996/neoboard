@@ -1193,7 +1193,7 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
     [
       503,
       { reason: "rate_limited" },
-      "You have described several charts in a row. Try again in a minute.",
+      "You have asked several times in a row. Try again in a minute.",
     ],
     [500, undefined, "The picks could not be filled. Try again."],
   ])(

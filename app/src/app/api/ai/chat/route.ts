@@ -34,7 +34,10 @@ const chatSchema = bodySchema.extend({
     .max(MAX_QUERY, "The query in the editor is too long to send.")
     .default(""),
   /** The dashboard's filter names. Never their values. */
-  filters: z.array(z.string().regex(/^\w+$/).max(100)).max(100).default([]),
+  filters: z
+    .array(z.string().regex(/^\w+$/).max(100))
+    .max(100, "The dashboard has too many filter names to send.")
+    .default([]),
 });
 
 /** The chart types this connection's connector can feed. */

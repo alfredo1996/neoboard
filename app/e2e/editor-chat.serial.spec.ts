@@ -222,6 +222,10 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         await expect(
           log(dialog).getByText("The database refused this query:"),
         ).toBeVisible({ timeout: 15_000 });
+        // The refused query is open, with the way into the editor.
+        await expect(
+          log(dialog).getByRole("button", { name: "Edit this query" }),
+        ).toBeVisible();
         await expect(
           getPreview(dialog).locator("canvas").first(),
         ).toBeVisible();
@@ -235,10 +239,34 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         await expect(
           getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
         ).toBeVisible({ timeout: 15_000 });
+        const actors = await queryInEditor(dialog);
+
+        // Waiting for a value changes neither the query nor the chart.
         await ask(dialog, "Movies of the chosen year");
         await expect(
           log(dialog).getByText("Waiting for a value in the filter “year”."),
         ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
+        ).toBeVisible();
+        expect(await queryInEditor(dialog)).toBe(actors);
+
+        await ask(dialog, "Only since 1995");
+        await expect(
+          log(dialog).getByText("Same chart, only since 1995.").last(),
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(getPreview(dialog).locator("canvas").first()).toBeVisible({
+          timeout: 15_000,
+        });
+        // The way back: the actor's query and its table, and forward again.
+        await log(dialog)
+          .getByRole("button", { name: "Restore previous query" })
+          .last()
+          .click();
+        await expect(
+          getPreview(dialog).getByRole("cell", { name: "The Matrix" }).first(),
+        ).toBeVisible({ timeout: 15_000 });
+        expect(await queryInEditor(dialog)).toBe(actors);
 
         await ask(dialog, "Only since 1995");
         await expect(getPreview(dialog).locator("canvas").first()).toBeVisible({
@@ -248,7 +276,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
         // Who asked and on what connection, never the words.
         await expect
           .poll(async () => (await auditRows()).length, { timeout: 10_000 })
-          .toBe(before + 8);
+          .toBe(before + 9);
         const audit = JSON.stringify(await auditRows());
         expect(audit).not.toContain("Only since 1995");
         expect(audit).not.toContain("MATCH");
@@ -320,7 +348,17 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
     const query = "MATCH (m:Movie) RETURN m.title AS title LIMIT 5";
     const queryBuilder = {
       query,
-      state: { shape: "fields", path: null, fields: [], filters: [] },
+      // Every pick, two of them not the default: a reset would show.
+      state: {
+        shape: "fields",
+        path: null,
+        fields: [],
+        filters: [],
+        group: null,
+        measure: null,
+        rows: 5,
+        sort: "smallest",
+      },
     };
     try {
       const connections = await (
@@ -381,6 +419,7 @@ test.describe("Ask for a chart in the widget editor (#2845)", () => {
       const widget = stored.data.layoutJson.pages[0].widgets[0];
       expect(widget.query).toBe(query);
       expect(widget.settings.queryBuilder.query).toBe(query);
+      expect(widget.settings.queryBuilder.state).toEqual(queryBuilder.state);
     } finally {
       await cleanup();
     }
