@@ -56,6 +56,13 @@ vi.mock("@/lib/auth/sso/provider-cache", () => ({
   invalidateProviderCache: mockInvalidateCache,
 }));
 
+// A load spy: the route must not pull in the connectors and their drivers.
+const connectorLibrary = vi.hoisted(() => ({ loaded: false }));
+vi.mock("@neoboard/connection", () => {
+  connectorLibrary.loaded = true;
+  return {};
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -78,6 +85,11 @@ const validProvider = {
 // ---------------------------------------------------------------------------
 // Tests — GET /api/sso-providers
 // ---------------------------------------------------------------------------
+
+it("loads no connector library", async () => {
+  await import("../route");
+  expect(connectorLibrary.loaded).toBe(false);
+});
 
 describe("GET /api/sso-providers", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

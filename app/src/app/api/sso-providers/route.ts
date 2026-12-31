@@ -13,7 +13,7 @@ import { apiSuccess, apiError } from "@/lib/api/api-response";
 import { invalidateProviderCache } from "@/lib/auth/sso/provider-cache";
 import { requireFeature } from "@/lib/features/require-feature";
 import { auditRequest } from "@/lib/audit/audit";
-import { isUniqueViolation } from "@/lib/mcp/tool-admin";
+import { isUniqueViolation } from "@/lib/db/unique-violation";
 
 const MAX_PROVIDERS_PER_TENANT = 5;
 
