@@ -23,11 +23,19 @@ vi.mock("@/hooks/use-query-execution", () => ({
 
 import { DescribeError } from "@/hooks/use-generate-query";
 import { useAskAi } from "../use-ask-ai";
+import type { ChartType } from "@/lib/plugin/chart-helpers";
 
 const ANSWER = { chart: "table", query: "RETURN 1", says: "One.", terms: [] };
 const adoptRun = vi.fn();
+const PER_NAME = [
+  { name: "a", count: 3 },
+  { name: "b", count: 1 },
+];
 
-function hook(database = "") {
+function hook(
+  database = "",
+  feedable: readonly ChartType[] = ["table", "bar"],
+) {
   return renderHook(
     ({ id, open }) =>
       useAskAi({
@@ -36,7 +44,7 @@ function hook(database = "") {
         database,
         filters: ["year", "not a name"],
         paramValues: {},
-        feedable: ["table", "bar"],
+        feedable,
         buildRunInput: (query) => ({ connectionId: id, query }),
         adoptRun,
       }),
@@ -185,6 +193,44 @@ describe("useAskAi (#2845)", () => {
     rerender(next);
     expect(signal.aborted).toBe(true);
     expect(stopRun).toHaveBeenCalled();
+  });
+
+  const pick = (type: string) => {
+    editor().setChartType(type);
+    editor().markTypePicked();
+  };
+  // R8 and R1: which type wins between the person's and the answer's.
+  it.each([
+    ["keeps a type picked while the question ran", "pie", "bar", "pie", "bar"],
+    ["takes the asked type, nothing newer picked", "pie", null, "bar", "bar"],
+    [
+      "takes the answer's type over a newer one the rows cannot feed",
+      "pie",
+      "single-value",
+      "bar",
+      "bar",
+    ],
+  ])("%s", async (_name, before, during, answered, drawn) => {
+    pick(before);
+    const answer = held<unknown>();
+    askChart.mockReturnValue(answer.promise);
+    mutate.mockImplementation((_i, o) => o.onSuccess({ data: PER_NAME }));
+    const { result } = hook("", ["table", "bar", "pie", "single-value"]);
+    act(() => result.current.ask("top five"));
+    if (during) act(() => pick(during));
+    await act(async () => answer.resolve({ ...ANSWER, chart: answered }));
+    expect(editor()).toMatchObject({ query: "RETURN 1", chartType: drawn });
+  });
+
+  it("keeps the picked type on a first question the AI answers as another", async () => {
+    editor().setQuery("");
+    pick("bar");
+    askChart.mockResolvedValue(ANSWER);
+    mutate.mockImplementation((_i, o) => o.onSuccess({ data: PER_NAME }));
+    const { result } = hook();
+    await act(async () => result.current.ask("movies"));
+    expect(askChart.mock.calls[0][0]).toMatchObject({ picked: true });
+    expect(editor()).toMatchObject({ query: "RETURN 1", chartType: "bar" });
   });
 
   it("stops the running query on Stop", () => {

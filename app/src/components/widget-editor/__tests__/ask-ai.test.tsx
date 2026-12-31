@@ -55,6 +55,17 @@ describe("AskAi (#2845)", () => {
     expect(box()).toHaveProperty("value", "");
   });
 
+  // R5: a value typed in the query goes with it, and so do descriptions.
+  it("says what a question sends to the provider", () => {
+    show();
+    expect(
+      screen.getByText(
+        "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values.",
+        { exact: true },
+      ),
+    ).toBeTruthy();
+  });
+
   it.each<[string, ChatReply, string[]]>([
     ["a question on its way", { kind: "asking" }, ["Writing the query…"]],
     [

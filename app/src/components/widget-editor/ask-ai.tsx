@@ -14,7 +14,7 @@ import { MAX_SENTENCE } from "@/lib/ai/generate-query";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
-  "Sends your words, the query in use, the names of the dashboard's filters and the names in this connection's Model to your AI provider. No rows or filter values are sent.";
+  "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values.";
 
 export interface AskAiProps {
   readonly turns: readonly ChatTurn[];
