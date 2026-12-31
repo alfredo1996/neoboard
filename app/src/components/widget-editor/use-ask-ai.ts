@@ -37,8 +37,10 @@ function rememberedModel(): string | null {
  * ticked, else the first. With one or none there is no choice to make, and no
  * model is sent: the server uses its default.
  */
-function useModelChoice(open: boolean) {
-  const { data: models = [], refetch } = useOfferedModels(open);
+function useModelChoice() {
+  // Only reads the answer: whether to ask at all is the editor's (#2845), and
+  // a form or an iframe widget does not.
+  const { data: models = [], refetch } = useOfferedModels(false);
   const [picked, setPicked] = useState(rememberedModel);
   const model =
     models.length > 1
@@ -97,7 +99,7 @@ export function useAskAi({
 }: UseAskAiOptions) {
   const turns = useWidgetEditorStore((s) => s.chat);
   const run = useQueryExecution();
-  const { models, model, pickModel, refetch } = useModelChoice(open);
+  const { models, model, pickModel, refetch } = useModelChoice();
   const [result, setResult] = useState<ShownRun>();
   const controller = useRef<AbortController | null>(null);
   const stopRun = useRef(run.stop);

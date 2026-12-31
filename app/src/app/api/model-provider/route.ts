@@ -10,7 +10,11 @@ import {
   validateBody,
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
-import { KIND_USES_ADDRESS, sameTarget } from "@/lib/ai/same-target";
+import {
+  KIND_USES_ADDRESS,
+  sameEndpoint,
+  sameTarget,
+} from "@/lib/ai/same-target";
 import { decryptKey, getProviderRow, providerBodySchema } from "@/lib/ai/store";
 
 /**
@@ -72,6 +76,7 @@ export async function PUT(request: Request) {
       return apiError("VALIDATION_ERROR", "Enter the API key.");
     }
     const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
+    const moved = !!stored && !sameEndpoint(stored, body);
 
     const values = {
       tenantId,
@@ -79,10 +84,10 @@ export async function PUT(request: Request) {
       baseUrl,
       credentialsEncrypted,
       model: body.model,
-      // Ticks belong to an endpoint. None sent: the saved ones stay (undefined
-      // is left out of the write), unless the endpoint changed.
-      models:
-        body.models ?? (stored && sameTarget(stored, body) ? undefined : []),
+      // Ticks belong to an endpoint: a changed one clears them, whatever is
+      // sent. None sent for the same one: the saved ones stay (undefined is
+      // left out of the write).
+      models: moved ? [] : (body.models ?? (stored ? undefined : [])),
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read

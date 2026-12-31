@@ -289,3 +289,22 @@ describe("AskAi: the model picker (#2854)", () => {
     expect(onPickModel).toHaveBeenCalledWith("m-b");
   });
 });
+
+describe("AskAi: names in the picker (#2854)", () => {
+  it("shows the id beside a name two models share, and titles each option", async () => {
+    const user = userEvent.setup();
+    show({
+      models: [
+        { id: "v1", name: "Twin" },
+        { id: "v2", name: "Twin" },
+        { id: "solo", name: "Solo" },
+      ],
+      model: "solo",
+    });
+    await user.click(screen.getByRole("combobox", { name: "Model" }));
+    expect(screen.getByRole("option", { name: /Twin.*v1/ })).toBeDefined();
+    expect(screen.getByRole("option", { name: /Twin.*v2/ })).toBeDefined();
+    const solo = screen.getByRole("option", { name: "Solo" });
+    expect(solo.querySelector('[title="Solo (solo)"]')).not.toBeNull();
+  });
+});

@@ -3,30 +3,45 @@
 import { useState } from "react";
 import { Checkbox, Label, LoadingButton, Tag } from "@neoboard/components";
 import { unwrapResponse } from "@/lib/api/api-client";
+import { ModelName, repeatedNames } from "@/components/model-name";
 import type { ModelChoice } from "@/lib/ai/provider";
 
 interface ModelTicksProps {
   /** The ticked models, the default first. */
   readonly ticked: readonly ModelChoice[];
-  /** The list is the saved provider's: a typed address or key waits for Save. */
+  /** The list is the saved provider's: a typed key waits for Save. */
   readonly unsaved: boolean;
   readonly onChange: (ticked: ModelChoice[]) => void;
+  /** What a load answered: a ticked model may have a new name. */
+  readonly onListed: (listed: ModelChoice[]) => void;
 }
 
 /** Which of the endpoint's models the chat offers (#2854). */
-export function ModelTicks({ ticked, unsaved, onChange }: ModelTicksProps) {
+export function ModelTicks({
+  ticked,
+  unsaved,
+  onChange,
+  onListed,
+}: ModelTicksProps) {
   const [listed, setListed] = useState<ModelChoice[]>();
+  const [cut, setCut] = useState(false);
+  // Our own request failed: that says nothing of the endpoint.
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function load() {
     setLoading(true);
+    setFailed(false);
     try {
-      const data = await unwrapResponse<{ models: ModelChoice[] }>(
-        await fetch("/api/model-provider/models"),
-      );
+      const data = await unwrapResponse<{
+        models: ModelChoice[];
+        cut: boolean;
+      }>(await fetch("/api/model-provider/models"));
       setListed(data.models);
+      setCut(data.cut);
+      onListed(data.models);
     } catch {
-      setListed([]);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -39,6 +54,7 @@ export function ModelTicks({ ticked, unsaved, onChange }: ModelTicksProps) {
     ...ticked.filter((m) => !listedIds.has(m.id)),
   ];
   const tickedIds = new Set(ticked.map((m) => m.id));
+  const repeated = repeatedNames(rows);
 
   return (
     <div className="space-y-2">
@@ -63,7 +79,18 @@ export function ModelTicks({ ticked, unsaved, onChange }: ModelTicksProps) {
           Save first: the list comes from the saved provider.
         </p>
       )}
-      {listed?.length === 0 && (
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          The list could not be loaded. Try again.
+        </p>
+      )}
+      {cut && (
+        <p role="status" className="text-sm">
+          The endpoint lists more than 1,000 models: only the first 1,000 are
+          shown.
+        </p>
+      )}
+      {!failed && listed?.length === 0 && (
         <p role="status" className="text-sm">
           {ticked.length === 0
             ? "This endpoint does not list its models. The model above is used."
@@ -93,9 +120,13 @@ export function ModelTicks({ ticked, unsaved, onChange }: ModelTicksProps) {
                 />
                 <Label
                   htmlFor={`model-${model.id}`}
-                  className="min-w-0 truncate font-normal"
+                  className="min-w-0 font-normal"
                 >
-                  {name}
+                  <ModelName
+                    id={model.id}
+                    name={name}
+                    repeated={repeated.has(name)}
+                  />
                 </Label>
                 {ticked[0]?.id === model.id && <Tag>Default</Tag>}
               </li>

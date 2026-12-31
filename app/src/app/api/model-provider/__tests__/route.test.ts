@@ -295,6 +295,49 @@ describe("the ticked models (#2854)", () => {
     expect(upserted.set?.models).toEqual([]);
   });
 
+  const compat = {
+    kind: "openai-compatible",
+    baseUrl: "https://gw.example/openai/v1",
+    model: "m",
+  };
+  const savedCompat = () =>
+    stored({ ...compat, credentialsEncrypted: null, models: TICKED });
+
+  it.each([
+    [
+      "another path on the same host",
+      { ...compat, baseUrl: "https://gw.example/mistral/v1" },
+    ],
+    ["another host", { ...compat, baseUrl: "https://other.example/openai/v1" }],
+    ["another kind", { kind: "anthropic", apiKey: "k", model: "m" }],
+  ])("clears them for %s, ticks sent or not", async (_n, next) => {
+    mockGetRow.mockResolvedValue(savedCompat());
+    for (const models of [TICKED, undefined]) {
+      expect((await put({ ...next, models })).status).toBe(200);
+      expect(upserted.set?.models).toEqual([]);
+    }
+  });
+
+  it("takes a trailing slash for the same address", async () => {
+    mockGetRow.mockResolvedValue(savedCompat());
+    await put({ ...compat, baseUrl: `${compat.baseUrl}/`, models: TICKED });
+    expect(upserted.set?.models).toEqual(TICKED);
+  });
+
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `m${i}` }));
+  it.each([
+    ["100 ticks", many(100), 200],
+    ["101 ticks", many(101), 400],
+    ["an id of 200", [{ id: "x".repeat(200) }], 200],
+    ["an id of 201", [{ id: "x".repeat(201) }], 400],
+    ["a name of 200", [{ id: "a", name: "x".repeat(200) }], 200],
+    ["a name of 201", [{ id: "a", name: "x".repeat(201) }], 400],
+  ])("%s", async (_n, models, status) => {
+    mockGetRow.mockResolvedValue(stored());
+    expect((await put(body({ models }))).status).toBe(status);
+  });
+
   it("answers them to the admin", async () => {
     mockGetRow.mockResolvedValue(stored({ models: TICKED }));
     expect((await (await GET()).json()).data.models).toEqual(TICKED);

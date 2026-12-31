@@ -17,6 +17,7 @@ import {
 } from "@/stores/widget-editor-store";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { MAX_SENTENCE } from "@/lib/ai/generate-query";
+import { ModelName, repeatedNames } from "../model-name";
 import { getChartTypeMeta } from "./chart-type-selector";
 
 const SENDS =
@@ -86,7 +87,7 @@ function QueryBlock({
           Query
         </button>
         {reply.kind === "drawn" && reply.rows > 0 && (
-          <span className="shrink-0">
+          <span className="shrink-0" data-testid="chat-rows">
             {rowsText(reply.rows, reply.truncated)}
           </span>
         )}
@@ -318,10 +319,18 @@ export function AskAi(props: AskAiProps) {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-w-[min(24rem,90vw)]">
               {props.models.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.name}
+                <SelectItem
+                  key={m.id}
+                  value={m.id}
+                  className="[&>span:last-child]:min-w-0"
+                >
+                  <ModelName
+                    id={m.id}
+                    name={m.name}
+                    repeated={repeatedNames(props.models ?? []).has(m.name)}
+                  />
                 </SelectItem>
               ))}
             </SelectContent>

@@ -6,9 +6,13 @@ const askChart = vi.hoisted(() => vi.fn());
 const offered = vi.hoisted(() => ({
   models: [] as { id: string; name: string }[],
   refetch: vi.fn(),
+  enabled: vi.fn(),
 }));
 vi.mock("@/hooks/use-generate-query", () => ({
-  useOfferedModels: () => ({ data: offered.models, refetch: offered.refetch }),
+  useOfferedModels: (enabled?: boolean) => {
+    offered.enabled(enabled);
+    return { data: offered.models, refetch: offered.refetch };
+  },
   askChart,
   DescribeError: class extends Error {
     constructor(
@@ -302,6 +306,19 @@ describe("useAskAi: the model that is asked (#2854)", () => {
     const { result } = hook();
     await act(async () => result.current.ask("one"));
     expect(sent()).toBe(want);
+  });
+
+  it("never asks about the provider itself: the editor already does (#2845)", () => {
+    hook();
+    expect(offered.enabled).toHaveBeenCalled();
+    expect(offered.enabled.mock.calls.every(([on]) => on === false)).toBe(true);
+  });
+
+  it("asks for the list again for no other failure", async () => {
+    askChart.mockRejectedValue(new DescribeError("Busy.", "rate_limited"));
+    const { result } = hook();
+    await act(async () => result.current.ask("one"));
+    expect(offered.refetch).not.toHaveBeenCalled();
   });
 
   it("asks for the list again when the model is refused", async () => {

@@ -227,3 +227,49 @@ describe("useOfferedModels (#2854)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("askChart: the words for a refused model (#2854)", () => {
+  const refusal = async (
+    details: Record<string, unknown>,
+    model?: string,
+  ): Promise<string> => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { details } }), { status: 400 }),
+      ),
+    );
+    const e = await askChart(
+      {
+        connectionId: "c1",
+        database: "",
+        chartType: "bar",
+        sentence: "s",
+        picked: false,
+        query: "",
+        filters: [],
+        ...(model && { model }),
+      },
+      new AbortController().signal,
+    ).catch((error: unknown) => error);
+    return (e as DescribeError).message;
+  };
+  const unknown = { reason: "provider", code: "model" };
+
+  it("offers another pick when the person's model is unknown", async () => {
+    const words = await refusal(unknown, "picked");
+    expect(words).toContain("Pick another");
+    expect(words).not.toContain("saved model");
+  });
+
+  it("points at the saved model when none was picked", async () => {
+    expect(await refusal(unknown)).toContain("saved model");
+  });
+
+  it("says a model is no longer offered", async () => {
+    expect(await refusal({ reason: "model_not_offered" }, "gone")).toBe(
+      "That model is no longer offered. Ask again.",
+    );
+  });
+});

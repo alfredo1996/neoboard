@@ -4,6 +4,7 @@ import { nextResponseMockFactory } from "@/__tests__/helpers/next-mocks";
 import { ForbiddenError, UnauthorizedError } from "@/lib/auth/errors";
 import { encrypt } from "@/lib/crypto/crypto";
 import { ProviderError } from "@/lib/ai/provider";
+import { apiLogger } from "@/lib/logger";
 
 process.env.ENCRYPTION_KEY = "ab".repeat(32);
 
@@ -68,7 +69,46 @@ describe("GET /api/model-provider/models (#2854)", () => {
     m.list.mockRejectedValue(error);
     const res = await get();
     expect(res.status).toBe(200);
-    expect((await res.json()).data).toEqual({ models: [] });
+    expect((await res.json()).data).toEqual({ models: [], cut: false });
+  });
+
+  it.each([
+    [1_000, false],
+    [1_001, true],
+  ])("of %i listed, says whether the list was cut", async (count, cut) => {
+    m.list.mockResolvedValue(
+      Array.from({ length: count }, (_, i) => ({ id: `m${i}` })),
+    );
+    const { data } = await (await get()).json();
+    expect(data.models).toHaveLength(1_000);
+    expect(data.cut).toBe(cut);
+  });
+
+  it("logs nothing of a failure", async () => {
+    const spies = [
+      ...(["log", "info", "warn", "error", "debug"] as const).map((k) =>
+        vi.spyOn(console, k),
+      ),
+      ...(["info", "warn", "error", "debug"] as const).map((k) =>
+        vi.spyOn(apiLogger, k),
+      ),
+    ];
+    m.list.mockRejectedValue(new Error("sk-ant-stored"));
+    await get();
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("gives the endpoint 15 seconds", async () => {
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal);
+    await get();
+    expect(timeout).toHaveBeenCalledWith(15_000);
+    deadline.abort();
+    expect(m.list.mock.calls[0][1].aborted).toBe(true);
+    timeout.mockRestore();
   });
 
   it("with no provider saved there is nothing to ask", async () => {

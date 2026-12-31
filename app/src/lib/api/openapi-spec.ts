@@ -1120,7 +1120,7 @@ const SPEC = {
         summary: "Save the workspace's AI provider",
         description:
           "Admin only. One provider per workspace; this replaces it. A blank `apiKey` keeps the stored key, but only when " +
-          "`kind` and the `baseUrl` origin are both unchanged. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
+          "`kind` and the `baseUrl` origin are both unchanged. The ticked `models` are cleared when `kind` or any part of `baseUrl` changes, sent or not. Anthropic needs a key; OpenAI-compatible needs `baseUrl` and may have none. Writes one " +
           "`model_provider.update` audit entry saying that the key changed, never the key.",
         requestBody: jsonBody("#/components/schemas/ModelProviderRequest"),
         responses: {
@@ -1175,10 +1175,11 @@ const SPEC = {
         summary: "List the models the saved AI provider has",
         description:
           "Admin only (#2854). Asks the saved provider's endpoint, with the saved key, for its models, inside 15 seconds. " +
-          "An endpoint that cannot list (no `/models`, an error, no answer) answers an empty list. Nothing of the key is returned.",
+          "An endpoint that cannot list (no `/models`, an error, no answer) answers an empty list. An entry whose id is blank, over 200 characters or " +
+          "carries the key is left out, ids are listed once, and past 1,000 the list is cut (`cut`). Nothing of the key is returned.",
         responses: {
           200: jsonResponse(
-            "`{ models }`",
+            "`{ models, cut }`",
             "#/components/schemas/ModelProviderModels",
           ),
           400: R.badRequest,
@@ -3663,7 +3664,7 @@ const SPEC = {
             type: "array",
             maxItems: 100,
             description:
-              "The models ticked for the chat, the default first. Left out, the saved ones stay, unless `kind` or the `baseUrl` origin changed.",
+              "The models ticked for the chat, the default first. Left out, the saved ones stay. A changed `kind` or `baseUrl` clears them, sent or not.",
             items: { $ref: "#/components/schemas/AiModel" },
           },
         },
@@ -3730,11 +3731,15 @@ const SPEC = {
       },
       ModelProviderModels: {
         type: "object",
-        required: ["models"],
+        required: ["models", "cut"],
         properties: {
           models: {
             type: "array",
             items: { $ref: "#/components/schemas/AiModel" },
+          },
+          cut: {
+            type: "boolean",
+            description: "The endpoint lists more than 1,000 models.",
           },
         },
       },

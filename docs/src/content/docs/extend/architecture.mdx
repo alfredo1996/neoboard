@@ -190,7 +190,7 @@ A workspace can save one AI provider, which an admin manages (#2417). The code i
 
 - The provider is either Anthropic or any OpenAI-compatible address.
 - An admin can tick models from the endpoint's list (#2854): `GET /api/model-provider/models` (admin only) asks the saved provider, and the ticked `{ id, name }` pairs are stored on the provider row, the default first. The chat route takes a `model` only if it is one of the caller's tenant's ticks.
-- `complete(system, prompt, signal)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
+- `complete(system, prompt, signal, model?)` in `app/src/lib/ai/store.ts` sends one request through the signed-in tenant's provider. The caller owns the abort signal and the deadline. With nothing saved it throws `ModelProviderNotConfiguredError`.
 - The key is write-only: it is encrypted like connection credentials, and the API says whether one is saved, never what it is. The admin rotate-key endpoint re-encrypts AI provider keys with the other credentials.
 
 ## Security
