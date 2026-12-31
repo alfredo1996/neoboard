@@ -119,6 +119,9 @@ export interface QueryHistoryEntry {
 
 const MAX_QUERY_HISTORY = 10;
 
+/** A question the person stopped: said plainly, not as a failure. */
+export const STOPPED = "Stopped.";
+
 /** A query the chat's AI wrote, with its line and the model names in it. */
 export interface ChatWritten {
   chart: ChartType;
@@ -145,6 +148,8 @@ export interface ChatTurn {
   id: number;
   words: string;
   reply: ChatReply;
+  /** "Restore previous query" took this reply's query back. */
+  restored?: boolean;
   /** What the editor held before it took this reply's query. */
   undo?: Pick<
     WidgetEditorState,
@@ -237,6 +242,8 @@ export interface WidgetEditorState {
   chat: ChatTurn[];
   /** Words typed in the box, kept across a visit to another tab. */
   chatDraft: string;
+  /** "Edit this query" opened the editor: it takes focus. */
+  focusQuery: boolean;
   /** The query the AI wrote: while the editor holds it, its type stands. */
   aiQuery: string | null;
 
@@ -261,7 +268,7 @@ export interface WidgetEditorState {
   setChatReply: (id: number, reply: ChatReply) => void;
   dropChatTurn: (id: number) => void;
   setChatDraft: (words: string) => void;
-  /** "Edit this query": puts a reply's query in the editor, once. */
+  /** "Edit this query": opens the editor on a reply's query, put there once. */
   editChatQuery: (id: number, query: string) => void;
   restoreChatQuery: (id: number) => void;
   /** A question nobody waits for any more. */
@@ -404,6 +411,7 @@ const NOT_EDITS = new Set([
   "askView",
   "chat",
   "chatDraft",
+  "focusQuery",
   "aiQuery",
   "typeNotPicked", // the chart type itself is what counts
   "typeFitted",
@@ -483,6 +491,7 @@ function getInitialState() {
     askView: "ask" as WidgetEditorState["askView"],
     chat: [] as ChatTurn[],
     chatDraft: "",
+    focusQuery: false,
     aiQuery: null as string | null,
     dialogStep: "main" as const,
     connectorChanged: false,
@@ -500,7 +509,7 @@ const beforeAnswer = (s: WidgetEditorState): ChatTurn["undo"] => ({
 });
 
 const withUndo = (chat: ChatTurn[], id: number, undo: ChatTurn["undo"]) =>
-  chat.map((t) => (t.id === id ? { ...t, undo } : t));
+  chat.map((t) => (t.id === id ? { ...t, undo, restored: !undo } : t));
 
 export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   ...getInitialState(),
@@ -559,7 +568,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
       };
     }),
   markDescribeRun: () => set({ describeUnrun: null }),
-  setAskView: (askView) => set({ askView }),
+  setAskView: (askView) => set({ askView, focusQuery: false }),
   addChatTurn: (turn) => set((s) => ({ chat: [...s.chat, turn] })),
   setChatReply: (id, reply) =>
     set((s) => ({
@@ -571,8 +580,10 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
   editChatQuery: (id, query) =>
     set((s) => {
       const turn = s.chat.find((t) => t.id === id);
-      if (!turn || turn.undo || s.query === query) return {};
-      return { query, chat: withUndo(s.chat, id, beforeAnswer(s)) };
+      if (!turn) return {};
+      const open = { askView: "write" as const, focusQuery: true };
+      if (turn.undo || s.query === query) return open;
+      return { ...open, query, chat: withUndo(s.chat, id, beforeAnswer(s)) };
     }),
   restoreChatQuery: (id) =>
     set((s) => {
@@ -584,7 +595,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
     set((s) => ({
       chat: s.chat.map((t) =>
         t.reply.kind === "asking" || t.reply.kind === "running"
-          ? { ...t, reply: { kind: "failed", message: "Stopped." } }
+          ? { ...t, reply: { kind: "failed", message: STOPPED } }
           : t,
       ),
     })),

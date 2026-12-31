@@ -8,13 +8,14 @@ import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { queryParameterNames } from "@/lib/parameter/collect-parameter-names";
 import { toRecords } from "@/plugins/transforms/shared-utils";
 import {
+  STOPPED,
   useWidgetEditorStore,
   type ChatTurn,
   type ChatWritten,
 } from "@/stores/widget-editor-store";
 
 /** Rows a chat answer's run takes; the reply says when they were cut. */
-const CHAT_ROW_LIMIT = 1_000;
+export const CHAT_ROW_LIMIT = 1_000;
 
 type RunInput = Parameters<ReturnType<typeof useQueryExecution>["mutate"]>[0];
 type RunResult = NonNullable<ReturnType<typeof useQueryExecution>["data"]>;
@@ -133,7 +134,7 @@ export function useAskAi({
           setChatReply(
             id,
             e.name === "AbortError"
-              ? { kind: "failed", message: "Stopped." }
+              ? { kind: "failed", message: STOPPED }
               : { ...written, kind: "refused", error: e.message },
           ),
       },
