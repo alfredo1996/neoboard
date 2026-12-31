@@ -24,6 +24,9 @@ import pino from "pino";
  *     driver's diagnostics are user data — node-pg's `detail` holds the
  *     failing row — and a connector's wrapped `originalError` keeps only its
  *     type and code. See `ERROR_FIELDS`.
+ *   - the parameters of a failed statement against the app's own database
+ *     (#2862), which drizzle writes into the error's message. The statement,
+ *     with its placeholders, stays. See `withoutStatementParams`.
  *
  * What it deliberately KEEPS, because a log you cannot debug with is worse
  * than no log at all:
@@ -187,6 +190,68 @@ export function redactString(text: string): string {
   return out;
 }
 
+const UNREADABLE = "[unreadable database error]";
+
+/** The error and its `cause` chain, each once. */
+function causeChain(error: unknown): object[] {
+  const chain = new Set<object>();
+  let next = error;
+  while (next !== null && typeof next === "object" && !chain.has(next)) {
+    chain.add(next);
+    next = (next as { cause?: unknown }).cause;
+  }
+  return [...chain];
+}
+
+/**
+ * drizzle's `DrizzleQueryError`, by its shape: its own statement text and
+ * parameter list. Not by its words, which a parameter can imitate.
+ */
+function isStatement(
+  value: object,
+): value is { query: string; params: unknown[]; message?: unknown } {
+  const { query, params } = value as { query?: unknown; params?: unknown };
+  return typeof query === "string" && Array.isArray(params);
+}
+
+/**
+ * True when a failed statement is the error or one of its causes: its words are
+ * for the log, never for a response. Fails closed.
+ */
+export function isFailedStatement(error: unknown): boolean {
+  try {
+    return causeChain(error).some(isStatement);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * `text` — the message or stack of `error` — without the parameters of any
+ * failed statement in it (#2862): each becomes `Failed query: <sql>`. The
+ * whole text is matched, so it also covers a wrapper that copied the message
+ * and the flattened text of a cause chain. Fails closed.
+ */
+export function withoutStatementParams(error: unknown, text: string): string {
+  try {
+    let out = text;
+    for (const failed of causeChain(error).filter(isStatement)) {
+      const clean = `Failed query: ${failed.query}`;
+      // As drizzle built it, which a stack keeps even when the message was
+      // rewritten later; then whatever the message says now.
+      const built = `${clean}\nparams: ${failed.params}`;
+      for (const said of [built, failed.message]) {
+        if (typeof said === "string" && said && said !== clean) {
+          out = out.split(said).join(clean);
+        }
+      }
+    }
+    return out;
+  } catch {
+    return UNREADABLE;
+  }
+}
+
 /**
  * Deep-copy `value` with every credential removed. Never mutates the input —
  * the same Error object is usually re-thrown to the caller and must not be
@@ -288,21 +353,45 @@ function typeOf(err: Error): string {
     : err.name;
 }
 
+/** Never throws: pino's `formatters.log` does not catch. */
 function serializeError(
   err: Error,
   path: Set<object>,
   anonymize: boolean,
 ): Record<string, unknown> {
+  try {
+    return errorFields(err, path, anonymize);
+  } catch {
+    // A getter that throws, or a frozen error, which pino's serializer marks.
+    return { type: "Error", message: UNREADABLE };
+  }
+}
+
+function errorFields(
+  err: Error,
+  path: Set<object>,
+  anonymize: boolean,
+): Record<string, unknown> {
   // pino flattens the `cause` chain into `message` and `stack`, so scrubbing
-  // those two covers arbitrarily deep causes.
+  // those two covers arbitrarily deep causes. It marks the error while it
+  // walks it, so a frozen one goes in as a copy.
   // ponytail: an AggregateError's children are dropped; walk them here the
   // day something logs one.
-  const serialized = pino.stdSerializers.err(err) as unknown as Record<
-    string,
-    unknown
-  >;
+  const serialized = pino.stdSerializers.err(
+    Object.isExtensible(err) ? err : extensible(err),
+  ) as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   serialized.type = typeOf(err);
+  // Before anything else touches the text: the match is exact.
+  for (const key of ["message", "stack"]) {
+    if (typeof serialized[key] === "string") {
+      serialized[key] = withoutStatementParams(err, serialized[key]);
+    }
+  }
+  // drizzle's error has no code of its own; its cause says which failure.
+  const failed = causeChain(err).find(isStatement) as
+    { cause?: { code?: unknown } } | undefined;
+  serialized.code ??= failed?.cause?.code;
   for (const key of ERROR_FIELDS) {
     if (serialized[key] !== undefined) {
       out[key] = walk(serialized[key], path, anonymize);
@@ -327,6 +416,14 @@ function serializeError(
     };
   }
   return out;
+}
+
+/** A copy of a frozen error that pino's serializer can mark. */
+function extensible(err: Error): Error {
+  return Object.create(
+    Object.getPrototypeOf(err),
+    Object.getOwnPropertyDescriptors(err),
+  ) as Error;
 }
 
 function redactEntries(

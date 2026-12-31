@@ -10,6 +10,7 @@ import { usableConnection } from "@/lib/db/connection-access";
 import { auditRequest } from "@/lib/audit/audit";
 import { sanitizeErrorMessage } from "@/lib/api/api-utils";
 import { apiLogger } from "@/lib/logger";
+import { isFailedStatement } from "@/lib/log-redact";
 import { classificationOf } from "@/lib/connector/connection-error-classifier";
 import { listDashboards } from "@/lib/dashboard/list-dashboards";
 import { listVisibleConnections } from "@/lib/connector/visible-connections";
@@ -69,6 +70,8 @@ function messageOf(error: unknown, connectionId?: string): string {
   if (error instanceof GroundingStructureUnavailableError) {
     return `The structure of connection ${connectionId} cannot be read`;
   }
+  // The app's own database: its message holds the parameters (#2862).
+  if (isFailedStatement(error)) return "Tool call failed";
   const raw = error instanceof Error ? error.message : "Query failed";
   return sanitizeErrorMessage(raw, "Tool call failed");
 }

@@ -395,6 +395,23 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
           return session;
         },
       },
+      logger: {
+        // Auth.js's own logger prints the cause's stack to the console, past
+        // the redactor: a failed lookup at sign-in showed its e-mail (#2862).
+        error(error) {
+          const cause = error.cause as
+            { err?: unknown; provider?: unknown } | undefined;
+          authLogger.error(
+            {
+              event: "auth_error",
+              authError: (error as { type?: string }).type ?? error.name,
+              provider: cause?.provider,
+              err: cause?.err ?? error,
+            },
+            "auth_error",
+          );
+        },
+      },
       events: {
         async signOut(message) {
           // NextAuth v5 signOut payload carries the token or session depending

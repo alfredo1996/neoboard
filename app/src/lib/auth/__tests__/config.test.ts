@@ -7,6 +7,9 @@ import {
   beforeEach,
   afterAll,
 } from "vitest";
+import { CallbackRouteError } from "@auth/core/errors";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { redactSecrets } from "@/lib/log-redact";
 
 // ---------------------------------------------------------------------------
 // vi.hoisted runs BEFORE vi.mock factories, so these are available there.
@@ -66,7 +69,11 @@ const {
     mockInsertValues,
     mockDeleteWhere,
     loggedEvents,
-    captured: { adapter: null as unknown, pages: null as unknown },
+    captured: {
+      adapter: null as unknown,
+      pages: null as unknown,
+      logger: null as null | { error: (e: Error) => void },
+    },
     mockUpdateSet: vi.fn(),
     sso: {
       claimMappings: null as null | { claimKey: string },
@@ -109,6 +116,7 @@ vi.mock("next-auth", () => ({
       callbacks.signIn = config.callbacks.signIn;
       captured.adapter = config.adapter;
       captured.pages = config.pages;
+      captured.logger = config.logger ?? null;
       events.signOut = config.events?.signOut ?? null;
       authorize.fn = config.providers[0].authorize;
     };
@@ -817,5 +825,35 @@ describe("Auth event logging", () => {
         { lt: "rs.expiresAt", value: new Date(1_000_000) },
       ]);
     });
+  });
+});
+
+describe("Auth.js errors (#2862)", () => {
+  it("go to the app's logger, not to the console with their parameters", () => {
+    const failed = new DrizzleQueryError(
+      "select $1",
+      ["planted.zq9@example.test"],
+      new Error("zq cause"),
+    );
+    const before = loggedEvents.length;
+    // How Auth.js builds it: the thrown error becomes `cause.err`.
+    const Wrapping = CallbackRouteError as unknown as new (
+      err: Error,
+      options: { provider: string },
+    ) => Error;
+    captured.logger?.error(new Wrapping(failed, { provider: "credentials" }));
+    captured.logger?.error(new CallbackRouteError("no inner error"));
+    const [withCause, without] = loggedEvents.slice(before);
+    const out = JSON.stringify(redactSecrets(withCause.obj));
+    expect(out).not.toContain("planted.zq9");
+    expect(out).toContain("Failed query: select $1");
+    expect(withCause.obj).toMatchObject({
+      event: "auth_error",
+      authError: "CallbackRouteError",
+      provider: "credentials",
+    });
+    expect(JSON.stringify(redactSecrets(without.obj))).toContain(
+      "no inner error",
+    );
   });
 });

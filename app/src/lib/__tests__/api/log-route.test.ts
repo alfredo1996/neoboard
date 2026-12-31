@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { logRoute } from "@/lib/api/log-route";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { metricsRegistry, resetMetrics } from "@/lib/metrics";
 
 type LogRecord = {
@@ -146,4 +147,24 @@ describe("logRoute", () => {
       'neoboard_http_requests_total{route="query",method="POST",status="429"} 1',
     );
   });
+
+  it.each(["test", "production"])(
+    "logs an escaped database error without its parameters (%s) (#2862)",
+    async (env) => {
+      vi.stubEnv("NODE_ENV", env);
+      const err = new DrizzleQueryError(
+        "select $1",
+        ["planted.zq9@example.test"],
+        new Error("zq cause"),
+      );
+      const req = makeRequest("POST", "http://localhost/api/query");
+      await expect(
+        logRoute(req, "query", () => Promise.reject(err)),
+      ).rejects.toBe(err);
+      const out = JSON.stringify(logged);
+      expect(out).not.toContain("planted.zq9");
+      expect(out).toContain("Failed query: select $1");
+      vi.unstubAllEnvs();
+    },
+  );
 });

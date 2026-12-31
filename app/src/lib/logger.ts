@@ -1,6 +1,11 @@
 import pino from "pino";
 import { anonymizeLogRecord } from "./log-anonymizer";
-import { redactSecrets, redactString, scrubQuotedValues } from "./log-redact";
+import {
+  redactSecrets,
+  redactString,
+  scrubQuotedValues,
+  withoutStatementParams,
+} from "./log-redact";
 import { buildTransport } from "./logger-transports";
 import { getSetting, onSettingsChange } from "./settings/core";
 
@@ -107,7 +112,9 @@ export function buildOptions(): pino.LoggerOptions {
             ? first
             : record?.err;
         if (args.length === 1 && err instanceof Error) {
-          const message = redactString(err.message);
+          const message = redactString(
+            withoutStatementParams(err, err.message),
+          );
           args[1] = LOG_ANONYMIZE ? scrubQuotedValues(message) : message;
         }
         if (LOG_ANONYMIZE) {

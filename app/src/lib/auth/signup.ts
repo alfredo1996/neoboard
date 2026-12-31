@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { authLogger } from "@/lib/logger";
 import { users } from "@/lib/db/schema";
 import { signupRateLimiter } from "@/lib/crypto/rate-limiter";
 import { newPasswordSchema } from "@/lib/auth/password-schema";
@@ -91,32 +92,42 @@ export async function signup(formData: FormData): Promise<SignupResult> {
 
   const passwordHash = await bcrypt.hash(password, 12);
 
-  return db.transaction(async (tx) => {
-    const tenantId = resolveTenantId();
-    const existing = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
-      .limit(1);
+  // Caught here: Next prints an error a server action throws, with the values
+  // of the failed statement, e-mail and password hash included (#2862).
+  try {
+    return await db.transaction(async (tx) => {
+      const tenantId = resolveTenantId();
+      const existing = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.email, email), eq(users.tenantId, tenantId)))
+        .limit(1);
 
-    if (existing.length > 0) {
-      return {
-        success: false as const,
-        error: "An account with this email already exists",
-      };
-    }
-
-    // Re-check inside the transaction to close the TOCTOU window for admin bootstrap
-    if (role === "admin") {
-      const anyUser = await tx.select({ id: users.id }).from(users).limit(1);
-      if (anyUser.length > 0) {
-        return { success: false as const, error: "Admin already bootstrapped" };
+      if (existing.length > 0) {
+        return {
+          success: false as const,
+          error: "An account with this email already exists",
+        };
       }
-    }
 
-    await tx
-      .insert(users)
-      .values({ name, email, passwordHash, role, tenantId });
-    return { success: true as const };
-  });
+      // Re-check inside the transaction to close the TOCTOU window for admin bootstrap
+      if (role === "admin") {
+        const anyUser = await tx.select({ id: users.id }).from(users).limit(1);
+        if (anyUser.length > 0) {
+          return {
+            success: false as const,
+            error: "Admin already bootstrapped",
+          };
+        }
+      }
+
+      await tx
+        .insert(users)
+        .values({ name, email, passwordHash, role, tenantId });
+      return { success: true as const };
+    });
+  } catch (err) {
+    authLogger.error({ event: "signup_failed", err }, "signup_failed");
+    return { success: false, error: "Sign-up failed. Please try again." };
+  }
 }

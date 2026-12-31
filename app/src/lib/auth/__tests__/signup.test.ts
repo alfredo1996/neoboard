@@ -208,6 +208,19 @@ describe("signup", () => {
     expect(res.success).toBe(true);
   });
 
+  it("answers a failed insert itself, so Next never prints it (#2862)", async () => {
+    process.env.REGISTRATION_ENABLED = "true";
+    mockDb.select.mockReturnValueOnce(makeSelectChain([{ id: "u1" }]));
+    mockDb.transaction.mockRejectedValueOnce(new Error("zq insert failed"));
+    const res = await signup(
+      makeForm({ name: "Bob", email: "bob@b.com", password: "bobpass12" }),
+    );
+    expect(res).toEqual({
+      success: false,
+      error: "Sign-up failed. Please try again.",
+    });
+  });
+
   it("returns error when email is already taken", async () => {
     process.env.REGISTRATION_ENABLED = "true";
     mockDb.select.mockReturnValueOnce(makeSelectChain([{ id: "u1" }])); // areUsersEmpty → false
