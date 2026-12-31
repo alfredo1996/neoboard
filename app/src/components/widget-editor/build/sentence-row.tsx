@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button, Input } from "@neoboard/components";
-import { DESCRIBE_HELP } from "../describe-row";
 import {
   DescribeError,
   fillPicks,
@@ -15,6 +14,10 @@ import {
   type Misfit,
 } from "@/hooks/use-generate-query";
 import type { MisfitReason } from "@/lib/ai/fill-picks";
+
+/** What a sentence sends (#2663). */
+export const DESCRIBE_HELP =
+  "Sends your sentence and this connection's model (names and descriptions, no data) to the workspace's AI provider.";
 
 /** Why Build cannot say it, in its own words: the provider's are never shown. */
 const REASONS: Record<MisfitReason, string> = {

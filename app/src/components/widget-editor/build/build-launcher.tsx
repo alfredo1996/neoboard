@@ -3,7 +3,6 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { Button } from "@neoboard/components";
-import { OVERRIDE_ID } from "../describe-row";
 import { canBuildFor, type Selector } from "@/lib/query-builder/build-state";
 
 // The window carries the graph, the preview chart and the plugin registry: it
@@ -12,6 +11,12 @@ const BuildWindow = dynamic(
   () => import("./build-window").then((m) => ({ default: m.BuildWindow })),
   { ssr: false },
 );
+
+// Hidden since the editor chat (#2845): nothing renders this button. The
+// window, and the picks saved in widgets, stay until the chat has proven itself.
+
+/** The note the editor shows when the widget runs on another database. */
+const OVERRIDE_ID = "describe-override-note";
 
 export interface BuildLauncherProps {
   readonly connectionId: string;

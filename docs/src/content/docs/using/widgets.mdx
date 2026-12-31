@@ -9,17 +9,17 @@ Widgets are the building blocks of dashboards. Each widget runs a query and disp
 
 ## Widget Types
 
-| Type | What it shows | Expected data |
-|------|--------------|---------------|
-| Bar Chart | Vertical or horizontal bars | Rows with a category column and a value column |
-| Line Chart | Time series and trend lines | Rows with an x-axis column and one or more y-axis columns |
-| Pie Chart | Proportional slices | Rows with a label column and a value column |
-| Single Value | One large number (KPI) | A single row with one column |
-| Table | Sortable, paginated data grid | Any tabular result |
-| Graph | Nodes and relationships (Neo4j) | Graph data (nodes and edges) |
-| Map | Geographic markers on a map | Rows with latitude and longitude columns |
-| JSON Viewer | Collapsible JSON tree | Any query result |
-| Form | Input fields that run a write query | User-defined form fields |
+| Type         | What it shows                       | Expected data                                             |
+| ------------ | ----------------------------------- | --------------------------------------------------------- |
+| Bar Chart    | Vertical or horizontal bars         | Rows with a category column and a value column            |
+| Line Chart   | Time series and trend lines         | Rows with an x-axis column and one or more y-axis columns |
+| Pie Chart    | Proportional slices                 | Rows with a label column and a value column               |
+| Single Value | One large number (KPI)              | A single row with one column                              |
+| Table        | Sortable, paginated data grid       | Any tabular result                                        |
+| Graph        | Nodes and relationships (Neo4j)     | Graph data (nodes and edges)                              |
+| Map          | Geographic markers on a map         | Rows with latitude and longitude columns                  |
+| JSON Viewer  | Collapsible JSON tree               | Any query result                                          |
+| Form         | Input fields that run a write query | User-defined form fields                                  |
 
 ## How to Create a Widget
 
@@ -33,45 +33,22 @@ The widget editor walks you through five steps:
 
 Click **Run** at any point to preview the result before saving.
 
-### Describe a chart
+### Ask for a chart
 
-When an admin has saved an AI provider under **Settings → AI provider**, the **Query** step has a **Describe** row above the editor. Write one sentence ("Movies per release year since 1990"), press **Write query** or Enter, and the provider writes a query into the editor. The query does not run by itself: read it, then press **Run** (or Cmd/Ctrl+Enter) to see the result. Once you edit the text, the preview follows your edits as it does for any query you type.
+When an admin has saved an AI provider under **Settings → AI provider**, the **Query** step has two tabs, **Ask AI** and **Write query**. Without one there are no tabs and nothing in the editor uses AI.
 
-- It sends your sentence, the chart's shape hint and the connection's model (entity, relationship and property names, types, descriptions and joins; hidden terms are left out) to the workspace's AI provider. It never sends rows, values, credentials or the query already in the editor.
-- A query already in the editor is replaced. **Restore previous query**, in the note under the editor, puts it back, one step, while the editor is open. The note also lists the model terms found in the new query.
-- When the answer is not exactly one query, or the connection's model is too large for one request, the row says so and the editor is left as it was.
-- Each description is limited to 500 characters, and a user can describe 10 charts per minute.
-- There is no Describe row on a Form widget: it only writes read queries.
+On **Ask AI**, ask in your own words ("How many movies came out each year?"). The AI writes one read-only query, NeoBoard runs it, and the chart is drawn: there is nothing else to press. Then keep asking for changes ("only since 1995"). The reply says in one line what the query returns, how many rows came back, which filters it reads and which names of the [model](/using/model) it uses; **Query** opens the text, and **Edit this query** takes you to **Write query**. **Restore previous query** puts back the query and chart type that were there before that answer.
 
-### Build a query
-
-**Build…**, beside **Write query**, writes the query from picks. You make them by hand, or let [a sentence fill them](#fill-the-picks-from-a-sentence). By hand it needs no AI provider, and nothing leaves NeoBoard. The connector writes the text, in its own query language.
-
-1. **Pick a path.** The connection's [model](/using/model) is drawn as a map. Click an entity to start, then up to three relationships to follow. The **Start** and **Then follow** lists under the map do the same from the keyboard.
-2. **Pick what the chart shows.** **Show** is a list of fields, one measure, or a measure by a group. **Where** takes up to three filters, and **Sort** sets the order and the number of rows. A graph widget shows the path itself.
-3. **Check the chart.** It draws beside your picks as you make them, on up to 25 rows. **Show the query** reveals the text.
-4. Press **Use this query**. The text goes into the editor, and nothing runs there until you press **Run**. **Cancel** changes nothing.
-
-- A filter compares a field with a value you type or with one of the dashboard's selectors. The button beside the value field switches between the two. Changing the field clears the value.
-- **Typed values.** A number takes a point for decimals (`7.5`, no comma). A text is compared exactly, capitals included, unless the database itself ignores them for that column. A date is picked from a calendar, and true or false from a list. The value is written into the query, so it stays what you typed when the query is saved.
-- **Selectors.** Only selectors that send a value the field can hold are offered; the line below says which are not, and why. While a selector is empty the chart waits for it, or runs unfiltered if the selector has [Empty means no filter](/using/parameters#empty-means-no-filter) on. A date selector by month or by year is not offered, as it sends no day. A filter whose selector is no longer on the dashboard counts as unfinished.
-- **Dates count by whole day,** typed or from a selector: `=` takes every time on that day, `≤` includes all of it and `>` starts the next day. A field that carries a time zone uses the database session's zone. A row with no value matches no filter, `≠` included.
-- **Use this query** waits until every filter is complete or removed; the line under the filter says what is missing. Until then the chart shows the rows without it.
-- If the editor holds a query you typed, the button reads **Replace my query**. **Restore the query from before**, in the note under the editor, puts it back.
-- Your picks are saved with the widget: open **Build…** again to change one.
-- Hidden terms are not on the map. On a SQL connection a relationship is a foreign key, named after its column.
-- **Build…** is there for bar, line, pie, table, single value and graph widgets, on a connector that can write queries from picks. It works on the connection's default database: on a widget with its own **Database** it is greyed, with the reason.
-
-### Fill the picks from a sentence
-
-With an [AI provider](/using/widgets#describe-a-chart) saved, the window has a field at the top. Type what the chart should show and press **Fill the picks**. The sentence replaces all the picks, and the chart draws; **Bring back my picks** restores the ones you last made or changed by hand. Check the picks, then press **Use this query** as usual.
-
-- **What is sent:** your sentence and the connection's model (names and descriptions, no data), the same as Describe sends. The answer is taken only as picks that name visible terms of the model. It never writes a query.
-- **The limit** of 10 sentences a minute per user is shared with Describe.
-- **A sentence that does not fit** changes nothing: the window names the part and the reason, for example "either this or that", part of a text, or a date relative to today. **Write it as a query** sends the same sentence to Describe and puts the query in the editor, where nothing runs until you press **Run**.
-- **Rows:** a sentence that names no number takes up to 1,000 rows. Picks made by hand start at 10, or 50 for a graph, and until you press **Use this query** the 1,000 do not follow to another start entity or past **Clear**. After that the number is saved like one you picked yourself.
-- **"Chosen by the AI, check it"** appears under a filter whose value is not written in your sentence as it is compared, capitals included, such as a stored code. It goes away when you change that filter's field or value, and it is not saved with the widget.
-- Use a model at the level of Claude Sonnet. In our trial a smaller one gave wrong rows more often.
+- **The chart type.** A type you picked is kept while the rows fit it. In a question that starts a new query the AI is told to use it: change the type with the chart type picker. In a follow-up you can also ask for another. A type you pick while a question is running is kept too, unless you had already picked that same one before asking. With none picked, the AI chooses one, and **Drawn as** offers the others the same rows can feed. Chart settings (colours, titles, legends) are changed in the **Style** tab, and the chat says so.
+- **What is sent:** your words, the query in the editor as written (your own edits and any value typed in it included), the names of the dashboard's filters and of the parameters its click actions and that query use, and the connection's model (entity, relationship and property names, types, descriptions and joins; hidden terms are left out). NeoBoard never adds rows, the filters' current values, credentials or earlier messages; a value you type in your words, in the query or in the model's descriptions goes with that text.
+- **Filters** are used by name. In the Widget Library, which has no dashboard, those are the `$param_` names already in the query.
+- The query runs as any preview does: read-only, under the connection's time limit, on up to 1,000 rows.
+- **When it cannot,** nothing changes: the model has nothing for the question, the answer cannot be used, the database refuses the query (its error is shown and is not sent to the AI), or the provider fails.
+- **The editor and the chart are also left alone** while a filter in the query has no value, when the query returns no rows, and when you changed the query while the AI was working. The reply shows the AI's query, and **Edit this query** puts it in the editor.
+- The conversation is not saved. A widget saves its query and chart type, and a saved widget opens on **Ask AI** with a new conversation that starts from its query.
+- A question is at most 500 characters, and a user can ask 10 a minute.
+- The chat works on the connection's default database, not on a widget with its own **Database**, and not on a model too large to send in one request. It is not there for form, filter, markdown and web page widgets, and does not write Gantt, choropleth or radar charts yet. **Write query** works in all these cases.
+- The chat was tried with Claude Haiku and Claude Sonnet; other models are untried.
 
 ## Card Options
 
@@ -84,15 +61,15 @@ The **Style** section of every widget starts with a **Card** group:
 
 Parameter widgets collect user input and pass it to other widgets' queries. They do not display data themselves.
 
-| Parameter type | Input control | Value produced |
-|---------------|---------------|----------------|
-| Select | Dropdown (populated by a seed query) | Single string |
-| Multi-select | Dropdown with **Allow multiple selections** ticked | Array of strings |
-| Freetext | Free-text input | String |
-| Date | **Date Picker**, mode Single Date | ISO date string |
-| Date Range | **Date Picker**, mode Date Range | `$param_<name>_from` and `$param_<name>_to` |
-| Relative Date | **Date Picker**, mode Relative Date (Today, Last 7 days, ...) | `$param_<name>_from` and `$param_<name>_to` |
-| Number Range | Dual-handle slider with a min, max and step | `$param_<name>_min` and `$param_<name>_max` |
+| Parameter type | Input control                                                 | Value produced                              |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------- |
+| Select         | Dropdown (populated by a seed query)                          | Single string                               |
+| Multi-select   | Dropdown with **Allow multiple selections** ticked            | Array of strings                            |
+| Freetext       | Free-text input                                               | String                                      |
+| Date           | **Date Picker**, mode Single Date                             | ISO date string                             |
+| Date Range     | **Date Picker**, mode Date Range                              | `$param_<name>_from` and `$param_<name>_to` |
+| Relative Date  | **Date Picker**, mode Relative Date (Today, Last 7 days, ...) | `$param_<name>_from` and `$param_<name>_to` |
+| Number Range   | Dual-handle slider with a min, max and step                   | `$param_<name>_min` and `$param_<name>_max` |
 
 Other widgets reference parameter values with `$param_name` in their queries. See [Parameters](/using/parameters) for details.
 

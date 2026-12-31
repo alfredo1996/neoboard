@@ -83,6 +83,8 @@ export interface QueryEditorProps {
    * on screen (#2388).
    */
   showRun?: boolean;
+  /** Take focus once built: the editor loads late, so no caller can do it. */
+  autoFocus?: boolean;
   /** Extra controls in the toolbar, after the language: one toolbar, which wraps (#2388). */
   toolbar?: React.ReactNode;
 }
@@ -284,6 +286,7 @@ function QueryEditor({
   parameters,
   "aria-label": ariaLabel = "Query editor",
   "aria-labelledby": ariaLabelledby,
+  autoFocus = false,
   showRun = true,
   toolbar,
 }: QueryEditorProps) {
@@ -346,6 +349,7 @@ function QueryEditor({
   React.useEffect(() => {
     parametersRef.current = parameters;
   }, [parameters]);
+  const autoFocusRef = React.useRef(autoFocus);
   const schemaRef = React.useRef(schema);
   const placeholderRef = React.useRef(placeholder);
   const nameAttrs = (): Record<string, string> =>
@@ -541,6 +545,7 @@ function QueryEditor({
         extensions,
       });
       viewRef.current = new EditorView({ state, parent: containerRef.current });
+      if (autoFocusRef.current) viewRef.current.focus();
 
       // If the schema arrived while we were awaiting imports, reconfigure now.
       if (schemaRef.current !== initialSchema) {

@@ -10,7 +10,6 @@ import React, {
   useRef,
 } from "react";
 import { useQueryExecution } from "@/hooks/use-query-execution";
-import { collectSelectors } from "@/lib/query-builder/selectors";
 import { useSettledData } from "@/hooks/use-settled-data";
 import {
   allReferencedParamsReady,
@@ -28,6 +27,7 @@ import {
   collectParameterNames,
   findParameterCollisions,
   aggregateClickActionParamNames,
+  clickParameterNames,
 } from "@/lib/parameter/collect-parameter-names";
 import { seedRowToOption } from "@/lib/parameter/seed-option";
 import { AlertTriangle, Info, FlaskConical } from "lucide-react";
@@ -70,7 +70,9 @@ import {
   chartSupportsCardBackground,
   getChartConfig,
 } from "@/lib/plugin/chart-helpers";
-import { fittingChartTypes } from "@/lib/plugin/fitting-chart-types";
+import { drawnAs, fittingChartTypes } from "@/lib/plugin/fitting-chart-types";
+import { chatWrites } from "@/lib/ai/generate-query";
+import { collectSelectors, filterNames } from "@/lib/query-builder/selectors";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { parseCardBackground } from "@neoboard/components/card-background";
 import { cn } from "@/lib/utils";
@@ -82,6 +84,12 @@ import {
 } from "./widget-editor/chart-type-selector";
 import { useBuildWidgetForSave } from "./widget-editor/use-widget-save";
 import { QueryEditorPanel } from "./widget-editor/query-editor-panel";
+import { AskAi } from "./widget-editor/ask-ai";
+import { CHAT_ROW_LIMIT, useAskAi } from "./widget-editor/use-ask-ai";
+import {
+  tooLargeMessage,
+  useDescribeAvailable,
+} from "@/hooks/use-generate-query";
 import { ModelPane, PaneTabs, type PaneView } from "./widget-editor/model-pane";
 import { FormFieldsEditor } from "./widget-editor/form-fields-editor";
 import { ParameterConfigSection } from "./widget-editor/parameter-config-section";
@@ -556,22 +564,18 @@ export function WidgetEditorModal({
   );
 
   // ── The types the result can feed (#2847) ───────────────────────────
-  const resultData = settledPreview?.data ?? initialPreviewData?.data;
   const fitsFor = useCallback(
     (rows: unknown) =>
       fittingChartTypes(rows, getChartConfig, compatibleChartTypes),
     [compatibleChartTypes],
   );
-  const fits = useMemo(
-    () => (previewQuery.isError ? [] : fitsFor(resultData)),
-    [fitsFor, resultData, previewQuery.isError],
-  );
   // Until the person picks a type, each result sets the best one.
   const followResult = useCallback(
     (rows: unknown) => {
       const s = useWidgetEditorStore.getState();
-      // No query: a result left from the widget edited before this one.
-      if (!s.typeNotPicked || !s.query.trim()) return;
+      // No query: a result left from the widget edited before this one. The
+      // chat's own query keeps the type its answer was given (#2845).
+      if (!s.typeNotPicked || !s.query.trim() || s.query === s.aiQuery) return;
       const [best] = fitsFor(rows);
       if (!best) return;
       // Not setChartType: it switches off click action and styling, which a
@@ -587,13 +591,6 @@ export function WidgetEditorModal({
     },
     [fitsFor],
   );
-  // Before paint, so the preview never draws the new rows as the old type.
-  // Also when a query comes back: its result may have landed while the editor
-  // was empty, and retyping it does not run it again.
-  const queryEmpty = !query.trim();
-  useLayoutEffect(() => {
-    followResult(resultData);
-  }, [followResult, resultData, queryEmpty]);
   const pickChartType = useCallback(
     (t: string) => {
       const s = useWidgetEditorStore.getState();
@@ -652,24 +649,65 @@ export function WidgetEditorModal({
     [layout],
   );
 
-  const { handlePreview, saveStatus } = useAutoPreview({
+  const { handlePreview, saveStatus, buildRunInput, adoptRun } = useAutoPreview(
+    {
+      open,
+      mode,
+      connectionId,
+      // A library template stores no database, so its preview runs on the default.
+      database: isLabMode ? undefined : database,
+      query,
+      chartType,
+      allParamValues,
+      initialPreviewData,
+      initialPreviewQuery: widget?.query,
+      initialPreviewDatabase: widget?.database,
+      previewQuery,
+      buildWidgetForSave,
+      onSave,
+      onOpenChange,
+      onResult: followResult,
+    },
+  );
+
+  // ── The chat (#2845) ────────────────────────────────────────────────
+  const askView = useWidgetEditorStore((s) => s.askView);
+  const setAskView = useWidgetEditorStore((s) => s.setAskView);
+  const chatFilters = useMemo(
+    () => [...filterNames(dashboardSelectors), ...clickParameterNames(layout)],
+    [dashboardSelectors, layout],
+  );
+  const chat = useAskAi({
     open,
-    mode,
     connectionId,
-    // A library template stores no database, so its preview runs on the default.
-    database: isLabMode ? undefined : database,
-    query,
-    chartType,
-    allParamValues,
-    initialPreviewData,
-    initialPreviewQuery: widget?.query,
-    initialPreviewDatabase: widget?.database,
-    previewQuery,
-    buildWidgetForSave,
-    onSave,
-    onOpenChange,
-    onResult: followResult,
+    database: effectiveDatabase,
+    filters: chatFilters,
+    paramValues: allParamValues,
+    feedable: compatibleChartTypes,
+    buildRunInput,
+    adoptRun,
   });
+  // With only the chat's query out, the preview's Stop is the chat's (#2845).
+  const stopsChat = chat.running && !previewQuery.isPending;
+  // The preview shows the newer of its own run and the chat's: a query the
+  // chat's run was refused leaves the chart on screen.
+  const chatShown =
+    chat.result && chat.result.at > (previewQuery.submittedAt || 0)
+      ? chat.result
+      : undefined;
+  const resultData =
+    chatShown?.data ?? settledPreview?.data ?? initialPreviewData?.data;
+  const fits = useMemo(
+    () => (previewQuery.isError && !chatShown ? [] : fitsFor(resultData)),
+    [fitsFor, resultData, previewQuery.isError, chatShown],
+  );
+  // Before paint, so the preview never draws the new rows as the old type.
+  // Also when a query comes back: its result may have landed while the editor
+  // was empty, and retyping it does not run it again.
+  const queryEmpty = !query.trim();
+  useLayoutEffect(() => {
+    followResult(resultData);
+  }, [followResult, resultData, queryEmpty]);
 
   // Derive available fields from preview query results
   const availableFields = useMemo(() => {
@@ -733,8 +771,70 @@ export function WidgetEditorModal({
   /** #1374 — the maximize toggle lives in the query editor's header, and these
    *  widget types don't render one. Honouring the request anyway would strand
    *  the user in a one-column layout with no preview and no way back. */
+  // With no provider saved, nothing AI is shown (#2845).
+  const { data: aiSaved } = useDescribeAvailable(
+    open && !isParamSelect && !isContentOnly && !isForm,
+  );
+  const aiOn = !!aiSaved && !isForm;
+  const asking = aiOn && askView === "ask";
   const editorMaximized =
-    editorMaximizedRequested && !isParamSelect && !isContentOnly;
+    editorMaximizedRequested && !isParamSelect && !isContentOnly && !asking;
+
+  const blockedReason = () => {
+    if (!connectionId) return "Choose a connection first.";
+    if (effectiveDatabase) {
+      return `The AI reads the Model of the connection’s default database, and this widget runs on “${effectiveDatabase}”. Clear Database to ask, or write the query yourself.`;
+    }
+    if (!chatWrites(chartType as ChartType)) {
+      const { label } = getChartTypeMeta(chartType as ChartType);
+      return `The AI cannot write a query for this chart type (${label}) yet. Write the query yourself, or pick another chart type.`;
+    }
+    // The server says whether this Model is too large to send.
+    const terms = ontology?.tooLargeTerms;
+    return terms ? tooLargeMessage(terms) : undefined;
+  };
+  // "Drawn as" stands for the last reply while its query is the editor's.
+  const lastReply = chat.turns.at(-1)?.reply;
+  const drawn =
+    lastReply?.kind === "drawn" &&
+    lastReply.rows > 0 &&
+    query === lastReply.query
+      ? drawnAs(
+          resultData,
+          lastReply.chart,
+          getChartConfig,
+          compatibleChartTypes,
+        )
+      : [];
+  // The chart goes back with the query: its own run, shown again.
+  function restoreQuery(id: number) {
+    useWidgetEditorStore.getState().restoreChatQuery(id);
+    chat.clearResult();
+    const input = buildRunInput(useWidgetEditorStore.getState().query);
+    if (!input) return;
+    adoptRun(input);
+    // The chat's row cap, as the answer it replaces ran.
+    previewQuery.mutate({ ...input, rowLimit: CHAT_ROW_LIMIT });
+  }
+  const askAi = aiOn ? (
+    <AskAi
+      turns={chat.turns}
+      hasQuery={!!query.trim()}
+      blocked={blockedReason()}
+      drawn={drawn}
+      chartType={chartType}
+      // Under the Library's template fields: bring the chat into view.
+      reveal={isLabMode && !!connectionId}
+      onSend={chat.ask}
+      onStop={chat.stop}
+      onAskAgain={chat.askAgain}
+      onEdit={(id, text) =>
+        useWidgetEditorStore.getState().editChatQuery(id, text)
+      }
+      onRestore={restoreQuery}
+      onPickType={pickChartType}
+    />
+  ) : undefined;
 
   /** #1693 — the model pane needs a connection, the Data section and a split. */
   const canBrowseModel =
@@ -928,6 +1028,8 @@ export function WidgetEditorModal({
       ? [
           {
             name: "Query" as const,
+            // The chat's conversation takes what the pane has left.
+            fill: asking,
             render: () => (
               <>
                 {/* Connector-changed warning */}
@@ -947,6 +1049,7 @@ export function WidgetEditorModal({
                 {hasQuery && (
                   <QueryEditorPanel
                     onRun={isForm ? undefined : runPreview}
+                    ask={askAi}
                     editorRef={editorRef}
                     onOpenModel={() => {
                       setEditorMaximizedRequested(false);
@@ -955,13 +1058,6 @@ export function WidgetEditorModal({
                     modelShown={showModel}
                     editorLanguage={editorLanguage}
                     database={effectiveDatabase}
-                    build={{
-                      supported: !!connectors?.find(
-                        (c) => c.type === selectedConnection?.type,
-                      )?.supportsQueryBuilder,
-                      connectionName: selectedConnection?.name ?? "",
-                      selectors: dashboardSelectors,
-                    }}
                     running={previewQuery.isPending}
                     onStop={previewQuery.stop}
                     stoppable={stoppable}
@@ -971,7 +1067,8 @@ export function WidgetEditorModal({
                     }
                   />
                 )}
-                {!isForm && (
+                {/* On Ask AI the reply's "Drawn as" stands in its place. */}
+                {!isForm && !asking && (
                   <ChoiceChips
                     label="Fits this result"
                     options={fits.map((type) => {
@@ -1222,7 +1319,18 @@ export function WidgetEditorModal({
                   connectionId={connectionId}
                   database={effectiveDatabase}
                   language={editorLanguage}
-                  onInsert={(text) => editorRef.current?.insert(text)}
+                  onInsert={(text) => {
+                    if (!asking) {
+                      editorRef.current?.insert(text);
+                      return;
+                    }
+                    // No editor on Ask AI, so no cursor: the name goes last.
+                    const gap = /(^|\s)$/.test(query) ? "" : " ";
+                    useWidgetEditorStore
+                      .getState()
+                      .setQuery(`${query}${gap}${text}`);
+                    setAskView("write");
+                  }}
                   onRun={isForm ? undefined : runPreview}
                   runDisabled={!query.trim()}
                   tabs={paneTabs}
@@ -1257,17 +1365,17 @@ export function WidgetEditorModal({
                   formFields={formFields}
                   previewRef={previewRef}
                   previewQuery={{
-                    isPending: previewQuery.isPending,
-                    isError: previewQuery.isError,
-                    error: previewQuery.error,
-                    data: previewQuery.data,
+                    isPending: previewQuery.isPending || chat.running,
+                    isError: !chatShown && previewQuery.isError,
+                    error: chatShown ? null : previewQuery.error,
+                    data: chatShown ?? previewQuery.data,
                     submittedAt: previewQuery.submittedAt,
                   }}
                   initialPreviewData={initialPreviewData}
                   onRunPreview={handlePreview}
-                  onStopPreview={previewQuery.stop}
-                  stoppable={stoppable}
-                  stopped={previewQuery.isStopped}
+                  onStopPreview={stopsChat ? chat.stop : previewQuery.stop}
+                  stoppable={stopsChat ? chat.stoppable : stoppable}
+                  stopped={!chatShown && previewQuery.isStopped}
                   waitingForParams={previewWaitingForParams}
                 />
               )}

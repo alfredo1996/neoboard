@@ -20,25 +20,28 @@ export function LabMetadataForm() {
           placeholder="My chart template"
         />
       </Field>
-      <Field label="Description" optional id="lab-template-desc">
-        <Input
-          value={labDescription}
-          onChange={(e) => setLabDescription(e.target.value)}
-          placeholder="What does this template do?"
-        />
-      </Field>
-      <Field
-        label="Tags"
-        optional
-        help="Comma-separated."
-        id="lab-template-tags"
-      >
-        <Input
-          value={labTagsInput}
-          onChange={(e) => setLabTagsInput(e.target.value)}
-          placeholder="e.g. sales, monitoring, kpi"
-        />
-      </Field>
+      {/* Side by side, so the chat under them stays on screen (#2845). */}
+      <div className="grid grid-cols-2 items-start gap-3">
+        <Field label="Description" optional id="lab-template-desc">
+          <Input
+            value={labDescription}
+            onChange={(e) => setLabDescription(e.target.value)}
+            placeholder="What does this template do?"
+          />
+        </Field>
+        <Field
+          label="Tags"
+          optional
+          help="Comma-separated."
+          id="lab-template-tags"
+        >
+          <Input
+            value={labTagsInput}
+            onChange={(e) => setLabTagsInput(e.target.value)}
+            placeholder="e.g. sales, monitoring, kpi"
+          />
+        </Field>
+      </div>
     </div>
   );
 }

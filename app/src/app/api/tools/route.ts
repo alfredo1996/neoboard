@@ -18,12 +18,12 @@ import {
   fieldErrorResponse,
   findToolConnection,
   findToolTemplate,
-  isUniqueViolation,
   pruneParams,
   takenMessage,
   toolDescriptionSchema,
   toolParamsSchema,
 } from "@/lib/mcp/tool-admin";
+import { isUniqueViolation } from "@/lib/db/unique-violation";
 import { TOOL_PREFIX, queryParamNames } from "@/lib/mcp/tool-params";
 
 const createToolSchema = z.object({
