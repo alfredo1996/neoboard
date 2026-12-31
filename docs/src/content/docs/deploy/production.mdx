@@ -58,7 +58,7 @@ Connect to it from NeoBoard with the URI `neo4j://neo4j:7687`.
 Two paths:
 
 - **Bootstrap token** (recommended for production): step 1 already wrote `ADMIN_BOOTSTRAP_TOKEN`. Read it with `grep ADMIN_BOOTSTRAP_TOKEN docker/.env.production.local` and use it on the `/signup` page.
-- **Bootstrap admin env vars** (dev/demo convenience): set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` before first boot and the admin account is created automatically.
+- **Bootstrap admin env vars** (dev/demo convenience): set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` before first boot and the admin account is created automatically. It can also [create a connection and import dashboards](/deploy/configuration#first-connection-and-dashboards).
 
 ### 4. Verify
 

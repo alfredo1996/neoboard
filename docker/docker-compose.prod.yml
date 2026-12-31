@@ -50,6 +50,18 @@ services:
       TENANT_ID: ${TENANT_ID:-default}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # ── First connection and dashboards (#2692): read once, on an empty
+      # database, with BOOTSTRAP_ADMIN_* above. The folder is a path inside the
+      # container, so mount it (see the configuration docs page). Remove the
+      # password after the first start.
+      BOOTSTRAP_CONNECTION_TYPE: ${BOOTSTRAP_CONNECTION_TYPE:-}
+      BOOTSTRAP_CONNECTION_NAME: ${BOOTSTRAP_CONNECTION_NAME:-}
+      BOOTSTRAP_CONNECTION_URI: ${BOOTSTRAP_CONNECTION_URI:-}
+      BOOTSTRAP_CONNECTION_USERNAME: ${BOOTSTRAP_CONNECTION_USERNAME:-}
+      BOOTSTRAP_CONNECTION_PASSWORD: ${BOOTSTRAP_CONNECTION_PASSWORD:-}
+      BOOTSTRAP_CONNECTION_DATABASE: ${BOOTSTRAP_CONNECTION_DATABASE:-}
+      BOOTSTRAP_DASHBOARDS_DIR: ${BOOTSTRAP_DASHBOARDS_DIR:-}
+      BOOTSTRAP_DASHBOARDS_PUBLIC: ${BOOTSTRAP_DASHBOARDS_PUBLIC:-}
       # ── Security ──
       # HTTPS redirect is ON by default in production. Set to "false" only
       # when TLS terminates upstream without forwarding X-Forwarded-Proto.

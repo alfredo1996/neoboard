@@ -71,6 +71,53 @@ Startup validation fails fast if any of these is missing or malformed — you ge
 | `ADMIN_BOOTSTRAP_TOKEN` | One-time token for creating the first admin via `/signup` | unset |
 | `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | Create the first admin automatically on first boot (dev/demo convenience). The email also keeps password sign-in under [Enforce SSO](/security/sso#enforce-sso) | unset |
 
+### First connection and dashboards
+
+A first start can also create a connection and import a folder of dashboards, with nobody at a browser. It needs `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`, and like them it runs **only while the database has no user**. Later starts change nothing: a file you edit or add afterwards is not imported.
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `BOOTSTRAP_CONNECTION_TYPE` | Which connector: `neo4j` or `postgresql` | unset |
+| `BOOTSTRAP_CONNECTION_NAME` | The connection's name | the connector's name |
+| `BOOTSTRAP_CONNECTION_URI`, `_USERNAME`, `_PASSWORD`, `_DATABASE` | One variable per field of the connection form. An advanced field is written the same way, in capitals with `_` between words: `BOOTSTRAP_CONNECTION_CONNECTION_TIMEOUT` | unset |
+| `BOOTSTRAP_DASHBOARDS_DIR` | A folder, as the server sees it, of NeoDash or NeoBoard `*.json` exports (the extension in any case). Subfolders are not read | unset |
+| `BOOTSTRAP_DASHBOARDS_PUBLIC` | `true` makes the imported dashboards public | `false` |
+
+The connection is private to the admin and its password is stored encrypted, as when you create it in the app. It is not tested: a wrong password shows when a dashboard runs. Remove `BOOTSTRAP_CONNECTION_PASSWORD` and `BOOTSTRAP_ADMIN_PASSWORD` after the first start.
+
+The imported dashboards are private, as the **Import** button makes them.
+
+:::caution
+With `BOOTSTRAP_DASHBOARDS_PUBLIC=true`, everyone in the workspace can open those dashboards, run their queries on your connection and **submit any form on them**, which writes to the database.
+:::
+
+**A mistake creates nothing.** If a variable is wrong or the folder cannot be read, there is no admin, no connection and no dashboard. The server still starts, and its log names the variable, never the value (`first_start_config_invalid`). Fix it and restart. A file that is not valid JSON, is not a dashboard export, or is a NeoDash file while the connection is not Neo4j, is skipped and named in the log (`first_start_file_skipped`); the rest are imported. A NeoBoard export made for another connector still imports, with its widgets unassigned; the log says how many (`first_start_widgets_unassigned`).
+
+With Compose, the folder has to be mounted into the container. Put this in `docker/docker-compose.dashboards.yml`, with your JSON files in `docker/dashboards/`:
+
+```yaml
+services:
+  neoboard:
+    volumes:
+      - ./dashboards:/dashboards:ro
+```
+
+Add the variables to your env file:
+
+```bash
+BOOTSTRAP_CONNECTION_TYPE=neo4j
+BOOTSTRAP_CONNECTION_URI=bolt://neo4j:7687
+BOOTSTRAP_CONNECTION_USERNAME=neo4j
+BOOTSTRAP_CONNECTION_PASSWORD=<password>
+BOOTSTRAP_DASHBOARDS_DIR=/dashboards
+```
+
+Then add `-f docker/docker-compose.dashboards.yml` after the other `-f` file in your `docker compose` command. The container runs as user `1001`, which must be able to read the folder and its files: `chmod 755 docker/dashboards && chmod 644 docker/dashboards/*.json`.
+
+The Compose files pass only the variables they list, so an advanced field also needs its own line under `environment:` in that file.
+
+The Helm chart cannot mount a folder yet: on Kubernetes, create the connection and import the dashboards by hand.
+
 ### Security
 
 | Variable | Description | Default |

@@ -142,10 +142,21 @@ describe("validateEnvConfig", () => {
 
   it("returns config map with set/unset status (never values)", async () => {
     process.env.TENANT_ID = "my-tenant";
+    delete process.env.BOOTSTRAP_CONNECTION_TYPE;
+    delete process.env.BOOTSTRAP_CONNECTION_NAME;
+    delete process.env.BOOTSTRAP_DASHBOARDS_DIR;
+    delete process.env.BOOTSTRAP_DASHBOARDS_PUBLIC;
     const result = await loadAndValidate();
     expect(result.config.DATABASE_URL).toBe("set");
     expect(result.config.TENANT_ID).toBe("set");
     expect(result.config.OIDC_ISSUER).toBe("unset");
+    // The first start's own (#2692).
+    expect(result.config).toMatchObject({
+      BOOTSTRAP_CONNECTION_TYPE: "unset",
+      BOOTSTRAP_CONNECTION_NAME: "unset",
+      BOOTSTRAP_DASHBOARDS_DIR: "unset",
+      BOOTSTRAP_DASHBOARDS_PUBLIC: "unset",
+    });
     // Must never leak actual values
     expect(Object.values(result.config)).not.toContain(
       process.env.DATABASE_URL,
