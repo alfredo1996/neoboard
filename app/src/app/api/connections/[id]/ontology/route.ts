@@ -18,6 +18,8 @@ import {
   handleRouteError,
 } from "@/lib/api/api-utils";
 import { mergeTerms } from "@/lib/ontology/merge";
+import { promptTerms, visibleOf } from "@/lib/ontology/grounding";
+import { modelTooLarge } from "@/lib/ai/generate-query";
 import { planTermWrites } from "@/lib/ontology/term-writes";
 
 const MAX_NAME = 200;
@@ -88,7 +90,14 @@ async function readOntology(
         eq(ontologyTerms.connectionId, connection.id),
       ),
     );
-  return { terms: mergeTerms(live, stored) };
+  const terms = mergeTerms(live, stored);
+  // The same rule the AI routes refuse by, so the editor's chat box is off
+  // before a question is asked (#2845).
+  const sent = promptTerms(visibleOf(terms));
+  return {
+    terms,
+    ...(modelTooLarge({ terms: sent }) && { tooLargeTerms: sent.length }),
+  };
 }
 
 function liveTerms(

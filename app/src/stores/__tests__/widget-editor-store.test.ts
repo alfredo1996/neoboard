@@ -1048,3 +1048,130 @@ describe("a new widget's chart type follows the result (#2847)", () => {
     expect(editorSnapshot(getState())).toBe(before);
   });
 });
+
+describe("the editor chat (#2845)", () => {
+  const getState = () => useWidgetEditorStore.getState();
+  const feedable = ["bar", "line", "pie", "table"] as const;
+  const PER_YEAR = [
+    { year: 1999, count: 3 },
+    { year: 2003, count: 1 },
+  ];
+  const answer = { query: "RETURN 1", chart: "line" as const };
+  beforeEach(() => getState().resetForAdd("bar"));
+
+  it("sets the query and the AI's type, and keeps that type while the query stands", () => {
+    getState().applyChatAnswer(answer, {
+      rows: PER_YEAR,
+      followUp: false,
+      feedable,
+      id: 0,
+    });
+    expect(getState()).toMatchObject({
+      query: "RETURN 1",
+      aiQuery: "RETURN 1",
+      chartType: "line",
+      typeFitted: true,
+      typeNotPicked: true,
+    });
+  });
+
+  it.each([
+    ["keeps a picked type the rows still feed", PER_YEAR, "bar"],
+    ["drops it when the rows stop fitting it", [{ a: "x", b: "y" }], "table"],
+  ])("%s, whatever the AI names", (_name, rows, type) => {
+    getState().markTypePicked();
+    getState().applyChatAnswer(answer, {
+      rows,
+      followUp: false,
+      feedable,
+      id: 0,
+    });
+    expect(getState().chartType).toBe(type);
+  });
+
+  it("starts a new conversation on another connection", () => {
+    getState().addChatTurn({ id: 1, words: "hi", reply: { kind: "asking" } });
+    getState().setConnectionId("c2");
+    expect(getState().chat).toEqual([]);
+    expect(getState().aiQuery).toBeNull();
+  });
+
+  it("opens on Ask AI with no conversation, and none of it is an edit", () => {
+    getState().setAskView("write");
+    getState().loadFromWidget({
+      id: "w",
+      chartType: "bar",
+      connectionId: "c",
+      query: "q",
+    });
+    expect(getState().askView).toBe("ask");
+    const before = editorSnapshot(getState());
+    getState().addChatTurn({ id: 1, words: "hi", reply: { kind: "asking" } });
+    getState().setAskView("write");
+    expect(editorSnapshot(getState())).toBe(before);
+  });
+
+  it("marks a question still waiting as stopped, and leaves answered ones", () => {
+    getState().addChatTurn({
+      id: 1,
+      words: "a",
+      reply: { kind: "cannot", why: "no" },
+    });
+    getState().addChatTurn({ id: 2, words: "b", reply: { kind: "asking" } });
+    getState().stopChatTurns();
+    expect(getState().chat.map((t) => t.reply.kind)).toEqual([
+      "cannot",
+      "failed",
+    ]);
+  });
+});
+
+// #2845 review F3 and F13: the way back from an answer.
+describe("the chat's query and the way back (#2845)", () => {
+  const getState = () => useWidgetEditorStore.getState();
+  const feedable = ["bar", "line", "table"] as const;
+  const rows = [
+    { year: 1999, count: 3 },
+    { year: 2003, count: 1 },
+  ];
+  const turn = { id: 1, words: "w", reply: { kind: "asking" } } as const;
+  beforeEach(() => {
+    getState().resetForAdd("bar");
+    getState().setQuery("MINE");
+    getState().setChartOptions({ kept: true });
+    useWidgetEditorStore.setState({ stylingEnabled: true });
+    getState().addChatTurn(turn);
+  });
+
+  it("restores the query and the chart an answer replaced", () => {
+    getState().applyChatAnswer(
+      { query: "AI", chart: "line" },
+      { rows, followUp: true, feedable, id: 1 },
+    );
+    expect(getState().chartType).toBe("line");
+    getState().restoreChatQuery(1);
+    expect(getState()).toMatchObject({
+      query: "MINE",
+      chartType: "bar",
+      chartOptions: { kept: true },
+      stylingEnabled: true,
+      aiQuery: null,
+    });
+    expect(getState().chat[0].undo).toBeUndefined();
+  });
+
+  it("takes a reply's query once, so later hand edits stay", () => {
+    getState().editChatQuery(1, "AI");
+    expect(getState().query).toBe("AI");
+    getState().setQuery("AI -- by hand");
+    getState().editChatQuery(1, "AI");
+    expect(getState().query).toBe("AI -- by hand");
+    getState().restoreChatQuery(1);
+    expect(getState().query).toBe("MINE");
+  });
+
+  it("records nothing when the editor already holds the reply's query", () => {
+    getState().editChatQuery(1, "MINE");
+    expect(getState().chat[0].undo).toBeUndefined();
+  });
+});

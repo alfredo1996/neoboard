@@ -25,6 +25,9 @@ interface QueryResult {
   serverDurationMs?: number;
   /** Part of it spent waiting in the connection's queue (#2438). */
   schedulerWaitMs?: number;
+  /** The row cap the run had, and whether it cut the result. */
+  rowLimit?: number;
+  truncated?: boolean;
 }
 
 export function useQueryExecution() {

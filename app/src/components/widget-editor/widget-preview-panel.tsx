@@ -32,6 +32,8 @@ interface PreviewData {
   connectorType?: string;
   serverDurationMs?: number;
   schedulerWaitMs?: number;
+  /** The run's row cap: the chat's is higher than the Run button's. */
+  rowLimit?: number;
 }
 
 type WidgetPreviewPanelProps = Readonly<{
@@ -301,7 +303,11 @@ function renderChartBody(props: Parameters<typeof renderChart>[0]) {
             dashboard's truncation warning, so authors don't mistake it for
             the full result (#1043, #1896). */}
         <p className="shrink-0 border-t px-2 py-1 text-[11px] text-muted-foreground">
-          Preview shows up to {PREVIEW_ROW_LIMIT} rows
+          Preview shows up to{" "}
+          {(previewQuery.data?.rowLimit ?? PREVIEW_ROW_LIMIT).toLocaleString(
+            "en-US",
+          )}{" "}
+          rows
           {Number.isFinite(previewQuery.data?.serverDurationMs) &&
             ` · ${Math.round(previewQuery.data?.serverDurationMs ?? 0)} ms${queued}`}
         </p>

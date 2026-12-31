@@ -29,6 +29,11 @@ export interface SettingsGroup {
    * name alone, so a miss hides it and the panel can say there is nothing.
    */
   readonly named?: boolean;
+  /**
+   * The group takes the pane's height, for a block that scrolls inside itself:
+   * its flex-1 child gets what the others leave (#2845).
+   */
+  readonly fill?: boolean;
 }
 
 export interface ChartSettingsPanelProps {
@@ -59,13 +64,17 @@ const slug = (name: string) => name.toLowerCase().replaceAll(/\s+/g, "-");
 /** The heading and rows of one group. Hairline above every group but the first. */
 function SettingsGroupBlock({
   name,
+  fill = false,
   children,
-}: Readonly<{ name: string; children: React.ReactNode }>) {
+}: Readonly<{ name: string; fill?: boolean; children: React.ReactNode }>) {
   return (
     <section
       id={`group-${slug(name)}`}
       data-group={name}
-      className="grid gap-3 border-t border-rule py-6 first-of-type:border-t-0"
+      className={cn(
+        "border-t border-rule first-of-type:border-t-0",
+        fill ? "flex h-full flex-col gap-2 pb-1 pt-3" : "grid gap-3 py-6",
+      )}
     >
       <h3 className="mb-1 text-section">{name}</h3>
       {children}
@@ -123,6 +132,8 @@ function ChartSettingsPanel({
   const needle = active === "style" ? search.trim().toLowerCase() : "";
   const shown = renderSection(groups, active, needle);
   const names = shown.map(([name]) => name);
+  const filled = new Set(groups.filter((g) => g.fill).map((g) => g.name));
+  const filling = names.some((name) => filled.has(name));
   const jumps = names.length > 1 ? names : [];
   const shownCurrent = jumps.includes(current as OptionGroup)
     ? current
@@ -219,13 +230,20 @@ function ChartSettingsPanel({
           ref={paneRef}
           onScroll={spy}
           data-testid="editor-pane"
-          className="relative min-h-0 min-w-0 overflow-y-auto px-6 pb-7"
+          className={cn(
+            "relative min-h-0 min-w-0 overflow-y-auto px-6",
+            filling ? "pb-3" : "pb-7",
+          )}
         >
           {sections.map((s) => (
             <TabsContent
               key={s.id}
               value={s.id}
-              className={cn("mt-0", s.id === "content" && "pt-5")}
+              className={cn(
+                "mt-0",
+                s.id === "content" && "pt-5",
+                filling && "h-full",
+              )}
             >
               {s.id === "style" && searchable && (
                 <div className="sticky top-0 z-10 border-b border-rule bg-background pb-3 pt-4">
@@ -239,7 +257,11 @@ function ChartSettingsPanel({
               )}
               {s.id === active &&
                 shown.map(([name, nodes]) => (
-                  <SettingsGroupBlock key={name} name={name}>
+                  <SettingsGroupBlock
+                    key={name}
+                    name={name}
+                    fill={filled.has(name)}
+                  >
                     {nodes}
                   </SettingsGroupBlock>
                 ))}

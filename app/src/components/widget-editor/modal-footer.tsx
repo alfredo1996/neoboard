@@ -51,7 +51,7 @@ export function ModalFooter({
   return (
     // The dialog has no padding of its own while editing (#2388), so the footer
     // takes none of the negative margins that reach over it.
-    <DialogFooter className="mx-0 mb-0">
+    <DialogFooter className="mx-0 mb-0" data-testid="editor-footer">
       {labError && (
         <p className="text-sm text-destructive mr-auto">{labError}</p>
       )}
