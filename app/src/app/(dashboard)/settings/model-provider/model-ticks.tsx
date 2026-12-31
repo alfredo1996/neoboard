@@ -85,17 +85,17 @@ export function ModelTicks({
         </p>
       )}
       {cut && (
-        <p role="status" className="text-sm">
+        <output className="block text-sm">
           The endpoint lists more than 1,000 models: only the first 1,000 are
           shown.
-        </p>
+        </output>
       )}
       {!failed && listed?.length === 0 && (
-        <p role="status" className="text-sm">
+        <output className="block text-sm">
           {ticked.length === 0
             ? "This endpoint does not list its models. The model above is used."
             : "This endpoint did not list its models just now. The ticked ones are still offered."}
-        </p>
+        </output>
       )}
       {rows.length > 0 && (
         <ul className="max-h-64 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">

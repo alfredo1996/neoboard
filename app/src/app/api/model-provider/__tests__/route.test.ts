@@ -283,6 +283,11 @@ describe("the ticked models (#2854)", () => {
     },
   );
 
+  it("saves no ticks for a first provider that sends none", async () => {
+    await put(body());
+    expect(upserted.values?.models).toEqual([]);
+  });
+
   it("keeps the saved ticks when none are sent, for the same endpoint only", async () => {
     mockGetRow.mockResolvedValue(stored({ models: TICKED }));
     await put(body());

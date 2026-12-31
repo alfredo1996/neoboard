@@ -78,16 +78,19 @@ export async function PUT(request: Request) {
     const baseUrl = KIND_USES_ADDRESS[body.kind] ? body.baseUrl! : null;
     const moved = !!stored && !sameEndpoint(stored, body);
 
+    // Ticks belong to an endpoint: a changed one clears them, whatever is
+    // sent. None sent for the same one: the saved ones stay (undefined is
+    // left out of the write).
+    let models = moved ? [] : body.models;
+    if (!stored) models ??= [];
+
     const values = {
       tenantId,
       kind: body.kind,
       baseUrl,
       credentialsEncrypted,
       model: body.model,
-      // Ticks belong to an endpoint: a changed one clears them, whatever is
-      // sent. None sent for the same one: the saved ones stay (undefined is
-      // left out of the write).
-      models: moved ? [] : (body.models ?? (stored ? undefined : [])),
+      models,
       updatedBy: userId,
     };
     // A kept key stays in SQL: the update does not write the ciphertext read
