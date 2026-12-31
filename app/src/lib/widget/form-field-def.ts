@@ -26,6 +26,34 @@ export interface FormFieldDef {
   searchable?: boolean;
 }
 
+/** A slider's [min, max], with the defaults it is drawn with. */
+const rangeBounds = (f: FormFieldDef): [number, number] => [
+  f.rangeMin ?? 0,
+  f.rangeMax ?? 100,
+];
+
+/** Whether a slider's bounds differ from the ones it had. */
+const boundsChanged = (old: FormFieldDef, f: FormFieldDef) =>
+  f.parameterType === "number-range" &&
+  String(rangeBounds(old)) !== String(rangeBounds(f));
+
+/**
+ * A field's starting value if it restarts, else the one it holds, pulled inside
+ * a slider's new bounds; an emptied one stays empty.
+ */
+function nextValue(
+  field: FormFieldDef,
+  restarts: boolean,
+  rebounded: boolean,
+  start: unknown,
+  held: unknown,
+): unknown {
+  if (restarts) return start;
+  if (!rebounded || !Array.isArray(held)) return held;
+  const [min, max] = rangeBounds(field);
+  return held.map((v) => Math.min(Math.max(Number(v), min), max));
+}
+
 /** Each field's dashboard parameter, else a slider's full range, else nothing. */
 function startingValues(
   fields: FormFieldDef[],
@@ -35,7 +63,7 @@ function startingValues(
   for (const f of fields) {
     let value = dashboardValues[f.parameterName];
     if (value === undefined && f.parameterType === "number-range") {
-      value = [f.rangeMin ?? 0, f.rangeMax ?? 100];
+      value = rangeBounds(f);
     }
     values[f.parameterName] = value;
   }
@@ -150,8 +178,9 @@ export interface FormSeed {
 /**
  * The fields' values after the dashboard parameters or the field definitions
  * change. An untouched field follows its parameter when that parameter's own
- * value moved; every other value on screen stays, an emptied one too. Then the
- * cascade rule has the last word (#2779).
+ * value moved, and an untouched slider follows its bounds; every other value on
+ * screen stays, an emptied one too (a moved slider's clamped into new bounds,
+ * #2858). Then the cascade rule has the last word (#2779).
  */
 export function seedFormValues(
   prev: Record<string, unknown>,
@@ -189,9 +218,12 @@ export function seedFormValues(
     if (moved.has(name) || isNew || retyped) brought.add(name);
     // A restarted field holds nothing of the viewer's: it follows again.
     if (isNew || retyped) touched.delete(name);
+    const rebounded = boundsChanged(old, field);
     const restarts =
-      isNew || retyped || (moved.has(name) && !touched.has(name));
-    next[name] = restarts ? start[name] : prev[name];
+      isNew ||
+      retyped ||
+      ((moved.has(name) || rebounded) && !touched.has(name));
+    next[name] = nextValue(field, restarts, rebounded, start[name], prev[name]);
   }
   const offer = { dashboard: start, brought, edited };
   return cascade(fields, prev, next, touched, offer);

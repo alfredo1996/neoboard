@@ -494,7 +494,8 @@ export function FormWidgetRenderer({
   const fieldKey = fields
     .map(
       (f) =>
-        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}`,
+        `${f.parameterName}:${f.parentParameterName ?? ""}:${f.parameterType}` +
+        `:${f.rangeMin ?? ""}:${f.rangeMax ?? ""}`,
     )
     .join(",");
   const lastSeed = useRef<FormSeed>({ fields: [], dashboardValues: {} });
@@ -506,7 +507,7 @@ export function FormWidgetRenderer({
     setLocalValues((prev) =>
       seedFormValues(prev, seen, now, touchedFields.current),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type and dashboard value; rangeMin and rangeMax are in neither, so an untouched slider keeps its old full range (#2858)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allParams, fields: fieldKey and paramSeedKey carry each field's name, parent, type, slider bounds and dashboard value, all the seeding reads
   }, [fieldKey, paramSeedKey]);
 
   const handleFieldChange = useCallback(
@@ -618,7 +619,10 @@ export function FormWidgetRenderer({
             for (const handle of textInputRefs.current.values()) {
               handle.cancel();
             }
-            setLocalValues(formInitialValues(fields, allParamsRef.current));
+            // lastSeed, not `fields`: a bound may have changed by now too.
+            setLocalValues(
+              formInitialValues(lastSeed.current.fields, allParamsRef.current),
+            );
           }
           // Widget queries are keyed by what they run, never by widget id
           // (#1799): resolve each id to its widget and invalidate the prefix
