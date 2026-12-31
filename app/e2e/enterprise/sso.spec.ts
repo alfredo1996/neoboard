@@ -165,6 +165,28 @@ test("an admin adds a provider with Enforce SSO, then removes it", async ({
     providerId = (await (await created).json()).data.id;
     await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
 
+    // The same issuer a second time is refused in words (#2863).
+    await page
+      .getByRole("button", { name: "Add Provider", exact: true })
+      .first()
+      .click();
+    await dialog.getByLabel("Display Name").fill(`${name} again`);
+    await dialog.getByLabel("Issuer URL").fill(issuer);
+    await dialog.getByLabel("Client ID").fill("neoboard");
+    await dialog
+      .getByLabel("Client Secret", { exact: true })
+      .fill("e2e-client-secret");
+    await dialog
+      .getByRole("button", { name: "Add Provider", exact: true })
+      .click();
+    await expect(
+      dialog.getByText("An SSO provider with this issuer already exists", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
     // What the admin registers with the identity provider (#2842).
     const redirectUri = `${new URL(page.url()).origin}/api/auth/callback/sso-${providerId}`;
     await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();

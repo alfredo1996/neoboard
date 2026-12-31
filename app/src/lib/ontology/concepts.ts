@@ -12,6 +12,7 @@ import { apiError } from "@/lib/api/api-response";
 import type { ConnectionCredentials } from "@/lib/query/query-executor";
 import type { SchemaTerm } from "@neoboard/connection";
 import type { UserRole } from "@/lib/db/schema";
+import { isUniqueViolation } from "@/lib/db/unique-violation";
 
 export const MAX_NAME = 200;
 export const MAX_DESCRIPTION = 2000;
@@ -74,7 +75,6 @@ export const conceptFields = {
     }),
 };
 
-const UNIQUE_VIOLATION = "23505";
 const FOREIGN_KEY_VIOLATION = "23503";
 const DEADLOCK = "40P01";
 const codeOf = (e: unknown) => (e as { code?: unknown } | null)?.code;
@@ -86,10 +86,7 @@ const codeOf = (e: unknown) => (e as { code?: unknown } | null)?.code;
  */
 export function conceptRouteError(error: unknown, fallback: string) {
   const cause = (error as { cause?: unknown } | null)?.cause;
-  if (
-    codeOf(error) === UNIQUE_VIOLATION ||
-    codeOf(cause) === UNIQUE_VIOLATION
-  ) {
+  if (isUniqueViolation(error)) {
     return apiError(
       "CONFLICT",
       "Another concept already uses this name or parameter, or this concept changed meanwhile. Reload and try again.",
