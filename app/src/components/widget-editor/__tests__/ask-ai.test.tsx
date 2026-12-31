@@ -55,6 +55,17 @@ describe("AskAi (#2845)", () => {
     expect(box()).toHaveProperty("value", "");
   });
 
+  // R5: a value typed in the query goes with it, and so do descriptions.
+  it("says what a question sends to the provider", () => {
+    show();
+    expect(
+      screen.getByText(
+        "Sends your words, the query as written (values in it too), filter names and this connection's Model with its descriptions to your AI provider. Never rows or filter values.",
+        { exact: true },
+      ),
+    ).toBeTruthy();
+  });
+
   it.each<[string, ChatReply, string[]]>([
     ["a question on its way", { kind: "asking" }, ["Writing the query…"]],
     [
@@ -196,6 +207,15 @@ describe("AskAi after the review (#2845)", () => {
     expect(
       screen.getByRole("button", { name: "Edit this query" }),
     ).toBeTruthy();
+  });
+
+  it("lets the keyboard reach a refused query's error, under its name", () => {
+    show({
+      turns: [turn({ ...written, kind: "refused", error: "Type mismatch" })],
+    });
+    const error = screen.getByRole("region", { name: "Database error" });
+    expect(error.getAttribute("tabindex")).toBe("0");
+    expect(error.textContent).toBe("Type mismatch");
   });
 
   const failed = { kind: "failed", message: "No." } as const;

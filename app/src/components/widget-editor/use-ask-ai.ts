@@ -7,6 +7,7 @@ import {
   useOfferedModels,
 } from "@/hooks/use-generate-query";
 import { useQueryExecution } from "@/hooks/use-query-execution";
+import { useStoppable } from "./use-stoppable";
 import { getMissingParamNames } from "@/hooks/use-widget-query";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
 import { queryParameterNames } from "@/lib/parameter/collect-parameter-names";
@@ -64,7 +65,7 @@ type RunInput = Parameters<ReturnType<typeof useQueryExecution>["mutate"]>[0];
 type RunResult = NonNullable<ReturnType<typeof useQueryExecution>["data"]>;
 
 export interface ShownRun extends RunResult {
-  /** When it was sent: the preview shows whichever run is the newer. */
+  /** When it was applied: the preview shows it over any run started before. */
   at: number;
 }
 
@@ -101,6 +102,7 @@ export function useAskAi({
   const turns = useWidgetEditorStore((s) => s.chat);
   const run = useQueryExecution();
   const { models, model, pickModel, refetch } = useModelChoice();
+  const stoppable = useStoppable(run.isPending, run.submittedAt);
   const [result, setResult] = useState<ShownRun>();
   const controller = useRef<AbortController | null>(null);
   const stopRun = useRef(run.stop);
@@ -138,7 +140,17 @@ export function useAskAi({
   function runAnswer(
     id: number,
     written: ChatWritten,
-    { followUp, asked }: { followUp: boolean; asked: string },
+    {
+      followUp,
+      asked,
+      type,
+      typeNotPicked,
+    }: {
+      followUp: boolean;
+      asked: string;
+      type: string;
+      typeNotPicked: boolean;
+    },
   ) {
     const { applyChatAnswer, setChatReply } = useWidgetEditorStore.getState();
     if (outdated(id, written, asked)) return;
@@ -149,7 +161,6 @@ export function useAskAi({
     }
     const input = buildRunInput(written.query);
     if (!input) return;
-    const at = Date.now();
     setChatReply(id, { ...written, kind: "running" });
     run.mutate(
       { ...input, rowLimit: CHAT_ROW_LIMIT },
@@ -158,14 +169,19 @@ export function useAskAi({
           if (outdated(id, written, asked)) return;
           const rows = toRecords(ran.data).length;
           if (rows > 0) {
+            const now = useWidgetEditorStore.getState();
             adoptRun(input);
             applyChatAnswer(written, {
               rows: ran.data,
               followUp,
+              // A type picked after the question was sent is the newer word.
+              repicked:
+                !now.typeNotPicked && (typeNotPicked || now.chartType !== type),
               feedable,
               id,
             });
-            setResult({ ...ran, at });
+            // Stamped now: a run started meanwhile is of the query replaced.
+            setResult({ ...ran, at: Date.now() });
           }
           setChatReply(id, {
             ...written,
@@ -189,6 +205,7 @@ export function useAskAi({
     const editor = useWidgetEditorStore.getState();
     const id = Date.now();
     const asked = editor.query;
+    const { chartType: type, typeNotPicked } = editor;
     const followUp = !!asked.trim();
     const ctl = new AbortController();
     controller.current = ctl;
@@ -214,7 +231,7 @@ export function useAskAi({
           editor.setChatReply(id, { kind: "cannot", why: answer.cannot });
           return;
         }
-        runAnswer(id, answer, { followUp, asked });
+        runAnswer(id, answer, { followUp, asked, type, typeNotPicked });
       })
       .catch((e: unknown) => {
         if (ctl.signal.aborted) return;
@@ -243,6 +260,7 @@ export function useAskAi({
     askAgain,
     stop,
     running: run.isPending,
+    stoppable,
     result,
     clearResult: () => setResult(undefined),
   };

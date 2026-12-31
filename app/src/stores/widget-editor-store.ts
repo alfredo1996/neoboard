@@ -279,6 +279,8 @@ export interface WidgetEditorState {
     ran: {
       rows: unknown;
       followUp: boolean;
+      /** The person picked a type after the question was sent. */
+      repicked?: boolean;
       feedable: readonly ChartType[];
       /** The turn that asked. */
       id: number;
@@ -599,7 +601,10 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
           : t,
       ),
     })),
-  applyChatAnswer: ({ query, chart }, { rows, followUp, feedable, id }) => {
+  applyChatAnswer: (
+    { query, chart },
+    { rows, followUp, repicked, feedable, id },
+  ) => {
     const s = get();
     const before = beforeAnswer(s);
     const type = chosenType(
@@ -609,6 +614,7 @@ export const useWidgetEditorStore = create<WidgetEditorState>((set, get) => ({
         ai: chart,
         picked: !s.typeNotPicked,
         followUp,
+        repicked,
       },
       getChartConfig,
       feedable,

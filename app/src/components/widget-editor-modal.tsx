@@ -687,6 +687,8 @@ export function WidgetEditorModal({
     buildRunInput,
     adoptRun,
   });
+  // With only the chat's query out, the preview's Stop is the chat's (#2845).
+  const stopsChat = chat.running && !previewQuery.isPending;
   // The preview shows the newer of its own run and the chat's: a query the
   // chat's run was refused leaves the chart on screen.
   const chatShown =
@@ -1374,8 +1376,8 @@ export function WidgetEditorModal({
                   }}
                   initialPreviewData={initialPreviewData}
                   onRunPreview={handlePreview}
-                  onStopPreview={previewQuery.stop}
-                  stoppable={stoppable}
+                  onStopPreview={stopsChat ? chat.stop : previewQuery.stop}
+                  stoppable={stopsChat ? chat.stoppable : stoppable}
                   stopped={!chatShown && previewQuery.isStopped}
                   waitingForParams={previewWaitingForParams}
                 />
