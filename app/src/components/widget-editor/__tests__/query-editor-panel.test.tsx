@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 
 // Mock next/dynamic to render the QueryEditor stub synchronously
@@ -25,51 +25,6 @@ vi.mock("next/dynamic", () => ({
     Stub.displayName = "QueryEditorStub";
     return Stub;
   },
-}));
-
-// The row calls `onWritten` as it was when Write was pressed (an async call
-// holds that closure); `firstOnWritten` keeps the first render's.
-let firstOnWritten:
-  ((q: string, t: { kind: string; key: string }[]) => void) | null = null;
-
-// The Describe row has its own test; here it is a button that writes a query.
-vi.mock("../describe-row", () => ({
-  DescribeRow: ({
-    chartType,
-    database,
-    onWritten,
-    actions,
-  }: {
-    actions?: React.ReactNode;
-    chartType: string;
-    database: string;
-    onWritten: (q: string, t: { kind: string; key: string }[]) => void;
-  }) => {
-    firstOnWritten ??= onWritten;
-    return (
-      <>
-        {actions}
-        <button
-          data-testid="describe-stub"
-          data-chart-type={chartType}
-          data-database={database}
-          onClick={() =>
-            onWritten("MATCH (m:Movie) RETURN m.released", [
-              { kind: "entity", key: "Movie" },
-              { kind: "property", key: "released" },
-            ])
-          }
-        />
-      </>
-    );
-  },
-}));
-
-vi.mock("../build/build-launcher", () => ({
-  showsBuild: (supported: boolean) => supported,
-  BuildButton: ({ chartType }: { chartType: string }) => (
-    <span data-testid="build-stub" data-chart-type={chartType} />
-  ),
 }));
 
 // Mock schema hooks so they don't make real requests
@@ -114,6 +69,27 @@ vi.mock("@neoboard/components", () => ({
   AlertDescription: ({
     children,
   }: React.PropsWithChildren<Record<string, unknown>>) => <div>{children}</div>,
+  SegmentedControl: ({
+    options,
+    onValueChange,
+  }: {
+    options: { value: string; label: string }[];
+    onValueChange: (v: string) => void;
+  }) => (
+    <>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={false}
+          onClick={() => onValueChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </>
+  ),
   Label: ({
     children,
     ...props
@@ -167,40 +143,6 @@ describe("QueryEditorPanel", () => {
   beforeEach(() => {
     useWidgetEditorStore.getState().resetForAdd();
   });
-
-  // #2847: the type follows each result while nobody has picked one, but
-  // Describe and Build ask for what the editor opened with.
-  it.each([
-    ["not picked", true, "bar"],
-    ["picked", false, "graph"],
-  ])(
-    "gives Describe and Build the right type when %s",
-    (_name, typeNotPicked, expected) => {
-      useWidgetEditorStore.getState().resetForAdd("bar");
-      useWidgetEditorStore.setState({ chartType: "graph", typeNotPicked });
-      render(
-        <QueryEditorPanel
-          editorLanguage="cypher"
-          build={{
-            supported: true,
-            connectionName: "Store",
-            selectors: undefined,
-          }}
-        />,
-      );
-      expect(screen.getByTestId("describe-stub")).toHaveAttribute(
-        "data-chart-type",
-        expected,
-      );
-      expect(screen.getByTestId("build-stub")).toHaveAttribute(
-        "data-chart-type",
-        expected,
-      );
-      // The store outlives the test.
-      useWidgetEditorStore.getState().resetForAdd();
-      useWidgetEditorStore.getState().markTypePicked();
-    },
-  );
 
   it("keeps the Model button focusable with its reason until a connection is chosen, and a click opens nothing (#1693)", () => {
     const onOpenModel = vi.fn();
@@ -708,150 +650,25 @@ describe("QueryEditorPanel", () => {
   });
 });
 
-describe("QueryEditorPanel Describe (#2418)", () => {
-  beforeEach(() => {
-    useWidgetEditorStore.getState().resetForAdd();
-    firstOnWritten = null;
-  });
-  const written = () => fireEvent.click(screen.getByTestId("describe-stub"));
-  const restore = () =>
-    screen.queryByRole("button", { name: "Restore previous query" });
+describe("QueryEditorPanel tabs (#2845)", () => {
+  beforeEach(() => useWidgetEditorStore.getState().resetForAdd());
+  const panel = () =>
+    render(<QueryEditorPanel editorLanguage="cypher" ask={<p>the chat</p>} />);
 
-  it("writes the query into the editor and names the model terms found", () => {
+  it("opens on Ask AI, and Write query shows the editor", () => {
+    panel();
+    expect(screen.getByText("the chat")).toBeInTheDocument();
+    expect(screen.queryByTestId("query-editor")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Write query" }));
+    expect(useWidgetEditorStore.getState().askView).toBe("write");
+    expect(screen.getByTestId("query-editor")).toBeInTheDocument();
+    expect(screen.queryByText("the chat")).not.toBeInTheDocument();
+  });
+
+  it("has no tabs and no AI without a provider", () => {
     render(<QueryEditorPanel editorLanguage="cypher" />);
-    written();
-    expect(useWidgetEditorStore.getState().query).toBe(
-      "MATCH (m:Movie) RETURN m.released",
-    );
-    expect(
-      screen.getByText(/Written from your description/),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Movie, released")).toBeInTheDocument();
-    expect(restore()).not.toBeInTheDocument();
-  });
-
-  // #2686: the schema and terms are the connection's default database's.
-  it.each([
-    ["the default database", "", true],
-    ["another database", "other", false],
-  ])(
-    "offers the stored names on %s only when it is the default",
-    (_n, database, offered) => {
-      mockSchema = { labels: ["Movie"] };
-      mockTerms = [
-        {
-          kind: "entity",
-          key: "customers",
-          parentKey: "",
-          displayName: "Clients",
-          hidden: false,
-        },
-        {
-          kind: "property",
-          key: "email",
-          parentKey: "entity:customers",
-          displayName: "",
-          hidden: false,
-        },
-      ];
-      mockConcepts = [
-        {
-          id: "c1",
-          name: "Customer",
-          parameter: "customer",
-          description: "",
-          sides: [
-            {
-              connectionId: "pg",
-              entityKey: "customers",
-              keyPropertyKey: "email",
-            },
-          ],
-        },
-      ];
-      useWidgetEditorStore.getState().setConnectionId("pg");
-      render(<QueryEditorPanel editorLanguage="sql" database={database} />);
-      const el = screen.getByTestId("query-editor");
-      expect(JSON.parse(el.dataset.parameters ?? "[]")).toHaveLength(
-        offered ? 1 : 0,
-      );
-      expect(JSON.parse(el.dataset.schema ?? "null") !== null).toBe(offered);
-      expect(JSON.parse(el.dataset.terms ?? "null") !== null).toBe(offered);
-    },
-  );
-
-  it("hands Describe the database the modal says applies, not the stored one (#2665)", () => {
-    useWidgetEditorStore.setState({ database: "other" });
-    const { rerender } = render(<QueryEditorPanel editorLanguage="cypher" />);
-    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
-      "data-database",
-      "other",
-    );
-    // A connection with per-card databases off ignores the stored one.
-    rerender(<QueryEditorPanel editorLanguage="cypher" database="" />);
-    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
-      "data-database",
-      "",
-    );
-  });
-
-  it("restores the previous query exactly, one step, then drops the link", () => {
-    useWidgetEditorStore.getState().setQuery("  MATCH (x)\nRETURN x  ");
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    written();
-    fireEvent.click(restore()!);
-    expect(useWidgetEditorStore.getState().query).toBe(
-      "  MATCH (x)\nRETURN x  ",
-    );
-    expect(restore()).not.toBeInTheDocument();
-  });
-
-  it("keeps the note and Restore when the panel remounts (Style, then back to Data)", () => {
-    useWidgetEditorStore.getState().setQuery("MATCH (x) RETURN x");
-    const first = render(<QueryEditorPanel editorLanguage="cypher" />);
-    written();
-    first.unmount();
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    expect(screen.getByTestId("describe-note")).toBeInTheDocument();
-    fireEvent.click(restore()!);
-    expect(useWidgetEditorStore.getState().query).toBe("MATCH (x) RETURN x");
-  });
-
-  it("restores what is in the editor when the answer lands, not what it held at Write", () => {
-    useWidgetEditorStore.getState().setQuery("old");
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    // Typed while the model worked, then the answer arrives through the
-    // callback the row held when Write was pressed.
-    act(() => useWidgetEditorStore.getState().setQuery("typed meanwhile"));
-    act(() => firstOnWritten!("MATCH (n) RETURN n", []));
-    fireEvent.click(restore()!);
-    expect(useWidgetEditorStore.getState().query).toBe("typed meanwhile");
-  });
-
-  it("announces the note through a status region that was there before it", () => {
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    const region = screen.getByRole("status");
-    expect(region).toBeEmptyDOMElement();
-    written();
-    expect(region).toContainElement(screen.getByTestId("describe-note"));
-  });
-
-  it("shows the note in the accent style", () => {
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    written();
-    const cls = screen.getByTestId("describe-note").className;
-    expect(cls).toContain("bg-accent");
-    expect(cls).toContain("text-accent-foreground");
-  });
-
-  it("passes the chart type to the row", () => {
-    useWidgetEditorStore.getState().markTypePicked();
-    useWidgetEditorStore.getState().setChartType("pie");
-    render(<QueryEditorPanel editorLanguage="cypher" />);
-    expect(screen.getByTestId("describe-stub")).toHaveAttribute(
-      "data-chart-type",
-      "pie",
-    );
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByTestId("query-editor")).toBeInTheDocument();
   });
 });
 

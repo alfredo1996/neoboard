@@ -885,3 +885,22 @@ describe("QueryEditor — insert handle", () => {
     });
   });
 });
+
+describe("QueryEditor autoFocus (#2845)", () => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "with autoFocus %s, takes focus %i times once built",
+    async (on, times) => {
+      mockFocus.mockClear();
+      const { container } = render(<QueryEditor autoFocus={on} />);
+      await vi.waitFor(() =>
+        expect(
+          container.querySelector('[data-editor-ready="true"]'),
+        ).not.toBeNull(),
+      );
+      expect(mockFocus).toHaveBeenCalledTimes(times);
+    },
+  );
+});

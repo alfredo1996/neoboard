@@ -112,9 +112,9 @@ export function useAutoPreview({
    * parameters, so every query with a $param_ token failed and never saved
    * (#1912). `null` while there is nothing that can run.
    */
-  const buildRunInput = useCallback(() => {
+  const buildRunInput = useCallback((text?: string) => {
     const cId = connectionIdRef.current;
-    const q = queryRef.current;
+    const q = text ?? queryRef.current;
     if (!cId || !q.trim()) return null;
     // Don't run a query that still has unbound $param_x tokens — the literal
     // token would surface a raw `syntax error at or near "$"` in the editor
@@ -154,6 +154,11 @@ export function useAutoPreview({
   );
 
   const handlePreview = useCallback(() => runPreview(false), [runPreview]);
+
+  /** The chat ran this itself (#2845): no automatic run repeats it. */
+  const adoptRun = useCallback((input: object) => {
+    lastRunRef.current = JSON.stringify(input);
+  }, []);
 
   // Auto-run preview when connection and query are present so column selectors
   // are populated. Skip if initialPreviewData was provided.
@@ -313,5 +318,5 @@ export function useAutoPreview({
     }
   }, [open]);
 
-  return { handlePreview, saveStatus };
+  return { handlePreview, saveStatus, buildRunInput, adoptRun };
 }

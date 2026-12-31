@@ -1,9 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
-import { DescribeRow } from "./describe-row";
-import { BuildButton, showsBuild } from "./build/build-launcher";
-import type { Selector } from "@/lib/query-builder/build-state";
+import { useMemo, type ReactNode } from "react";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
 import {
   AlertCircle,
@@ -29,6 +26,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   type QueryEditorHandle,
+  SegmentedControl,
 } from "@neoboard/components";
 import { FileCode } from "lucide-react";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
@@ -160,14 +158,10 @@ export interface QueryEditorPanelProps {
   /** #1693 — the editor's insert handle, for the model to put a name at the cursor. */
   editorRef?: React.Ref<QueryEditorHandle>;
   /**
-   * #2664 — the Build… button. Absent, or `supported` false (a connection
-   * whose connector has no builder), and there is no button.
+   * The chat (#2845), when an AI provider is saved: the editor then has the
+   * tabs Ask AI and Write query. Absent, there is nothing AI to see.
    */
-  build?: {
-    supported: boolean;
-    connectionName: string;
-    selectors: Selector[] | undefined;
-  };
+  ask?: ReactNode;
   /**
    * #2665 — the database the widget really runs on. The modal passes "" for a
    * connection with per-card databases off, which ignores the stored one.
@@ -187,26 +181,19 @@ export function QueryEditorPanel({
   onOpenModel,
   modelShown = false,
   editorRef,
-  build,
+  ask,
   database: databaseProp,
 }: QueryEditorPanelProps) {
   const chartType = useWidgetEditorStore((s) => s.chartType);
-  // Describe and Build ask for what the editor opened with until a type is
-  // picked: the one drawn changes by itself, with each result (#2847).
-  const askedType = useWidgetEditorStore((s) =>
-    s.typeNotPicked ? s.openingType : s.chartType,
-  );
+  const askView = useWidgetEditorStore((s) => s.askView);
+  const setAskView = useWidgetEditorStore((s) => s.setAskView);
+  const focusQuery = useWidgetEditorStore((s) => s.focusQuery);
   const query = useWidgetEditorStore((s) => s.query);
   const onQueryChange = useWidgetEditorStore((s) => s.setQuery);
   const connectionId = useWidgetEditorStore((s) => s.connectionId);
   const storedDatabase = useWidgetEditorStore((s) => s.database);
   const database = databaseProp ?? storedDatabase;
   const queryHistory = useWidgetEditorStore((s) => s.queryHistory);
-  // The last Describe's note lives in the store, so it outlasts this panel's
-  // unmounting when the user visits Style or Behavior (#2418).
-  const note = useWidgetEditorStore((s) => s.describeNote);
-  const writeDescribed = useWidgetEditorStore((s) => s.writeDescribed);
-  const restoreDescribed = useWidgetEditorStore((s) => s.restoreDescribed);
   // Prefetch schema for autocompletion. The hook caches for 10 min
   // and also writes to the Zustand store for synchronous reads.
   const { isFetching, refreshSchema } = useConnectionSchema(connectionId);
@@ -403,26 +390,8 @@ export function QueryEditorPanel({
     </>
   );
 
-  return (
+  const write = (
     <div className="space-y-1.5">
-      <DescribeRow
-        connectionId={connectionId}
-        database={database}
-        chartType={askedType}
-        onWritten={writeDescribed}
-        withBuild={!!build && showsBuild(build.supported, askedType)}
-        actions={
-          build && showsBuild(build.supported, askedType) ? (
-            <BuildButton
-              connectionId={connectionId}
-              connectionName={build.connectionName}
-              chartType={askedType}
-              database={database}
-              selectors={build.selectors}
-            />
-          ) : undefined
-        }
-      />
       <span id="editor-query-label" className="sr-only">
         Query
       </span>
@@ -441,6 +410,7 @@ export function QueryEditorPanel({
       <QueryEditor
         ref={editorRef}
         value={query}
+        autoFocus={focusQuery}
         aria-labelledby="editor-query-label"
         onChange={onQueryChange}
         onRun={onRun}
@@ -466,41 +436,29 @@ export function QueryEditorPanel({
             : "[&_.cm-editor]:max-h-[320px]"
         }
       />
-      {/* Mounted before the note, so a screen reader announces it (#2664). */}
-      <output className="block empty:!m-0">
-        {note && (
-          <div
-            className="rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground"
-            data-testid="describe-note"
-          >
-            {note.built
-              ? "Written from your picks in Build."
-              : "Written from your description."}
-            {note.terms.length > 0 && (
-              <>
-                {" "}
-                From the model:{" "}
-                <strong>{note.terms.map((t) => t.key).join(", ")}</strong>.
-              </>
-            )}{" "}
-            {note.built ? "" : "Read it before you run it."}
-            {note.previous !== null && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  className="font-semibold underline"
-                  onClick={restoreDescribed}
-                >
-                  {note.built
-                    ? "Restore the query from before"
-                    : "Restore previous query"}
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </output>
+    </div>
+  );
+
+  if (!ask) return write;
+  return (
+    // Ask AI passes the pane's height on to the conversation.
+    <div
+      className={
+        askView === "ask"
+          ? "flex min-h-0 min-w-0 flex-1 flex-col gap-2.5"
+          : "min-w-0 space-y-2.5"
+      }
+    >
+      <SegmentedControl
+        aria-label="How to make the chart"
+        options={[
+          { value: "ask", label: "Ask AI" },
+          { value: "write", label: "Write query" },
+        ]}
+        value={askView}
+        onValueChange={(v) => setAskView(v as "ask" | "write")}
+      />
+      {askView === "ask" ? ask : write}
     </div>
   );
 }

@@ -48,3 +48,17 @@ export function collectSelectors(layout: DashboardLayoutV2 | undefined) {
   }
   return [...seen.values()];
 }
+
+/** A range filter sets two parameters, not one under its own name. */
+const PARAMETERS: Record<string, readonly string[]> = {
+  "date-range": ["_from", "_to"],
+  "date-relative": ["_from", "_to"],
+  "number-range": ["_min", "_max"],
+};
+
+/** The filters as the chat names them to the AI (#2845): `$param_<name>`. */
+export function filterNames(selectors: readonly Selector[] | undefined) {
+  return (selectors ?? []).flatMap((s) =>
+    (PARAMETERS[s.kind] ?? [""]).map((suffix) => s.name + suffix),
+  );
+}

@@ -155,9 +155,3 @@ export function pruneParams(
     Object.entries(params).filter(([n]) => names.has(n)),
   );
 }
-
-/** A unique-constraint violation, from the driver's error (SQLSTATE 23505). */
-export function isUniqueViolation(error: unknown): boolean {
-  const e = error as { code?: string; cause?: { code?: string } };
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}

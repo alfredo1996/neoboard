@@ -1175,7 +1175,7 @@ const SPEC = {
         tags: ["Settings"],
         summary: "Whether the workspace has an AI provider saved",
         description:
-          "Any signed-in user (#2418). Yes or no, nothing else: the Describe row in the widget editor uses it to explain itself.",
+          "Any signed-in user (#2418). Yes or no, nothing else: the widget editor shows its chat only when it is yes (#2845).",
         responses: {
           200: jsonResponse(
             "`{ available }`",
@@ -1219,6 +1219,49 @@ const SPEC = {
           ),
           503: describeRefusal(
             "`error.details.reason` is `rate_limited`: more than 10 descriptions by this user in a minute. `Retry-After` says how long to wait.",
+          ),
+          504: describeRefusal(
+            "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
+          ),
+          500: R.serverError,
+        },
+      },
+    },
+    "/api/ai/chat": {
+      post: {
+        tags: ["Query"],
+        summary: "Ask for a chart, or for a change to one",
+        description:
+          "The widget editor's chat (#2845). Not for a reader. One request per question, with no earlier messages: the words, the " +
+          "query in the editor, the names of the dashboard's filters and of the parameters its click actions and that query use (never their values) and the connection's model (never rows, " +
+          "credentials or hidden terms) go to the workspace's AI provider. Answers a chart type, one query and one line about " +
+          "it, or why it cannot. An answer that is not exactly that, names a chart the connection cannot draw or holds a " +
+          "`$` parameter that is not one of the sent names is thrown away. Runs no user query and reads no rows. Shares the limit of 10 per user " +
+          "per minute with the other AI routes. Writes one `query.generate` audit entry with the connection and chart type, " +
+          "never the words or the query.",
+        requestBody: jsonBody("#/components/schemas/ChatRequest"),
+        responses: {
+          200: jsonResponse(
+            "The chart, or why not",
+            "#/components/schemas/ChatAnswer",
+          ),
+          400: describeRefusal(
+            "Not a valid request (an empty or over-long sentence, a query over 8,000 characters, more than 100 filter names), or `error.details.reason` is `not_configured` (no AI provider saved), `database_override` (the body names a `database`) or `chart_not_written` (the chat does not write this chart type).",
+          ),
+          401: R.unauthorized,
+          403: R.forbidden,
+          404: R.notFound,
+          413: describeRefusal(
+            "`error.details.reason` is `model_too_large`: the connection's model has too many terms (`error.details.terms`) to send. Nothing was sent.",
+          ),
+          422: describeRefusal(
+            "`error.details.reason` is `unusable`: the provider's answer could not be used. Its text is not returned.",
+          ),
+          502: describeRefusal(
+            "`error.details.reason` is `structure` (the connection's structure cannot be read) or `provider` (the provider failed; `error.details.code` is its error code, never its text).",
+          ),
+          503: describeRefusal(
+            "`error.details.reason` is `rate_limited`: more than 10 questions by this user in a minute. `Retry-After` says how long to wait.",
           ),
           504: describeRefusal(
             "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
@@ -2223,6 +2266,11 @@ const SPEC = {
           terms: {
             type: "array",
             items: { $ref: "#/components/schemas/OntologyTerm" },
+          },
+          tooLargeTerms: {
+            type: "integer",
+            description:
+              "Present only when the model is too large to send to the AI provider: the number of terms it would hold. The editor's chat is off then.",
           },
         },
       },
@@ -3652,6 +3700,68 @@ const SPEC = {
               "The widget's own database. Optional; empty or absent is the connection's default. Any other value is refused with `database_override` (#2665).",
           },
         },
+      },
+      ChatRequest: {
+        type: "object",
+        required: ["connectionId", "chartType", "picked", "sentence"],
+        properties: {
+          connectionId: { type: "string" },
+          chartType: {
+            type: "string",
+            description: "The widget's type now.",
+          },
+          picked: {
+            type: "boolean",
+            description:
+              "The person picked `chartType`; otherwise a first question lets the AI choose.",
+          },
+          sentence: { type: "string", minLength: 1, maxLength: 500 },
+          query: {
+            type: "string",
+            maxLength: 8000,
+            description:
+              "The query in the editor. Not empty: the sentence asks to change it.",
+          },
+          filters: {
+            type: "array",
+            maxItems: 100,
+            items: { type: "string", pattern: String.raw`^\w+$` },
+            description: "The dashboard's filter names, never their values.",
+          },
+          database: {
+            type: "string",
+            description:
+              "Optional; empty or absent is the connection's default. Any other value is refused with `database_override`.",
+          },
+        },
+      },
+      ChatAnswer: {
+        oneOf: [
+          {
+            type: "object",
+            required: ["chart", "query", "says", "terms"],
+            properties: {
+              chart: { type: "string" },
+              query: { type: "string" },
+              says: { type: "string" },
+              terms: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    kind: { type: "string" },
+                    key: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          {
+            type: "object",
+            required: ["cannot"],
+            properties: { cannot: { type: "string" } },
+          },
+        ],
       },
       FilledPicks: {
         oneOf: [

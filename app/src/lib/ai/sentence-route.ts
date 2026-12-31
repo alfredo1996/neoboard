@@ -1,6 +1,7 @@
 /**
- * What the two routes that send a sentence to the model provider share:
- * Describe (#2418) and the Build window's picks (#2663). Server only.
+ * What the routes that send a sentence to the model provider share: Describe
+ * (#2418), the Build window's picks (#2663) and the editor chat (#2845).
+ * Server only.
  */
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
@@ -32,7 +33,7 @@ import {
 import { CHART_TYPES } from "@/plugins/chart-types";
 
 /**
- * 10 sentences per user per minute, across both routes. On globalThis: a
+ * 10 sentences per user per minute, across these routes. On globalThis: a
  * production build gives each route its own copy of this module (#1888). Per
  * instance, like the auth limiters.
  */
@@ -44,7 +45,7 @@ const limiter = (shared.__neoboardSentenceLimiter ??= new RateLimiter({
   windowMs: 60_000,
 }));
 
-const bodySchema = z.object({
+export const bodySchema = z.object({
   connectionId: z.string().min(1),
   // The widget's own database. The Model is the connection's default
   // database's, so a named one is refused (#2665).
@@ -72,10 +73,15 @@ export const refuse = (
 ) => apiError(code, message, details, headers);
 
 /** Who asks what, or why not: session, role, body and database. */
-export async function readSentence(request: Request) {
+export async function readSentence<
+  T extends { database?: string } = SentenceBody,
+>(
+  request: Request,
+  schema: z.ZodType<T> = bodySchema as z.ZodType<unknown> as z.ZodType<T>,
+) {
   const session = await requireSession();
   if (session.role === "reader") return { refused: forbidden() };
-  const parsed = validateBody(bodySchema, await readJsonBody(request));
+  const parsed = validateBody(schema, await readJsonBody(request));
   if (!parsed.success) return { refused: parsed.response };
   if (parsed.data.database) {
     return {

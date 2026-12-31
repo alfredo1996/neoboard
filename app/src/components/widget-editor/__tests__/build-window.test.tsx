@@ -10,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BuildWindow } from "../build/build-window";
-import { DESCRIBE_HELP } from "../describe-row";
+import { DESCRIBE_HELP } from "../build/sentence-row";
 import { BuildButton, showsBuild } from "../build/build-launcher";
 import { emptyState } from "@/lib/query-builder/build-state";
 import { useWidgetEditorStore } from "@/stores/widget-editor-store";
@@ -1193,7 +1193,7 @@ describe("the Build window: a sentence fills the picks (#2663)", () => {
     [
       503,
       { reason: "rate_limited" },
-      "You have described several charts in a row. Try again in a minute.",
+      "You have asked several times in a row. Try again in a minute.",
     ],
     [500, undefined, "The picks could not be filled. Try again."],
   ])(
