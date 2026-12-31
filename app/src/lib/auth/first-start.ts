@@ -16,6 +16,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { bootstrapAdmin, type AdminStep } from "@/lib/auth/bootstrap";
 import { authLogger } from "@/lib/logger";
+import { randomId } from "@/lib/random-id";
 import type { AuditEntry } from "@/lib/audit/audit";
 import type { ConnectorField } from "@neoboard/connector-sdk";
 import type { DashboardLayoutV2 } from "@/lib/db/schema";
@@ -103,7 +104,7 @@ async function readConnection(env: Env, problems: Problem[]) {
     problems.push({ variable: variableOf(key), problem });
   }
   return {
-    id: crypto.randomUUID(),
+    id: randomId(),
     name: env[NAME]?.trim() || connector.label,
     type,
     queryLanguage: connector.queryLanguage,

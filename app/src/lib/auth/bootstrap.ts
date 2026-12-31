@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { authLogger } from "@/lib/logger";
+import { randomId } from "@/lib/random-id";
 import { resolveTenantId } from "@/lib/auth/tenant-id";
 import { normalizeEmail } from "@/lib/auth/email-schema";
 
@@ -53,7 +54,7 @@ export async function bootstrapAdmin(
 
       const tenantId = resolveTenantId();
       // Set here, not read back: the step needs the id.
-      const userId = crypto.randomUUID();
+      const userId = randomId();
       await tx.insert(users).values({
         id: userId,
         name: "Admin",
