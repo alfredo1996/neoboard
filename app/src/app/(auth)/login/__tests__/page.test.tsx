@@ -175,6 +175,23 @@ describe("LoginPage single sign-on (#2690)", () => {
     });
   });
 
+  // Auth.js resolves a relative address against the origin alone (#2691).
+  it("under a sub-path, sends the provider back inside it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    sso();
+    mockSignIn.mockResolvedValue(undefined);
+    await renderPage({ callbackUrl: "/abc/edit" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sign in with Partner" }),
+    );
+
+    expect(mockSignIn).toHaveBeenCalledWith("sso-abc", {
+      redirectTo: "/reports/abc/edit",
+    });
+    vi.unstubAllEnvs();
+  });
+
   it("under Enforce SSO hides the form until the link is used, and offers no sign-up", async () => {
     sso(TWO, true);
     await renderPage();

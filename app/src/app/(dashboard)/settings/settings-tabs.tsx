@@ -7,6 +7,7 @@ import { ArrowUpRight } from "lucide-react";
 import { cn, tabRowClass, tabTriggerClass } from "@neoboard/components";
 import { useFeature, type FeatureId } from "@/hooks/use-features";
 import { useCanManageTools } from "@/hooks/use-tools";
+import { withBase } from "@/lib/base-path";
 
 interface Tab {
   href: string;
@@ -75,7 +76,7 @@ export function SettingsTabs() {
           return (
             <a
               key={href}
-              href={href}
+              href={withBase(href)}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${label} (opens in a new tab)`}

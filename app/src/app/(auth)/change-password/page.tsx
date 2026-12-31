@@ -13,6 +13,7 @@ import { signOut } from "next-auth/react";
 import { AuthCard } from "../auth-card";
 import { PASSWORD_HINT } from "@/lib/auth/password-schema";
 import { unwrapResponse } from "@/lib/api/api-client";
+import { withBase } from "@/lib/base-path";
 
 /** The rule `newPasswordSchema` enforces (app/src/lib/auth/password-schema.ts). */
 
@@ -55,10 +56,9 @@ export default function ChangePasswordPage() {
       // The change ends every session signed in before it, this one too
       // (#2160), so sign out and let the login page say why, as the profile
       // page does. A full reload: the client cache must not outlive the
-      // session. @next/eslint-plugin-next 16.3 flags this shape generically.
+      // session.
       await signOut({ redirect: false });
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/login?passwordChanged=1";
+      window.location.href = withBase("/login?passwordChanged=1");
     } catch {
       setError("Something went wrong. Please try again.");
       setLoading(false);

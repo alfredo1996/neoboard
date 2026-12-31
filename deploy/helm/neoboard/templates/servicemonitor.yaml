@@ -14,7 +14,7 @@ spec:
     matchLabels: {{- include "neoboard.selector" . | nindent 6 }}
   endpoints:
     - port: http
-      path: /api/metrics
+      path: {{ .Values.basePath }}/api/metrics
       interval: {{ .Values.metrics.serviceMonitor.interval }}
       bearerTokenSecret:
         name: {{ .Values.metrics.tokenSecret.name }}

@@ -70,6 +70,20 @@ describe("ToolsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["/reports", ""])(
+    "names the assistant address, built for %j (#2691)",
+    (base) => {
+      vi.stubEnv("NEXT_PUBLIC_BASE_PATH", base);
+      render(<ToolsPage />);
+      expect(
+        screen.getByText(
+          `Saved queries an assistant can call by name at ${base}/api/mcp with an API key. Every tool runs read-only.`,
+        ),
+      ).toBeInTheDocument();
+      vi.unstubAllEnvs();
+    },
+  );
+
   it("switches a tool off from a switch in its row, named for the tool (V2)", async () => {
     mockUpdate.mockResolvedValue({});
     render(<ToolsPage />);

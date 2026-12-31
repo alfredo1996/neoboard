@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import type { JWT } from "next-auth/jwt";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { and, eq, lt } from "drizzle-orm";
@@ -18,6 +19,13 @@ import { emailSchema, normalizeEmail } from "@/lib/auth/email-schema";
 import { tenantScopedAdapter } from "@/lib/auth/tenant-adapter";
 import { randomId } from "@/lib/random-id";
 import { readSessionMaxAge } from "@/lib/auth/session-max-age";
+import { basePath, withBase } from "@/lib/base-path";
+import {
+  sessionCookieName,
+  usesSecureSessionCookie,
+} from "@/lib/auth/session-cookie";
+import { safeCallbackPath } from "@/lib/auth/callback-path";
+import { headers } from "next/headers";
 
 /** Reasons an authorize() call can fail. */
 type SignInFailureReason =
@@ -90,27 +98,63 @@ async function revokeSession(token: JWT | null | undefined): Promise<void> {
 }
 
 /**
+ * What Auth.js needs under a sub-path (#2691), and nothing at the root.
+ * NEXTAUTH_URL stays the plain public address: a path there would be read as
+ * Auth.js's own. The session cookie has a name of its own and is scoped to the
+ * prefix, so other tools on the host never receive it. `request` is absent in
+ * `auth()` and `unstable_update()`, which run inside a request all the same.
+ */
+async function subPathOptions(request: NextRequest | undefined) {
+  if (!basePath()) return null;
+  const secure = usesSecureSessionCookie(
+    request?.headers ?? (await headers()),
+    request?.nextUrl.protocol,
+  );
+  return {
+    basePath: withBase("/api/auth"),
+    cookies: {
+      sessionToken: {
+        name: sessionCookieName(secure),
+        options: { path: basePath() },
+      },
+    },
+  };
+}
+
+/**
+ * Auth.js's own rule (this origin only), with the sub-path as the fallback in
+ * place of the host's root.
+ */
+function subPathRedirect({ url, baseUrl }: { url: string; baseUrl: string }) {
+  const path = safeCallbackPath(
+    url.startsWith(`${baseUrl}/`) ? url.slice(baseUrl.length) : url,
+  );
+  return baseUrl + (path === "/" ? basePath() : path);
+}
+
+/**
  * Auth.js config uses lazy initialization so SSO providers can be loaded
  * dynamically from the database on each auth flow. The Credentials provider
  * is always present; OIDC providers are appended from the DB with a 60s cache.
  */
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
-  async () => {
+  async (request) => {
     const ssoProviders = await getCachedSsoProviders(tenantId);
 
     const adapter = tenantScopedAdapter(tenantId);
 
     return {
       trustHost: true,
+      ...(await subPathOptions(request)),
       adapter,
       session: {
         strategy: "jwt",
         maxAge: sessionMaxAge,
       },
       pages: {
-        signIn: "/login",
+        signIn: withBase("/login"),
         // A refused or failed SSO sign-in lands on /login with its reason.
-        error: "/login",
+        error: withBase("/login"),
       },
       providers: [
         Credentials({
@@ -221,6 +265,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth(
         ...ssoProviders,
       ],
       callbacks: {
+        ...(basePath() && { redirect: subPathRedirect }),
         async signIn({ user, account, profile }) {
           // Only intercept SSO logins (provider id starts with "sso-")
           if (!account?.provider.startsWith("sso-")) {

@@ -161,30 +161,36 @@ describe("ChangePasswordPage (#2011)", () => {
 
 // #2160: the change ends every session signed in before it, this one too, so
 // the page signs out and says so on the login page, as the profile page does.
-it("after a change, signs out and sends the user to sign in again (#2160)", async () => {
-  vi.mocked(global.fetch).mockResolvedValue(
-    new Response(JSON.stringify({ data: {} }), { status: 200 }),
-  );
-  const assign = vi.fn();
-  vi.stubGlobal("location", {
-    set href(v: string) {
-      assign(v);
-    },
-  });
-  render(<ChangePasswordPage />);
-  fireEvent.change(screen.getByLabelText("Current password"), {
-    target: { value: "oldpass123" },
-  });
-  fireEvent.change(screen.getByLabelText("New password", { exact: true }), {
-    target: { value: "newSecurePass123" },
-  });
-  fireEvent.change(screen.getByLabelText("Confirm new password"), {
-    target: { value: "newSecurePass123" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Change password" }));
-  await vi.waitFor(() =>
-    expect(assign).toHaveBeenCalledWith("/login?passwordChanged=1"),
-  );
-  expect(mockSignOut).toHaveBeenCalledWith({ redirect: false });
-  vi.unstubAllGlobals();
-});
+it.each([
+  ["", "/login?passwordChanged=1"],
+  ["/reports", "/reports/login?passwordChanged=1"],
+])(
+  "after a change, built for %j, signs out and goes to %s (#2160, #2691)",
+  async (base, login) => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", base);
+    vi.mocked(global.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ data: {} }), { status: 200 }),
+    );
+    const assign = vi.fn();
+    vi.stubGlobal("location", {
+      set href(v: string) {
+        assign(v);
+      },
+    });
+    render(<ChangePasswordPage />);
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "oldpass123" },
+    });
+    fireEvent.change(screen.getByLabelText("New password", { exact: true }), {
+      target: { value: "newSecurePass123" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), {
+      target: { value: "newSecurePass123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(login));
+    expect(mockSignOut).toHaveBeenCalledWith({ redirect: false });
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  },
+);

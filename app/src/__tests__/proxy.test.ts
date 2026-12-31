@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -517,4 +518,80 @@ describe("proxy", () => {
       },
     );
   });
+});
+
+// #2691 — Next hands the proxy the path without the prefix; what the proxy
+// builds itself has to put it back.
+describe("proxy under a sub-path (#2691)", () => {
+  const under = (path: string, headers?: Record<string, string>) =>
+    new NextRequest(`http://localhost:3000/reports${path}`, {
+      nextConfig: { basePath: "/reports" },
+      headers,
+    });
+  const location = async (req: NextRequest) =>
+    (await proxy(req)).headers.get("location");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    mockGetToken.mockResolvedValue(null);
+  });
+
+  it.each([
+    [
+      "signed out",
+      "/connections",
+      null,
+      "/reports/login?callbackUrl=%2Fconnections",
+    ],
+    ["signed out", "/change-password", null, "/reports/login"],
+    [
+      "signed out",
+      "/abc/edit",
+      null,
+      "/reports/login?callbackUrl=%2Fabc%2Fedit",
+    ],
+    ["signed in", "/login?callbackUrl=%2Fabc%2Fedit", {}, "/reports/abc/edit"],
+    ["signed in", "/login", {}, "/reports"],
+    ["signed in", "/login?callbackUrl=%2Fusers", {}, "/reports/users"],
+    [
+      "must change",
+      "/users",
+      { forcePasswordChange: true },
+      "/reports/change-password",
+    ],
+    [
+      "must change",
+      "/login",
+      { forcePasswordChange: true },
+      "/reports/change-password",
+    ],
+  ])("%s, %s goes to %s", async (_who, path, token, expected) => {
+    mockGetToken.mockResolvedValue(token);
+    expect(await location(under(path))).toBe(
+      `http://localhost:3000${expected}`,
+    );
+  });
+
+  it("keeps the prefix on the HTTPS redirect", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(
+      await location(under("/users", { host: "neoboard.example.com" })),
+    ).toBe("https://neoboard.example.com/reports/users");
+  });
+
+  // The app's own address is the one path the first matcher cannot reach.
+  it.each(["/reports", "/reports/users", "/reports/api/query"])(
+    "runs for %s",
+    (url) => {
+      expect(
+        unstable_doesMiddlewareMatch({
+          config,
+          nextConfig: { basePath: "/reports" },
+          url,
+        }),
+      ).toBe(true);
+    },
+  );
 });

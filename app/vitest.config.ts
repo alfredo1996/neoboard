@@ -13,7 +13,9 @@ export default defineConfig({
     // cannot resolve those; inlined, Vite resolves them as the app's bundler
     // does. All of NVL, because Node would load the layout package itself as
     // soon as one NVL package importing it stayed external.
-    server: { deps: { inline: [/@neo4j-nvl\//] } },
+    // next-auth imports "next/server" with no extension, which Node refuses;
+    // inlined, the real Auth.js runs in a test (#2691).
+    server: { deps: { inline: [/@neo4j-nvl\//, "next-auth"] } },
     // Cap worker forks at half the machine (#1240). Vitest's default is
     // ~availableParallelism, and each fork here loads jsdom + React + the
     // component library — so on a many-core machine the suite runs out of

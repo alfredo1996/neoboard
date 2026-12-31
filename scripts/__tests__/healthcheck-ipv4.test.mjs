@@ -13,7 +13,10 @@ describe("in-container health checks probe 127.0.0.1, not localhost (#2432)", ()
   it("the Dockerfile HEALTHCHECK probes the app on 127.0.0.1", () => {
     const text = readFileSync(join(ROOT, "Dockerfile"), "utf8");
     const check = text.match(/^HEALTHCHECK[\s\S]*?(?=^\S|\n\n)/m)?.[0] ?? "";
-    expect(check).toContain(PROBE);
+    // The image puts the sub-path it was built for in front (#2691).
+    expect(check).toContain(
+      PROBE.replace("/api", "$NEXT_PUBLIC_BASE_PATH/api"),
+    );
     expect(check).not.toContain("localhost");
   });
 

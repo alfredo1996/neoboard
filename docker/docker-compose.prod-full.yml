@@ -106,6 +106,9 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      # A sub-path such as /reports is fixed when the image is built (#2691).
+      args:
+        BASE_PATH: ${BASE_PATH:-}
     ports:
       - "${PORT:-3000}:3000"
     environment:

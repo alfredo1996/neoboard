@@ -3,6 +3,11 @@ import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { apiError } from "@/lib/api/api-response";
 import { safeCallbackPath } from "@/lib/auth/callback-path";
+import { withBase } from "@/lib/base-path";
+import {
+  sessionCookieName,
+  usesSecureSessionCookie,
+} from "@/lib/auth/session-cookie";
 
 /** Paths that use prefix matching (sub-routes allowed) */
 const publicPrefixes = ["/api/auth/", "/api/openapi"];
@@ -44,24 +49,18 @@ function withRequestId<T extends NextResponse>(res: T, requestId: string): T {
   return res;
 }
 
-/**
- * Whether Auth.js stored the session under `__Secure-authjs.session-token`
- * rather than `authjs.session-token` (#1792). getToken defaults to the plain
- * name, so without this every HTTPS session looks signed out.
- *
- * Mirrors Auth.js: it picks the secure name when the URL it sees is https
- * (@auth/core lib/init.js). That URL takes its origin from AUTH_URL /
- * NEXTAUTH_URL when set (next-auth reqWithEnvURL, core createActionURL),
- * otherwise from the request, which Next.js marks https when the socket is
- * TLS or X-Forwarded-Proto includes "https".
- */
-function usesSecureSessionCookie(req: NextRequest): boolean {
-  const envUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
-  if (envUrl) return new URL(envUrl).protocol === "https:";
-  return (
-    req.nextUrl.protocol === "https:" ||
-    (req.headers.get("x-forwarded-proto")?.includes("https") ?? false)
+/** The session in the request's cookie; no database read. */
+function sessionToken(req: NextRequest) {
+  const secureCookie = usesSecureSessionCookie(
+    req.headers,
+    req.nextUrl.protocol,
   );
+  return getToken({
+    req,
+    secret: process.env.NEXTAUTH_SECRET,
+    secureCookie,
+    cookieName: sessionCookieName(secureCookie),
+  });
 }
 
 /** HTTPS redirect (production only); null when the request needs none. */
@@ -109,7 +108,8 @@ const authPages = new Set(["/login", "/signup", "/change-password"]);
 /**
  * Where a session-dependent auth page sends this visitor; null renders it.
  * Cookie only: a disabled user's unexpired cookie is sent on, then the app's
- * session check clears it and returns them to /login (a flash, not a loop).
+ * session check clears it and returns them to /login: a flash, not a loop,
+ * because this reads the very cookie Auth.js clears, by name (#2691).
  */
 function authPageTarget(
   req: NextRequest,
@@ -136,15 +136,11 @@ export async function proxy(req: NextRequest) {
   if (redirect) return redirect;
 
   if (authPages.has(pathname)) {
-    const token = await getToken({
-      req,
-      secret: process.env.NEXTAUTH_SECRET,
-      secureCookie: usesSecureSessionCookie(req),
-    });
+    const token = await sessionToken(req);
     const target = authPageTarget(req, token);
     return withRequestId(
       target
-        ? NextResponse.redirect(new URL(target, req.nextUrl.origin))
+        ? NextResponse.redirect(new URL(withBase(target), req.nextUrl.origin))
         : NextResponse.next({ request: { headers: req.headers } }),
       requestId,
     );
@@ -174,11 +170,7 @@ export async function proxy(req: NextRequest) {
     );
   }
 
-  const token = await getToken({
-    req,
-    secret: process.env.NEXTAUTH_SECRET,
-    secureCookie: usesSecureSessionCookie(req),
-  });
+  const token = await sessionToken(req);
 
   if (!token) {
     // For API routes, return 401 JSON instead of redirect
@@ -186,7 +178,7 @@ export async function proxy(req: NextRequest) {
       // The envelope every handler answers in, not a bare `{ error }` (#1982).
       return withRequestId(apiError("UNAUTHORIZED", "Unauthorized"), requestId);
     }
-    const loginUrl = new URL("/login", req.nextUrl.origin);
+    const loginUrl = new URL(withBase("/login"), req.nextUrl.origin);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return withRequestId(NextResponse.redirect(loginUrl), requestId);
   }
@@ -198,7 +190,9 @@ export async function proxy(req: NextRequest) {
     !pathname.startsWith("/api/")
   ) {
     return withRequestId(
-      NextResponse.redirect(new URL("/change-password", req.nextUrl.origin)),
+      NextResponse.redirect(
+        new URL(withBase("/change-password"), req.nextUrl.origin),
+      ),
       requestId,
     );
   }
@@ -227,5 +221,7 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Under a sub-path the first pattern needs something after it, so the app's
+  // own address (`/reports`) is named too (#2691).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)", "/"],
 };

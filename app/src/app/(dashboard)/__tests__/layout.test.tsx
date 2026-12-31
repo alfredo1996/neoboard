@@ -240,6 +240,24 @@ describe("DashboardLayout", () => {
     expect(mockSignOut).toHaveBeenCalledWith({ callbackUrl: "/login" });
   });
 
+  it("under a sub-path, signs out to the login page inside it (#2691)", () => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_PATH", "/reports");
+    mockUseSession.mockReturnValue({
+      data: { user: { name: "Admin", role: "admin" } },
+      status: "authenticated",
+    });
+    render(
+      <DashboardLayout>
+        <div>Content</div>
+      </DashboardLayout>,
+    );
+    fireEvent.click(screen.getByTestId("account-signout"));
+    expect(mockSignOut).toHaveBeenCalledWith({
+      callbackUrl: "/reports/login",
+    });
+    vi.unstubAllEnvs();
+  });
+
   // #2325: the sidebar and the user menu used to skip the unsaved-changes ask.
   describe.each([
     ["Connections", "sidebar-item-Connections"],

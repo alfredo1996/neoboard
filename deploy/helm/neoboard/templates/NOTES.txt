@@ -2,7 +2,7 @@ NeoBoard {{ default .Chart.AppVersion .Values.image.tag }} is installing as {{ i
 
   kubectl rollout status deployment/{{ include "neoboard.fullname" . }}
   kubectl port-forward svc/{{ include "neoboard.fullname" . }} 3000:{{ .Values.service.port }}
-  curl -fsS http://localhost:3000/api/health
+  curl -fsS http://localhost:3000{{ .Values.basePath }}/api/health
 
 IMPORTANT: keep ENCRYPTION_KEY safe. If it is lost, every stored database
 credential is unrecoverable.

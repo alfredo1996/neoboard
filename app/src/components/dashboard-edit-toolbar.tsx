@@ -9,6 +9,7 @@ import { DashboardShareSheet } from "@/components/dashboard-share-sheet";
 import { crumbClick } from "@/lib/crumb-click";
 import { PageHeader } from "@neoboard/components/kit";
 import { Button, LoadingButton } from "@neoboard/components";
+import { withBase } from "@/lib/base-path";
 
 interface DashboardEditToolbarProps {
   dashboardId: string;
@@ -77,12 +78,12 @@ export function DashboardEditToolbar({
       breadcrumb={[
         {
           label: "Dashboards",
-          href: "/",
+          href: withBase("/"),
           onClick: crumbClick(onDashboards),
         },
         {
           label: name,
-          href: `/${dashboardId}`,
+          href: withBase(`/${dashboardId}`),
           onClick: crumbClick(onLeave),
         },
         { label: "Editing" },

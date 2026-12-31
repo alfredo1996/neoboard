@@ -21,6 +21,7 @@ import {
   Input,
   LoadingButton,
 } from "@neoboard/components";
+import { withBase } from "@/lib/base-path";
 
 function formatInterval(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -124,7 +125,7 @@ export function DashboardViewToolbar({
       breadcrumb={[
         {
           label: "Dashboards",
-          href: "/",
+          href: withBase("/"),
           onClick: crumbClick(onDashboards),
         },
         { label: name },

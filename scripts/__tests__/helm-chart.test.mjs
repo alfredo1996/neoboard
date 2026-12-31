@@ -141,6 +141,31 @@ describe.skipIf(!HAS_HELM)("helm chart (#2441)", () => {
     expect(budget).toBeGreaterThanOrEqual(600);
   });
 
+  // #2691: an image built with BASE_PATH answers under it, probes and scrape too.
+  it.each(["", "/reports"])(
+    "basePath %j prefixes the probes and the metrics path",
+    (base) => {
+      const k = render({
+        basePath: base,
+        "metrics.enabled": true,
+        "metrics.tokenSecret.name": "m",
+        "metrics.serviceMonitor.enabled": true,
+      });
+      expect(k.Deployment[0].match(/path: .*api\/health/g)).toEqual([
+        `path: ${base}/api/health`,
+        `path: ${base}/api/health`,
+      ]);
+      expect(k.ServiceMonitor[0]).toContain(`path: ${base}/api/metrics`);
+    },
+  );
+
+  // The app build refuses these, so a probe built from one would ask nothing.
+  it.each(["reports", "/reports/", "/"])("refuses basePath %j", (basePath) => {
+    expect(() => render({ basePath })).toThrow(
+      /basePath must start with "\/" and not end with one/,
+    );
+  });
+
   it("meets Pod Security Standards restricted", () => {
     const dep = render().Deployment[0];
     expect(dep).toMatch(/seccompProfile:\n\s+type: RuntimeDefault/);
@@ -204,6 +229,17 @@ describe.skipIf(!HAS_HELM)("helm chart (#2441)", () => {
     expect(ing).toContain("ingressClassName: nginx");
     expect(ing).toContain("nb.example.test");
     expect(ing).toContain("secretName: r-neoboard-tls");
+  });
+
+  // #2691: a sub-path app must not claim the rest of a shared host.
+  it.each([
+    ["", "/"],
+    ["/reports", "/reports"],
+  ])("basePath %j makes the Ingress claim %j", (basePath, path) => {
+    const [ing] = render({ basePath, "ingress.enabled": true }).Ingress;
+    expect(ing.match(/path: .*\n +pathType: \w+/g)).toEqual([
+      expect.stringMatching(new RegExp(`^path: ${path}\n +pathType: Prefix$`)),
+    ]);
   });
 
   it("wires METRICS_TOKEN and the ServiceMonitor bearer token from one Secret", () => {
