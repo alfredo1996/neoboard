@@ -5,10 +5,12 @@ import type { BuilderPicks } from "@neoboard/connection";
 import type { MisfitReason } from "@/lib/ai/fill-picks";
 import { unwrapResponse } from "@/lib/api/api-client";
 import type { ChartType } from "@/lib/plugin/chart-helpers";
+import { SUMMARIES_OFF } from "@/lib/ai/summary";
 
 const URL = "/api/ai/generate-query";
 const FILL_URL = "/api/ai/fill-picks";
 const CHAT_URL = "/api/ai/chat";
+const SUMMARY_URL = "/api/ai/summary";
 
 export interface OfferedModel {
   id: string;
@@ -18,6 +20,8 @@ export interface OfferedModel {
 interface AiAnswer {
   available: boolean;
   models: OfferedModel[];
+  /** An admin allows summaries of results (#2852). */
+  summaries: boolean;
 }
 
 /** What any signed-in user may know of the provider: one request for both. */
@@ -38,6 +42,11 @@ export function useDescribeAvailable(enabled = true) {
 /** The models an admin ticked for the chat, the default first (#2854). */
 export function useOfferedModels(enabled = true) {
   return useQuery({ ...aiAnswer, enabled, select: (a) => a.models });
+}
+
+/** Whether the Summarise button may be offered (#2852). */
+export function useSummariesAllowed(enabled = true) {
+  return useQuery({ ...aiAnswer, enabled, select: (a) => a.summaries });
 }
 
 export interface GeneratedQuery {
@@ -102,6 +111,16 @@ function messageFor(
       return "The AI reads the Model of the connection’s default database. Clear Database to ask.";
     case "model_not_offered":
       return "That model is no longer offered. Ask again.";
+    case "summaries_off":
+      return SUMMARIES_OFF;
+    case "too_wide":
+      return "This result is too wide to summarise.";
+    case "query_failed":
+      return "The query could not be run, so nothing was sent.";
+    case "no_rows":
+      return "The query returned no rows, so nothing was sent.";
+    case "no_summary":
+      return "The AI’s answer was empty. Try again.";
     case "rate_limited":
       return "You have asked several times in a row. Try again in a minute.";
     case "structure":
@@ -204,4 +223,27 @@ export const askChart = (input: ChatRequest, signal: AbortSignal) =>
     input,
     signal,
     "The question got no answer. Try again.",
+  );
+
+export interface SummaryRequest extends SentenceRequest {
+  /** The query whose rows are summarised. The server runs it: no rows go up. */
+  query: string;
+  params?: Record<string, unknown>;
+  model?: string;
+}
+
+export interface SummaryAnswer {
+  summary: string;
+  sent: number;
+  cut: boolean;
+  cellsCut: boolean;
+}
+
+/** A question and its query in; what the rows show (#2852). */
+export const askSummary = (input: SummaryRequest, signal: AbortSignal) =>
+  send<SummaryAnswer>(
+    SUMMARY_URL,
+    input,
+    signal,
+    "The rows could not be summarised. Try again.",
   );

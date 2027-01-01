@@ -8,6 +8,8 @@ import {
   fillPicks,
   useDescribeAvailable,
   useOfferedModels,
+  askSummary,
+  useSummariesAllowed,
 } from "../use-generate-query";
 
 const answer = (available: boolean) =>
@@ -225,6 +227,55 @@ describe("useOfferedModels (#2854)", () => {
     await waitFor(() => expect(result.current[1].data).toEqual(data.models));
     expect(result.current[0].data).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Summarise (#2852)", () => {
+  it("reads the switch from the same answer as the rest", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: { available: true, summaries: true },
+          error: null,
+          meta: null,
+        }),
+      ),
+    );
+    const client = new QueryClient();
+    const { result } = renderHook(() => useSummariesAllowed(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.data).toBe(true));
+  });
+
+  it.each([
+    ["summaries_off", "Summaries are off."],
+    ["query_failed", "The query could not be run, so nothing was sent."],
+    ["no_rows", "The query returned no rows, so nothing was sent."],
+    ["no_summary", "The AI’s answer was empty. Try again."],
+    ["too_wide", "This result is too wide to summarise."],
+  ])("words the refusal %s", async (reason, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ error: { details: { reason } } }, { status: 422 }),
+      ),
+    );
+    await expect(
+      askSummary(
+        {
+          connectionId: "c1",
+          database: "",
+          chartType: "bar",
+          sentence: "s",
+          query: "q",
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(message);
   });
 });
 

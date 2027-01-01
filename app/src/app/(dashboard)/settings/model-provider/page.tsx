@@ -13,6 +13,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   Skeleton,
+  Switch,
   Tag,
   useToast,
 } from "@neoboard/components";
@@ -98,6 +99,7 @@ export default function ModelProviderPage() {
       apiKey: "",
       model: same ? data.model : "",
       models: same ? (data.models ?? []) : [],
+      allowSummaries: same && !!data.allowSummaries,
     });
     resetTest();
   }
@@ -130,14 +132,23 @@ export default function ModelProviderPage() {
   async function save() {
     if (!data || !draft) return;
     const sent = draft;
+    // Only a flipped switch is sent: another admin may have turned it off since
+    // this page loaded, and a save of something else must not turn it on again.
+    const flipped =
+      data.configured &&
+      savedEndpoint(data, draft) &&
+      draft.allowSummaries !== !!data.allowSummaries;
     setSaving(true);
     try {
       const res = await fetch("/api/model-provider", {
         method: "PUT",
         headers: JSON_HEADERS,
+        // Ticks and the switch belong to the endpoint they were loaded from,
+        // and only a changed one is sent: the server leaves the rest as saved.
         body: JSON.stringify({
           ...toBody(draft),
           models: ticksToSend(data, draft),
+          ...(flipped && { allowSummaries: draft.allowSummaries }),
         }),
       });
       await unwrapResponse(res);
@@ -146,13 +157,20 @@ export default function ModelProviderPage() {
       );
       setData(fresh);
       if (sent.apiKey) setKeySaves((n) => n + 1);
-      // Edits typed while the save ran are kept. Ticks not touched meanwhile
-      // follow the saved ones, so the next save does not send the old.
+      // Edits typed while the save ran are kept. Ticks and a switch left alone
+      // meanwhile follow the saved ones, or the next save would send the old.
       setDraft((d) => {
-        if (d === sent) return draftFrom(fresh);
-        return d?.models === sent.models
-          ? { ...d, models: draftFrom(fresh).models }
-          : d;
+        const saved = draftFrom(fresh);
+        if (d === sent) return saved;
+        if (!d) return d;
+        return {
+          ...d,
+          models: d.models === sent.models ? saved.models : d.models,
+          allowSummaries:
+            d.allowSummaries === sent.allowSummaries
+              ? saved.allowSummaries
+              : d.allowSummaries,
+        };
       });
       resetTest();
       toast({ title: "Saved. AI features are on." });
@@ -413,15 +431,41 @@ export default function ModelProviderPage() {
               />
             </Field>
             {data.configured && savedEndpoint(data, draft) && (
-              <ModelTicks
-                key={`${data.kind} ${data.baseUrl} ${keySaves}`}
-                ticked={draft.models}
-                unsaved={draft.apiKey !== ""}
-                onChange={(models) => edit({ models })}
-                onListed={(listed) =>
-                  setDraft((d) => d && { ...d, models: asListed(d, listed) })
-                }
-              />
+              <>
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-3">
+                    <Switch
+                      id="allow-summaries"
+                      stateLabel
+                      aria-describedby="allow-summaries-help"
+                      checked={draft.allowSummaries}
+                      onCheckedChange={(allowSummaries: boolean) =>
+                        edit({ allowSummaries })
+                      }
+                    />
+                    <Label htmlFor="allow-summaries">
+                      Allow summaries of results
+                    </Label>
+                  </div>
+                  <p
+                    id="allow-summaries-help"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Adds a Summarise button to the widget editor&apos;s chat.
+                    Each press sends up to 200 rows of the result to this
+                    provider.
+                  </p>
+                </div>
+                <ModelTicks
+                  key={`${data.kind} ${data.baseUrl} ${keySaves}`}
+                  ticked={draft.models}
+                  unsaved={draft.apiKey !== ""}
+                  onChange={(models) => edit({ models })}
+                  onListed={(listed) =>
+                    setDraft((d) => d && { ...d, models: asListed(d, listed) })
+                  }
+                />
+              </>
             )}
             {testResult()}
           </SettingsSection>

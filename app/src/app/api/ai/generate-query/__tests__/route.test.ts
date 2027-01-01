@@ -76,6 +76,15 @@ beforeEach(() => {
 
 describe("GET /api/ai/generate-query", () => {
   it.each([
+    [{ id: "p", models: [], allowSummaries: true }, true, true],
+    [{ id: "p", models: [], allowSummaries: false }, true, false],
+    [null, false, false],
+  ])("says whether summaries are on (%j)", async (row, _, summaries) => {
+    m.row.mockResolvedValue(row);
+    expect((await (await GET()).json()).data.summaries).toBe(summaries);
+  });
+
+  it.each([
     [{ id: "p", models: [] }, true, []],
     [null, false, []],
     [
@@ -91,7 +100,7 @@ describe("GET /api/ai/generate-query", () => {
     async (row, available, models) => {
       m.row.mockResolvedValue(row);
       const res = await GET();
-      expect((await res.json()).data).toEqual({ available, models });
+      expect((await res.json()).data).toMatchObject({ available, models });
       expect(m.row).toHaveBeenCalledWith("t-1");
     },
   );

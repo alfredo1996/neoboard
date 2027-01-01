@@ -1105,7 +1105,7 @@ const SPEC = {
         summary: "Get the workspace's AI provider",
         description:
           "Admin only (#2417). `configured: false` when none is saved. The key is write-only: the response says `hasKey` " +
-          "and whether it can still be decrypted (`keyReadable`), never the key or its ciphertext.",
+          "and whether it can still be decrypted (`keyReadable`), never the key or its ciphertext. `allowSummaries` is the switch of `/api/ai/summary`.",
         responses: {
           200: jsonResponse(
             "The provider, or `{ configured: false }`",
@@ -1195,11 +1195,11 @@ const SPEC = {
         tags: ["Settings"],
         summary: "Whether the workspace has an AI provider saved",
         description:
-          "Any signed-in user (#2418). Whether one is saved, and the models an admin ticked for the chat (#2854); nothing " +
-          "else of the provider. The widget editor shows its chat only when `available` is true (#2845).",
+          "Any signed-in user (#2418). Whether one is saved, the models an admin ticked for the chat (#2854) and whether " +
+          "summaries of results are allowed (#2852); nothing else of the provider. The widget editor shows its chat only when `available` is true (#2845).",
         responses: {
           200: jsonResponse(
-            "`{ available, models }`",
+            "`{ available, models, summaries }`",
             "#/components/schemas/GenerateQueryAvailable",
           ),
           401: R.unauthorized,
@@ -1284,6 +1284,48 @@ const SPEC = {
           ),
           503: describeRefusal(
             "`error.details.reason` is `rate_limited`: more than 10 questions by this user in a minute. `Retry-After` says how long to wait.",
+          ),
+          504: describeRefusal(
+            "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
+          ),
+          500: R.serverError,
+        },
+      },
+    },
+    "/api/ai/summary": {
+      post: {
+        tags: ["Query"],
+        summary: "Say what a query's rows show",
+        description:
+          "The editor chat's Summarise button (#2852), the one AI route that sends rows. Not for a reader, and only while an " +
+          "admin has set `allowSummaries` on the provider. The server runs `query` itself, read-only, on a connection the " +
+          "caller can use, and sends the question, the column names and at most the first 200 rows, each value cut at 200 " +
+          "characters, and at most 100,000 characters of columns and rows in all. It takes no rows from the request. Shares the limit of 10 per user per minute with the other AI " +
+          "routes, and gives the provider 60 seconds. Writes one `query.generate` audit entry (`as: summary`) before the " +
+          "rows are sent, with the connection and chart type, never rows, words or the query.",
+        requestBody: jsonBody("#/components/schemas/SummaryRequest"),
+        responses: {
+          200: jsonResponse(
+            "The summary, and what was sent",
+            "#/components/schemas/SummaryAnswer",
+          ),
+          400: describeRefusal(
+            "Not a valid request (an empty or over-long sentence or query), or `error.details.reason` is `not_configured`, `database_override` or `model_not_offered`.",
+          ),
+          401: R.unauthorized,
+          403: describeRefusal(
+            "A reader, or `error.details.reason` is `summaries_off`: no admin has allowed summaries.",
+          ),
+          404: R.notFound,
+          413: R.tooLarge,
+          422: describeRefusal(
+            "`error.details.reason` is `query_failed`, `no_rows` or `too_wide` (nothing was sent), or `no_summary` (the provider answered nothing).",
+          ),
+          502: describeRefusal(
+            "`error.details.reason` is `provider`: the provider failed; `error.details.code` is its error code, never its text.",
+          ),
+          503: describeRefusal(
+            "`error.details.reason` is `rate_limited`: more than 10 AI requests by this user in a minute. `Retry-After` says how long to wait.",
           ),
           504: describeRefusal(
             "`error.details.reason` is `timeout`: the AI provider did not answer within 60 seconds.",
@@ -3661,6 +3703,11 @@ const SPEC = {
             type: "string",
             description: "The model id, typed by the admin.",
           },
+          allowSummaries: {
+            type: "boolean",
+            description:
+              "Allow `/api/ai/summary` to send rows of results (#2852). Off on a new provider. Left out, the saved value stays. A change of `kind` or of any part of `baseUrl` turns it off, whatever is sent.",
+          },
           models: {
             type: "array",
             maxItems: 100,
@@ -3682,6 +3729,7 @@ const SPEC = {
             type: "array",
             items: { $ref: "#/components/schemas/AiModel" },
           },
+          allowSummaries: { type: "boolean" },
           hasKey: { type: "boolean" },
           keyReadable: { type: "boolean" },
           updatedByName: { type: "string", nullable: true },
@@ -3717,6 +3765,7 @@ const SPEC = {
         required: ["available"],
         properties: {
           available: { type: "boolean" },
+          summaries: { type: "boolean" },
           models: {
             type: "array",
             description:
@@ -3758,6 +3807,47 @@ const SPEC = {
             type: "string",
             description:
               "The widget's own database. Optional; empty or absent is the connection's default. Any other value is refused with `database_override` (#2665).",
+          },
+        },
+      },
+      SummaryRequest: {
+        type: "object",
+        required: ["connectionId", "chartType", "sentence", "query"],
+        properties: {
+          connectionId: { type: "string" },
+          chartType: { type: "string" },
+          model: {
+            type: "string",
+            description: "The id of one of the ticked models.",
+          },
+          sentence: {
+            type: "string",
+            minLength: 1,
+            maxLength: 500,
+            description: "The question the query answers.",
+          },
+          query: { type: "string", minLength: 1, maxLength: 8000 },
+          params: {
+            type: "object",
+            additionalProperties: true,
+            description:
+              "The query's parameter values, bound by the run. Never sent to the AI.",
+          },
+        },
+      },
+      SummaryAnswer: {
+        type: "object",
+        required: ["summary", "sent", "cut", "cellsCut"],
+        properties: {
+          summary: { type: "string" },
+          sent: { type: "integer", description: "Rows sent." },
+          cut: {
+            type: "boolean",
+            description: "The result has more rows than were sent.",
+          },
+          cellsCut: {
+            type: "boolean",
+            description: "A value over 200 characters was cut.",
           },
         },
       },

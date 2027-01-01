@@ -1,0 +1,1 @@
+ALTER TABLE "model_provider" ADD COLUMN IF NOT EXISTS "allow_summaries" boolean DEFAULT false NOT NULL;

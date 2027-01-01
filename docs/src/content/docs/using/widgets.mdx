@@ -40,7 +40,7 @@ When an admin has saved an AI provider under **Settings → AI provider**, the *
 On **Ask AI**, ask in your own words ("How many movies came out each year?"). The AI writes one read-only query, NeoBoard runs it, and the chart is drawn: there is nothing else to press. Then keep asking for changes ("only since 1995"). The reply says in one line what the query returns, how many rows came back, which filters it reads and which names of the [model](/using/model) it uses; **Query** opens the text, and **Edit this query** takes you to **Write query**. **Restore previous query** puts back the query and chart type that were there before that answer.
 
 - **The chart type.** A type you picked is kept while the rows fit it. In a question that starts a new query the AI is told to use it: change the type with the chart type picker. In a follow-up you can also ask for another. A type you pick while a question is running is kept too, unless you had already picked that same one before asking. With none picked, the AI chooses one, and **Drawn as** offers the others the same rows can feed. Chart settings (colours, titles, legends) are changed in the **Style** tab, and the chat says so.
-- **What is sent:** your words, the query in the editor as written (your own edits and any value typed in it included), the names of the dashboard's filters and of the parameters its click actions and that query use, and the connection's model (entity, relationship and property names, types, descriptions and joins; hidden terms are left out). NeoBoard never adds rows, the filters' current values, credentials or earlier messages; a value you type in your words, in the query or in the model's descriptions goes with that text.
+- **What is sent:** your words, the query in the editor as written (your own edits and any value typed in it included), the names of the dashboard's filters and of the parameters its click actions and that query use, and the connection's model (entity, relationship and property names, types, descriptions and joins; hidden terms are left out). NeoBoard never adds rows, the filters' current values, credentials or earlier messages to a question; a value you type in your words, in the query or in the model's descriptions goes with that text. Rows are sent only when you press **Summarise** (below).
 - **Filters** are used by name. In the Widget Library, which has no dashboard, those are the `$param_` names already in the query.
 - The query runs as any preview does: read-only, under the connection's time limit, on up to 1,000 rows.
 - **When it cannot,** nothing changes: the model has nothing for the question, the answer cannot be used, the database refuses the query (its error is shown and is not sent to the AI), or the provider fails.
@@ -49,6 +49,18 @@ On **Ask AI**, ask in your own words ("How many movies came out each year?"). Th
 - A question is at most 500 characters, and a user can ask 10 a minute.
 - The chat works on the connection's default database, not on a widget with its own **Database**, and not on a model too large to send in one request. It is not there for form, filter, markdown and web page widgets, and does not write Gantt, choropleth or radar charts yet. **Write query** works in all these cases.
 - The chat was tried with Claude Haiku and Claude Sonnet; other models are untried. An answer from any model is checked the same way: it must hold one query, a known chart type and only the dashboard's filters, or nothing changes. The check does not tell whether the query answers your question.
+
+### Summarise the rows
+
+Where an admin allows it, the last reply has a **Summarise** button while the editor still holds its query and that query returned rows. Press it to get a few sentences on what the rows show, in the language of your question. Nothing is summarised until you press.
+
+- **What is sent:** your question, the column names and at most the first 200 rows. The query and the filter values are not sent on their own, but whatever the column names and rows hold goes with them: a column can be named after its expression, and a query can return a filter value it was given. The line under the summary says how many rows went: "Sent the first 200 of 1,000 rows to your AI provider", or "Sent all 37 rows". A value longer than 200 characters is cut first, and the line says so. A result whose column names and rows still pass 100,000 characters is too wide to summarise, and nothing is sent.
+- **Which rows:** NeoBoard runs the query again itself, read-only and under the connection's limits, and sends what that run returns. If the data or a filter changed since the chart was drawn, the rows can differ from the ones on screen.
+- The summary is not saved with the widget. It counts as one of your 10 requests a minute, and the audit log records who asked and on which connection, never rows or words.
+- A summary can be wrong. Check a number you mean to use against the chart.
+- While summaries are off, the reply says so in place of the button.
+
+The switch is **Allow summaries of results** under **Settings → AI provider**. It is off until an admin turns it on: save the provider first, then turn it on and press **Save**. Changing the provider's kind or address turns it off again.
 
 ### The AI provider and its models
 

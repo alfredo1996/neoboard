@@ -67,7 +67,11 @@ const {
 } = vi.hoisted(() => ({
   editorInsert: vi.fn(),
   /** The chat's request and the connection's terms (#2845). */
-  chatMock: { ask: vi.fn(), ontology: undefined as unknown },
+  chatMock: {
+    ask: vi.fn(),
+    summary: vi.fn(),
+    ontology: undefined as unknown,
+  },
   dismiss: {} as Record<string, ((e?: unknown) => void) | undefined>,
   /** The chart-type picker's props, as the user reaches them. */
   selector: {} as Partial<ChartTypeSelectProps & ConnectionSelectProps>,
@@ -81,6 +85,7 @@ const {
     previewOptions?: unknown;
     provider?: boolean;
     models?: { id: string; name: string }[];
+    summaries?: boolean;
   },
   /** What useConnectors answers. One object, so `data` keeps its identity
    *  across renders as TanStack's does. */
@@ -437,6 +442,8 @@ vi.mock("@/hooks/use-widget-templates", () => ({
 vi.mock("@/hooks/use-generate-query", () => ({
   useDescribeAvailable: () => ({ data: seed.provider ?? false }),
   useOfferedModels: () => ({ data: seed.models ?? [], refetch: vi.fn() }),
+  useSummariesAllowed: () => ({ data: seed.summaries }),
+  askSummary: chatMock.summary,
   generateQuery: vi.fn(),
   askChart: chatMock.ask,
   tooLargeMessage: (n: number) => `${n.toLocaleString("en-US")} terms`,
@@ -2224,4 +2231,134 @@ describe("WidgetEditorModal — the chat's wiring (#2845)", () => {
       "clicked",
     ]);
   });
+});
+
+describe("WidgetEditorModal — what the Summarise button is wired to (#2852)", () => {
+  const OFF =
+    "Summaries are off. An admin can turn them on in Settings → AI provider.";
+  const button = () => screen.queryByRole("button", { name: "Summarise" });
+
+  beforeEach(() => {
+    useWidgetEditorStore.getState().resetForAdd();
+    seed.provider = true;
+    seed.summaries = true;
+    preview.realAutoPreview = true;
+    preview.mutate.mockReset();
+    preview.mutate.mockImplementation((_input, opts) =>
+      opts?.onSuccess?.({ data: [{ year: 1999, count: 3 }] }),
+    );
+    chatMock.ask.mockReset();
+    chatMock.ask.mockResolvedValue({
+      chart: "bar",
+      query: "AI QUERY",
+      says: "S.",
+      terms: [],
+    });
+    chatMock.summary.mockReset();
+    chatMock.summary.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => {
+    seed.provider = undefined;
+    seed.summaries = undefined;
+    preview.realAutoPreview = false;
+  });
+
+  const open = (database?: string) =>
+    render(
+      <WidgetEditorModal
+        open
+        onOpenChange={vi.fn()}
+        mode="edit"
+        widget={
+          {
+            id: "w-sum",
+            chartType: "table",
+            connectionId: "c1",
+            query: "SELECT 1",
+            ...(database && { database }),
+          } as never
+        }
+        connections={[
+          {
+            id: "c1",
+            name: "PostgreSQL",
+            type: "postgresql",
+            allowPerCardDb: true,
+            visibility: "private",
+            isOwner: true,
+            displayAddress: null,
+            widgetCount: 0,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ]}
+        onSave={vi.fn()}
+      />,
+    );
+  async function ask() {
+    const box = screen.getByRole("textbox", { name: "Ask for a chart" });
+    fireEvent.change(box, { target: { value: "movies" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+  }
+  /** A drawn reply for the query the editor holds, without asking for one. */
+  const seedDrawn = () =>
+    act(() =>
+      useWidgetEditorStore.setState({
+        chat: [
+          {
+            id: 1,
+            words: "movies",
+            reply: {
+              kind: "drawn",
+              chart: "table",
+              query: useWidgetEditorStore.getState().query,
+              says: "S.",
+              terms: [],
+              rows: 1,
+              truncated: false,
+            },
+          },
+        ],
+      }),
+    );
+
+  it("asks for the reply's summary on a press", async () => {
+    open();
+    await ask();
+    fireEvent.click(button()!);
+    expect(chatMock.summary.mock.calls[0][0]).toMatchObject({
+      query: "AI QUERY",
+    });
+  });
+
+  it("withdraws it once the editor holds another query", async () => {
+    open();
+    await ask();
+    expect(button()).not.toBeNull();
+    act(() => useWidgetEditorStore.getState().setQuery("edited"));
+    expect(button()).toBeNull();
+  });
+
+  it.each([
+    ["the connection's default database", undefined, true],
+    ["a database of the widget's own", "sales", false],
+  ])("offers it on %s: %s %s", (_, database, offered) => {
+    open(database);
+    seedDrawn();
+    expect(button() !== null).toBe(offered);
+  });
+
+  it.each([true, false])(
+    "shows neither button nor line with no provider (switch %s)",
+    (summaries) => {
+      seed.provider = false;
+      seed.summaries = summaries;
+      open();
+      seedDrawn();
+      expect(button()).toBeNull();
+      expect(screen.queryByText(OFF, { exact: true })).toBeNull();
+    },
+  );
 });

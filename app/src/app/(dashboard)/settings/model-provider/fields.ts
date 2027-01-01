@@ -46,6 +46,8 @@ export interface Saved {
   model: string;
   /** The models ticked for the chat, the default first (#2854). */
   models?: ModelChoice[];
+  /** Summaries of results may be sent rows (#2852). */
+  allowSummaries?: boolean;
   hasKey: boolean;
   keyReadable: boolean;
   updatedByName: string | null;
@@ -59,6 +61,7 @@ export interface Draft {
   apiKey: string;
   model: string;
   models: ModelChoice[];
+  allowSummaries: boolean;
 }
 
 export const emptyDraft = (): Draft => ({
@@ -67,6 +70,7 @@ export const emptyDraft = (): Draft => ({
   apiKey: "",
   model: "",
   models: [],
+  allowSummaries: false,
 });
 
 export const draftFrom = (data: ProviderData): Draft =>
@@ -77,6 +81,7 @@ export const draftFrom = (data: ProviderData): Draft =>
         apiKey: "",
         model: data.model,
         models: data.models ?? [],
+        allowSummaries: !!data.allowSummaries,
       }
     : emptyDraft();
 
@@ -146,6 +151,7 @@ export function isDirty(data: ProviderData, d: Draft): boolean {
     d.baseUrl !== (data.baseUrl ?? "") ||
     d.model !== data.model ||
     ticks(d.models) !== ticks(data.models) ||
+    d.allowSummaries !== !!data.allowSummaries ||
     d.apiKey !== ""
   );
 }

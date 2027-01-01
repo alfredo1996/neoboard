@@ -26,6 +26,8 @@ export interface ReadQueryInput {
   priority: QueryPriority;
   requestId?: string;
   signal?: AbortSignal;
+  /** Keep a database's error text out of the query log (#2852). */
+  hideErrorText?: boolean;
 }
 
 /**
@@ -50,6 +52,7 @@ export async function runReadQuery(input: ReadQueryInput) {
 
   const metadata: Record<string, unknown> = { priority: input.priority };
   if (input.requestId) metadata.requestId = input.requestId;
+  if (input.hideErrorText) metadata.hideErrorText = true;
 
   const ctx: QueryContext = {
     query: input.query,

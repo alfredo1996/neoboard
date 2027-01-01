@@ -310,6 +310,127 @@ describe("AskAi: the model picker (#2854)", () => {
   });
 });
 
+describe("AskAi: the Summarise button (#2852)", () => {
+  const OFF =
+    "Summaries are off. An admin can turn them on in Settings → AI provider.";
+  const drawn = (rows = 1_000, truncated = false): ChatReply => ({
+    ...written,
+    kind: "drawn",
+    rows,
+    truncated,
+  });
+  const button = () => screen.queryByRole("button", { name: "Summarise" });
+
+  it("offers it under the last reply only, and asks on the press alone", () => {
+    const onSummarise = vi.fn();
+    const turns = [turn(drawn(), 1), turn(drawn(), 2)];
+    show({ turns, summaries: true, canSummarise: true, onSummarise });
+    expect(screen.queryByText(OFF)).toBeNull();
+    expect(onSummarise).not.toHaveBeenCalled();
+    fireEvent.click(button()!);
+    expect(onSummarise).toHaveBeenCalledWith(turns[1]);
+  });
+
+  it("shows the one line instead while the switch is off", () => {
+    show({ turns: [turn(drawn())], summaries: false, canSummarise: true });
+    expect(screen.getByText(OFF)).toBeDefined();
+    expect(button()).toBeNull();
+  });
+
+  it("says beside the button that a press sends rows", () => {
+    show({ turns: [turn(drawn())], summaries: true, canSummarise: true });
+    const line = screen.getByText("Sends up to 200 rows to your AI provider", {
+      exact: true,
+    });
+    expect(button()!.getAttribute("aria-describedby")).toBe(line.id);
+    expect(line.id).not.toBe("");
+  });
+
+  it("says once that summaries are off, after a press found them off", () => {
+    const failed = {
+      ...turn(drawn()),
+      summary: { kind: "failed" as const, message: OFF },
+    };
+    show({ turns: [failed], summaries: false, canSummarise: true });
+    expect(screen.getAllByText(OFF)).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<AskAiProps>]>([
+    ["no answer about the switch", { canSummarise: true }],
+    ["rows that are not current", { summaries: true, canSummarise: false }],
+  ])("shows neither with %s", (_, over) => {
+    show({ turns: [turn(drawn())], ...over });
+    expect(button()).toBeNull();
+    expect(screen.queryByText(OFF)).toBeNull();
+  });
+
+  it("says in the footnote that only the press sends rows", () => {
+    const { container, rerender, props } = show({ summaries: true });
+    expect(container.textContent).toContain(
+      "Never filter values, and rows only when you press Summarise.",
+    );
+    rerender(<AskAi {...props} summaries={false} />);
+    expect(container.textContent).not.toContain("press Summarise");
+  });
+
+  const done = (sent: number, cut: boolean, cellsCut = false) => ({
+    kind: "done" as const,
+    text: "Mostly the nineties.",
+    sent,
+    cut,
+    cellsCut,
+  });
+  it.each([
+    [
+      drawn(),
+      done(200, true),
+      "Sent the first 200 of 1,000 rows to your AI provider",
+    ],
+    [
+      drawn(1_000, true),
+      done(200, true),
+      "Sent the first 200 of more than 1,000 rows to your AI provider",
+    ],
+    [drawn(37), done(37, false), "Sent all 37 rows"],
+    [drawn(1), done(1, false), "Sent 1 row"],
+    [
+      drawn(50, true),
+      done(50, true),
+      "Sent the first 50 rows to your AI provider",
+    ],
+    [
+      drawn(3),
+      done(3, false, true),
+      "Sent all 3 rows. Cells longer than 200 characters were cut.",
+    ],
+  ])("says what was sent", (reply, summary, line) => {
+    show({
+      turns: [{ ...turn(reply), summary }],
+      summaries: true,
+      canSummarise: true,
+    });
+    expect(screen.getByText("Mostly the nineties.")).toBeDefined();
+    expect(screen.getByText(line, { exact: true })).toBeDefined();
+    expect(button()).toBeNull();
+  });
+
+  it("waits, and offers the button again after a failure", () => {
+    const at = (summary: ChatTurn["summary"]) => ({
+      turns: [{ ...turn(drawn()), summary }],
+      summaries: true,
+      canSummarise: true,
+    });
+    const { rerender, props } = show(at({ kind: "asking" }));
+    expect(screen.getByText("Summarising…")).toBeDefined();
+    expect(button()).toBeNull();
+    rerender(
+      <AskAi {...props} {...at({ kind: "failed", message: "No answer." })} />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("No answer.");
+    expect(button()).not.toBeNull();
+  });
+});
+
 describe("AskAi: names in the picker (#2854)", () => {
   it("shows the id beside a name two models share, and titles each option", async () => {
     const user = userEvent.setup();
