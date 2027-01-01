@@ -1,7 +1,16 @@
 // @vitest-environment node
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import {
   completeWith,
   listModelsWith,
@@ -11,6 +20,7 @@ import {
 
 /** A stub model server: each test sets how it answers the next request. */
 let server: Server;
+let origin: string;
 let base: string;
 let reply: (
   req: IncomingMessage,
@@ -23,14 +33,34 @@ let reply: (
   bodyDelayMs?: number;
 };
 let seen: { url?: string; auth?: string; body?: string } = {};
+/** Requests an earlier test left behind, refused by the stub. */
+let dropped = 0;
+
+/**
+ * A request a test gave up on can be read by the stub after that test ended,
+ * and would then use the next test's `reply` (#2878). So each test has its own
+ * path, and the stub answers only the current one.
+ */
+let test = 0;
+const ownPath = () => `/test-${test}`;
+function startTest() {
+  test++;
+  base = `${origin}${ownPath()}`;
+  process.env.ANTHROPIC_BASE_URL = base;
+}
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      if (!req.url?.startsWith(`${ownPath()}/`)) {
+        dropped++;
+        req.socket.destroy();
+        return;
+      }
       seen = {
-        url: req.url,
+        url: req.url.slice(ownPath().length),
         auth: req.headers.authorization,
         body,
       };
@@ -46,15 +76,16 @@ beforeAll(async () => {
     });
   });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  process.env.ANTHROPIC_BASE_URL = base;
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
+beforeEach(startTest);
 afterAll(() => {
   server.close();
   delete process.env.ANTHROPIC_BASE_URL;
 });
 afterEach(() => {
   seen = {};
+  dropped = 0;
 });
 
 const compat = (over: Partial<ProviderConfig> = {}): ProviderConfig => ({
@@ -88,6 +119,31 @@ const okAnthropic = {
     usage: { input_tokens: 1, output_tokens: 1 },
   },
 };
+
+/** The caller's deadline passing, when the test says and not when a clock does. */
+const timeOut = (ctl: AbortController) =>
+  ctl.abort(new DOMException("deadline passed", "TimeoutError"));
+
+/** Runs `then` once, on the turn after fetch reports `event`. */
+function onceFetch(event: string, then: () => void) {
+  const hook = () => {
+    unsubscribe(event, hook);
+    setImmediate(then);
+  };
+  subscribe(event, hook);
+}
+
+/** An Anthropic listing in two pages, for `reply`. */
+function twoPages() {
+  let page = 0;
+  return () =>
+    ++page === 1
+      ? {
+          status: 200,
+          json: { data: [{ id: "one" }], has_more: true, last_id: "one" },
+        }
+      : { status: 200, json: { data: [{ id: "two" }], has_more: false } };
+}
 
 const failure = async (p: Promise<unknown>) =>
   p.then(
@@ -130,8 +186,12 @@ describe.each([
   });
 
   it("is a timeout when the caller's deadline passes first", async () => {
-    reply = () => ({ ...ok, delayMs: 500 });
-    const e = await failure(completeWith(cfg(), req, AbortSignal.timeout(50)));
+    const ctl = new AbortController();
+    reply = () => {
+      timeOut(ctl);
+      return { ...ok, delayMs: 500 };
+    };
+    const e = await failure(completeWith(cfg(), req, ctl.signal));
     expect(e).toMatchObject({ code: "timeout" });
   });
 
@@ -209,9 +269,10 @@ describe("completeWith — openai-compatible wire format", () => {
 
   it("is a timeout when the deadline passes while the body is arriving", async () => {
     reply = () => ({ status: 200, raw: "{}", bodyDelayMs: 500 });
-    const e = await failure(
-      completeWith(compat(), req, AbortSignal.timeout(100)),
-    );
+    const ctl = new AbortController();
+    // The client has the headers and is waiting for the body.
+    onceFetch("undici:request:headers", () => timeOut(ctl));
+    const e = await failure(completeWith(compat(), req, ctl.signal));
     expect(e).toBeInstanceOf(ProviderError);
     expect(e).toMatchObject({ code: "timeout" });
   });
@@ -289,8 +350,8 @@ describe("completeWith — anthropic wire format", () => {
 });
 
 describe("listModelsWith (#2854)", () => {
-  const list = (config: ProviderConfig, ms = 2_000) =>
-    listModelsWith(config, AbortSignal.timeout(ms));
+  const list = (config: ProviderConfig) =>
+    listModelsWith(config, AbortSignal.timeout(2_000));
 
   it.each([
     [
@@ -347,27 +408,28 @@ describe("listModelsWith (#2854)", () => {
   });
 
   it.each([
-    ["openai-compatible", compat, { status: 404 }, 2_000, "model"],
-    ["anthropic", anthropic, { status: 404 }, 2_000, "model"],
-    ["openai-compatible", compat, { status: 200, delayMs: 300 }, 30, "timeout"],
-    ["anthropic", anthropic, { status: 200, delayMs: 300 }, 30, "timeout"],
-    ["openai-compatible", compat, { status: 401 }, 2_000, "auth"],
-    ["anthropic", anthropic, { status: 401 }, 2_000, "auth"],
-  ])(
-    "%s: %#, a failure never carries the key",
-    async (_k, make, r, ms, code) => {
-      reply = () => ({
+    ["openai-compatible", compat, { status: 404 }, "model"],
+    ["anthropic", anthropic, { status: 404 }, "model"],
+    ["openai-compatible", compat, { status: 200, delayMs: 300 }, "timeout"],
+    ["anthropic", anthropic, { status: 200, delayMs: 300 }, "timeout"],
+    ["openai-compatible", compat, { status: 401 }, "auth"],
+    ["anthropic", anthropic, { status: 401 }, "auth"],
+  ])("%s: %#, a failure never carries the key", async (_k, make, r, code) => {
+    const ctl = new AbortController();
+    reply = () => {
+      if (code === "timeout") timeOut(ctl);
+      return {
         ...r,
         json: { error: { message: "sk-secret sk-ant-secret" } },
-      });
-      const e = await failure(list(make(), ms));
-      expect(e).toBeInstanceOf(ProviderError);
-      expect(e?.code).toBe(code);
-      expect(`${e?.message} ${e?.stack} ${JSON.stringify(e)}`).not.toMatch(
-        /sk-(ant-)?secret/,
-      );
-    },
-  );
+      };
+    };
+    const e = await failure(listModelsWith(make(), ctl.signal));
+    expect(e).toBeInstanceOf(ProviderError);
+    expect(e?.code).toBe(code);
+    expect(`${e?.message} ${e?.stack} ${JSON.stringify(e)}`).not.toMatch(
+      /sk-(ant-)?secret/,
+    );
+  });
 });
 
 describe("listModelsWith: what is passed on (#2854)", () => {
@@ -426,16 +488,22 @@ describe("listModelsWith: what is passed on (#2854)", () => {
   });
 
   it("anthropic: reads every page", async () => {
-    let page = 0;
-    reply = () =>
-      ++page === 1
-        ? {
-            status: 200,
-            json: { data: [{ id: "one" }], has_more: true, last_id: "one" },
-          }
-        : { status: 200, json: { data: [{ id: "two" }], has_more: false } };
+    reply = twoPages();
     expect(await list(anthropic())).toEqual([{ id: "one" }, { id: "two" }]);
     expect(seen.url).toContain("after_id=one");
+  });
+
+  it("a request abandoned before the stub read it does not use the next test's reply", async () => {
+    reply = () => ({ status: 200, json: { data: [] } });
+    const ctl = new AbortController();
+    // Written by fetch, not yet read by the stub: the order a busy runner gave.
+    onceFetch("undici:client:sendHeaders", () => ctl.abort());
+    await failure(listModelsWith(anthropic(), ctl.signal));
+    startTest(); // what `beforeEach` does between two tests
+    reply = twoPages();
+    expect(await list(anthropic())).toEqual([{ id: "one" }, { id: "two" }]);
+    // The stale request did reach the stub, so the line above proves something.
+    await expect.poll(() => dropped).toBe(1);
   });
 
   it.each([
@@ -444,9 +512,11 @@ describe("listModelsWith: what is passed on (#2854)", () => {
   ])(
     "%s: the caller's own abort is not a provider failure",
     async (_k, make) => {
-      reply = () => ({ status: 200, delayMs: 300, json: { data: [] } });
       const ctl = new AbortController();
-      setTimeout(() => ctl.abort(), 30);
+      reply = () => {
+        ctl.abort();
+        return { status: 200, delayMs: 300, json: { data: [] } };
+      };
       const e = await failure(listModelsWith(make(), ctl.signal));
       expect(e).not.toBeNull();
       expect(e).not.toBeInstanceOf(ProviderError);
