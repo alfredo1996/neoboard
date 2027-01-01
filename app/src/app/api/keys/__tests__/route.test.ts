@@ -394,7 +394,7 @@ describe("POST /api/keys", () => {
     const res = await POST(makeRequest({ name: "Key", expiresAt }));
     expect(res.status).toBe(201);
     expect(capturedValues).not.toBeNull();
-    expect(capturedValues!.expiresAt).toBeInstanceOf(Date);
+    expect(capturedValues!.expiresAt).toEqual(new Date(expiresAt));
   });
 
   it("stores tenantId from session", async () => {
