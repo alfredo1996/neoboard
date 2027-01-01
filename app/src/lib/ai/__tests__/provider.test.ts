@@ -11,6 +11,7 @@ import {
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
+import { once } from "node:events";
 import {
   completeWith,
   listModelsWith,
@@ -120,15 +121,21 @@ const okAnthropic = {
   },
 };
 
+/** The reason the platform itself gives when a deadline passes. */
+let deadlinePassed: unknown;
+beforeAll(async () => {
+  const deadline = AbortSignal.timeout(0);
+  await once(deadline, "abort");
+  deadlinePassed = deadline.reason;
+});
 /** The caller's deadline passing, when the test says and not when a clock does. */
-const timeOut = (ctl: AbortController) =>
-  ctl.abort(new DOMException("deadline passed", "TimeoutError"));
+const timeOut = (ctl: AbortController) => ctl.abort(deadlinePassed);
 
-/** Runs `then` once, on the turn after fetch reports `event`. */
+/** Runs `then` once, as fetch reports `event`: `then` picks its own turn. */
 function onceFetch(event: string, then: () => void) {
   const hook = () => {
     unsubscribe(event, hook);
-    setImmediate(then);
+    then();
   };
   subscribe(event, hook);
 }
@@ -271,7 +278,8 @@ describe("completeWith — openai-compatible wire format", () => {
     reply = () => ({ status: 200, raw: "{}", bodyDelayMs: 500 });
     const ctl = new AbortController();
     // The client has the headers and is waiting for the body.
-    onceFetch("undici:request:headers", () => timeOut(ctl));
+    // The next turn, so `res.json()` has started when the abort arrives.
+    onceFetch("undici:request:headers", () => setImmediate(timeOut, ctl));
     const e = await failure(completeWith(compat(), req, ctl.signal));
     expect(e).toBeInstanceOf(ProviderError);
     expect(e).toMatchObject({ code: "timeout" });
@@ -493,19 +501,6 @@ describe("listModelsWith: what is passed on (#2854)", () => {
     expect(seen.url).toContain("after_id=one");
   });
 
-  it("a request abandoned before the stub read it does not use the next test's reply", async () => {
-    reply = () => ({ status: 200, json: { data: [] } });
-    const ctl = new AbortController();
-    // Written by fetch, not yet read by the stub: the order a busy runner gave.
-    onceFetch("undici:client:sendHeaders", () => ctl.abort());
-    await failure(listModelsWith(anthropic(), ctl.signal));
-    startTest(); // what `beforeEach` does between two tests
-    reply = twoPages();
-    expect(await list(anthropic())).toEqual([{ id: "one" }, { id: "two" }]);
-    // The stale request did reach the stub, so the line above proves something.
-    await expect.poll(() => dropped).toBe(1);
-  });
-
   it.each([
     ["openai-compatible", compat],
     ["anthropic", anthropic],
@@ -522,4 +517,30 @@ describe("listModelsWith: what is passed on (#2854)", () => {
       expect(e).not.toBeInstanceOf(ProviderError);
     },
   );
+});
+
+// Two real tests, so `beforeEach(startTest)` itself is what is proved. The
+// second needs the first, so it fails when run alone with `-t`.
+describe("a request a test left behind (#2878)", { shuffle: false }, () => {
+  it("is abandoned before the stub reads it", async () => {
+    reply = () => ({ status: 200, json: { data: [] } });
+    const ctl = new AbortController();
+    // Written by fetch, not yet read by the stub. A microtask, because a
+    // timer or an immediate can let the event loop read it first.
+    onceFetch("undici:client:sendHeaders", () =>
+      queueMicrotask(() => ctl.abort()),
+    );
+    expect(
+      await failure(listModelsWith(anthropic(), ctl.signal)),
+    ).not.toBeNull();
+  });
+
+  it("does not use the next test's reply", async () => {
+    reply = twoPages();
+    expect(
+      await listModelsWith(anthropic(), AbortSignal.timeout(5_000)),
+    ).toEqual([{ id: "one" }, { id: "two" }]);
+    // The stale request did reach the stub, so the line above proves something.
+    await expect.poll(() => dropped).toBe(1);
+  });
 });
