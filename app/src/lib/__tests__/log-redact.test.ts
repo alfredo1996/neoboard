@@ -578,6 +578,13 @@ describe("redactSecrets — quoted values under LOG_ANONYMIZE (#1949)", () => {
     },
     60_000,
   );
+
+  // #2869: an identity provider's reason reaches this from an unsigned request.
+  it("scrubs a 120 KB run of scheme characters before `://` in linear time", () => {
+    const message = "a.".repeat(60_000) + "://";
+    const ms = cpuMs(() => redactString(message));
+    expect(ms).toBeLessThan(200);
+  }, 60_000);
 });
 
 describe("redactSecrets — hostile shapes", () => {

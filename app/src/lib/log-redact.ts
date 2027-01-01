@@ -56,9 +56,12 @@ const REDACTED = "[REDACTED]";
  * Deliberately narrow: the userinfo may not contain `/`, whitespace or `@`,
  * so a URL *path* holding a colon and an at-sign ("https://h/a:b@c") is not
  * mistaken for credentials. Group 3 (the password) is dropped; groups 1 and 2
- * (scheme and username) are kept.
+ * (`://` and username) are kept.
+ *
+ * Anchored on `://`, not on the scheme before it: matching the scheme rescans
+ * from every word boundary, quadratic on `a.a.a.…://` (#2869).
  */
-const URI_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s/:@]+):([^\s/@]*)@/gi;
+const URI_CREDENTIALS = /(:\/\/)([^\s/:@]+):([^\s/@]*)@/g;
 
 /**
  * `PASSWORD 'literal'`, `IDENTIFIED BY "literal"`, `password='literal'`.
@@ -188,6 +191,20 @@ export function redactString(text: string): string {
       .replace(ASSIGNED_PASSWORD, "$1$2***");
   }
   return out;
+}
+
+/**
+ * Text an identity provider sent, before it goes into a log line: scrubbed as
+ * `err.message` is, then capped, so a cut cannot unmask a password. A secret a
+ * provider writes into its own prose is not recognisable.
+ */
+export function providerText(
+  value: unknown,
+  anonymize: boolean,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const safe = redactString(value);
+  return (anonymize ? scrubQuotedValues(safe) : safe).slice(0, 500);
 }
 
 const UNREADABLE = "[unreadable error]";

@@ -96,8 +96,8 @@ Signing out ends the NeoBoard session only. The session at your identity provide
 
 The sign-in page says why.
 
-| Message                                 | Cause                                                                                                |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Your account is not allowed to sign in  | Auto-provision is off and the user has no account, or the account is disabled.                       |
-| The identity provider reported an error | The provider refused the request, or the user cancelled.                                             |
-| Sign-in failed                          | Anything else, such as a wrong client secret, issuer or redirect URI. The server log has the detail. |
+| Message                                 | Cause                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Your account is not allowed to sign in  | Auto-provision is off and the user has no account, or the account is disabled.                                                        |
+| The identity provider reported an error | The provider refused the request, or the user cancelled. The server log has the provider's reason, in an `sso_provider_refused` line. |
+| Sign-in failed                          | Anything else, such as a wrong client secret, issuer or redirect URI. The server log has the detail.                                  |
