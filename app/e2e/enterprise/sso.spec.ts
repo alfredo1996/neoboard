@@ -117,6 +117,30 @@ test("a mapped reader signs in through the identity provider and cannot open the
   }
 });
 
+test("a sign-in the identity provider refuses lands on the sign-in page with the reason", async ({
+  page,
+}) => {
+  idp.service.once("beforeAuthorizeRedirect", ({ url }) => {
+    url.searchParams.delete("code");
+    url.searchParams.set("error", "access_denied");
+    url.searchParams.set("error_description", "User is not assigned");
+  });
+
+  await page.goto("/login");
+  await page
+    .getByRole("button", { name: "Sign in with SSO", exact: true })
+    .click();
+
+  await expect(
+    page.getByText(
+      "The identity provider reported an error. Please try again.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?/);
+  expect(await sessionUser(page)).toBeUndefined();
+});
+
 test("an admin adds a provider with Enforce SSO, then removes it", async ({
   page,
   browser,

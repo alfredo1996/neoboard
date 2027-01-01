@@ -25,7 +25,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/logger", () => {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
-  return { logger: log, authLogger: log };
+  return { logger: log, authLogger: log, LOG_ANONYMIZE: false };
 });
 
 vi.mock("@/lib/auth/sso/provider-cache", () => ({

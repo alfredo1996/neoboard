@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { GET as authGet, POST as authPost } from "@/lib/auth/config";
 import { basePath, withBase } from "@/lib/base-path";
+import { providerText } from "@/lib/log-redact";
+import { authLogger, LOG_ANONYMIZE } from "@/lib/logger";
 
 /**
  * Next strips `basePath` before a route handler, and Auth.js matches and builds
@@ -20,5 +22,45 @@ function prefixed(req: NextRequest): NextRequest {
   return next;
 }
 
-export const GET = (req: NextRequest) => authGet(prefixed(req));
-export const POST = (req: NextRequest) => authPost(prefixed(req));
+/**
+ * Why the identity provider refused a sign-in. Auth.js drops its `error` and
+ * `error_description` before its logger sees them (#2869). Anyone can send
+ * this request, so nothing is looked up for it.
+ */
+async function logRefusal(req: NextRequest): Promise<void> {
+  const url = new URL(req.url);
+  const provider = /\/api\/auth\/callback\/([^/]+)/.exec(url.pathname)?.[1];
+  if (!provider) return;
+  let params = url.searchParams;
+  // `response_mode=form_post`: read a clone, Auth.js still needs the body.
+  const type = req.headers.get("content-type");
+  if (
+    req.method === "POST" &&
+    type?.includes("application/x-www-form-urlencoded")
+  ) {
+    const form = new URLSearchParams(await req.clone().text());
+    if (form.has("error")) params = form;
+  }
+  const error = params.get("error");
+  if (!error) return;
+  const text = (v: unknown) => providerText(v, LOG_ANONYMIZE);
+  authLogger.warn(
+    {
+      event: "sso_provider_refused",
+      provider: text(provider),
+      providerError: text(error),
+      providerErrorDescription: text(params.get("error_description")),
+    },
+    "sso_provider_refused",
+  );
+}
+
+export async function GET(req: NextRequest) {
+  await logRefusal(req);
+  return authGet(prefixed(req));
+}
+
+export async function POST(req: NextRequest) {
+  await logRefusal(req);
+  return authPost(prefixed(req));
+}

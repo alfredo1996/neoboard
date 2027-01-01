@@ -190,6 +190,20 @@ export function redactString(text: string): string {
   return out;
 }
 
+/**
+ * Text an identity provider sent, before it goes into a log line: scrubbed as
+ * `err.message` is, then capped, so a cut cannot unmask a password. A secret a
+ * provider writes into its own prose is not recognisable.
+ */
+export function providerText(
+  value: unknown,
+  anonymize: boolean,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const safe = redactString(value);
+  return (anonymize ? scrubQuotedValues(safe) : safe).slice(0, 500);
+}
+
 const UNREADABLE = "[unreadable error]";
 
 /** The error and its `cause` chain, each once. */
