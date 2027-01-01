@@ -11,7 +11,8 @@ import {
 import {
   askProvider,
   bodySchema,
-  modelNotOffered,
+  chosenModel,
+  MAX_QUERY,
   readSentence,
   refuse,
   refusedCall,
@@ -22,9 +23,6 @@ import {
 import { getProviderRow } from "@/lib/ai/store";
 import { usableConnections } from "@/lib/ontology/concepts";
 import { getCompatibleChartTypes } from "@/lib/plugin/chart-helpers";
-
-/** ponytail: ceiling on the query sent back; the Model already takes 36k. */
-const MAX_QUERY = 8_000;
 
 const chatSchema = bodySchema.extend({
   /** One of the ticked models (#2854); absent: the first ticked. */
@@ -43,19 +41,6 @@ const chatSchema = bodySchema.extend({
     .max(100, "The dashboard has too many filter names to send.")
     .default([]),
 });
-
-/**
- * The model that answers (#2854): the one asked for only if the tenant's admin
- * ticked it, else the first ticked. None ticked: the typed one (undefined).
- */
-async function chosenModel(tenantId: string, asked: string | undefined) {
-  const ticked = (await getProviderRow(tenantId))?.models ?? [];
-  const model = asked ?? ticked[0]?.id;
-  if (asked && !ticked.some((m) => m.id === asked)) {
-    return { refused: modelNotOffered() };
-  }
-  return { model };
-}
 
 /** The chart types this connection's connector can feed. */
 async function chartsOf(session: Session, connectionId: string) {
@@ -84,7 +69,8 @@ export async function POST(request: Request) {
 
     const refused = await refusedCall(session);
     if (refused) return refused;
-    const chosen = await chosenModel(session.tenantId, body.model);
+    const row = await getProviderRow(session.tenantId);
+    const chosen = chosenModel(row?.models ?? [], body.model);
     if (chosen.refused) return chosen.refused;
     const grounded = await sendableModel(session, connectionId);
     if (grounded.refused) return grounded.refused;

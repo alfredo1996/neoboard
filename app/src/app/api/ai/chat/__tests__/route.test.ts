@@ -287,6 +287,15 @@ describe("POST /api/ai/chat: the model asked for (#2854)", () => {
   });
 });
 
+describe("POST /api/ai/chat: the audit row (#2852)", () => {
+  // Only a request that carries rows is audited before the provider answers.
+  it("writes none when the provider fails", async () => {
+    m.complete.mockRejectedValue(new ProviderError("unreachable", "down"));
+    expect((await post(body())).status).toBe(502);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/ai/chat: the provider changes before the send (#2854)", () => {
   afterEach(() => vi.unstubAllGlobals());
 

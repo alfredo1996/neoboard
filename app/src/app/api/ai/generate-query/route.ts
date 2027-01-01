@@ -13,8 +13,8 @@ import {
 } from "@/lib/ai/sentence-route";
 
 /**
- * GET: is a provider saved, and which models does the chat offer (#2854)? For
- * any signed-in user; nothing else of the provider.
+ * GET: is a provider saved, which models does the chat offer (#2854), and may
+ * results be summarised (#2852)? For any signed-in user; nothing else of it.
  */
 export async function GET() {
   try {
@@ -22,6 +22,7 @@ export async function GET() {
     const row = await getProviderRow(tenantId);
     return apiSuccess({
       available: !!row,
+      summaries: !!row?.allowSummaries,
       models: (row?.models ?? []).map(({ id, name }) => ({
         id,
         name: name ?? id,

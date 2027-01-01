@@ -26,6 +26,14 @@ export class ModelProviderNotConfiguredError extends Error {
   }
 }
 
+/** Thrown when rows would go to a provider whose switch is off (#2852). */
+export class SummariesOffError extends Error {
+  constructor() {
+    super("Summaries are off.");
+    this.name = "SummariesOffError";
+  }
+}
+
 /** Thrown when the model named is no tick of the row it would be sent with. */
 export class ModelNotOfferedError extends Error {
   constructor() {
@@ -62,6 +70,8 @@ export const providerBodySchema = z
       // One tick each, where it was first ticked.
       .transform((list) => [...new Map(list.map((m) => [m.id, m])).values()])
       .optional(),
+    /** Summaries of results (#2852). Absent: left as saved, off when new. */
+    allowSummaries: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind !== "openai-compatible") return;
@@ -91,6 +101,7 @@ export async function getProviderRow(tenantId: string) {
       credentialsEncrypted: modelProviders.credentialsEncrypted,
       model: modelProviders.model,
       models: modelProviders.models,
+      allowSummaries: modelProviders.allowSummaries,
       updatedAt: modelProviders.updatedAt,
       updatedByName: users.name,
     })
@@ -163,16 +174,22 @@ export async function toConfig(c: {
  * (code `auth`, `model`, `unreachable`, `timeout`, ...) when the provider fails.
  * `model` replaces the typed one, and only if it is ticked on the very row it
  * is sent with: else `ModelNotOfferedError` (#2854).
+ *
+ * `sendingRows` marks a request that carries rows of data (#2852): it goes only
+ * if the very row it is sent with allows summaries, and it is called once, when
+ * nothing but the send is left.
  */
 export async function complete(
   system: string,
   prompt: string,
   signal: AbortSignal,
   model?: string,
+  sendingRows?: () => void,
 ): Promise<string> {
   const { tenantId } = await requireSession();
   const row = await getProviderRow(tenantId);
   if (!row) throw new ModelProviderNotConfiguredError();
+  if (sendingRows && !row.allowSummaries) throw new SummariesOffError();
   if (model !== undefined && !row.models.some((m) => m.id === model)) {
     throw new ModelNotOfferedError();
   }
@@ -182,6 +199,11 @@ export async function complete(
     apiKey: decryptKey(row.credentialsEncrypted),
     model: model ?? row.model,
   });
+  if (sendingRows) {
+    // A cancelled request sends nothing, so it must not say it did.
+    signal.throwIfAborted();
+    sendingRows();
+  }
   return completeWith(
     config,
     { system, prompt, maxTokens: COMPLETE_MAX_TOKENS },

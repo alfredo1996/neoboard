@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   askChart,
+  askSummary,
   DescribeError,
   useOfferedModels,
+  useSummariesAllowed,
 } from "@/hooks/use-generate-query";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useStoppable } from "./use-stoppable";
@@ -87,7 +89,8 @@ interface UseAskAiOptions {
  * The chat's half that acts (#2845): one request per question, the answer's
  * query run read-only through `/api/query`, then taken into the editor. A query
  * that is refused, waits for a filter or returns nothing changes nothing, and
- * neither does an answer to a query the person has changed since.
+ * neither does an answer to a query the person has changed since. A summary of
+ * a reply's rows (#2852) is asked only by `summarise`, on a press.
  */
 export function useAskAi({
   open,
@@ -102,8 +105,10 @@ export function useAskAi({
   const turns = useWidgetEditorStore((s) => s.chat);
   const run = useQueryExecution();
   const { models, model, pickModel, refetch } = useModelChoice();
+  const { data: summaries } = useSummariesAllowed(false);
   const stoppable = useStoppable(run.isPending, run.submittedAt);
   const [result, setResult] = useState<ShownRun>();
+  const summarising = useRef(new AbortController());
   const controller = useRef<AbortController | null>(null);
   const stopRun = useRef(run.stop);
   useEffect(() => {
@@ -120,6 +125,8 @@ export function useAskAi({
   useEffect(
     () => () => {
       stop();
+      summarising.current.abort();
+      summarising.current = new AbortController();
       setResult(undefined);
     },
     [open, connectionId, database, stop],
@@ -246,6 +253,65 @@ export function useAskAi({
       });
   }
 
+  /** The server runs the query again itself: no rows are sent from here. */
+  function summarise({ id, words, reply }: ChatTurn) {
+    if (reply.kind !== "drawn") return;
+    const { setChatSummary, chartType } = useWidgetEditorStore.getState();
+    const input = buildRunInput(reply.query);
+    if (!input) {
+      setChatSummary(id, {
+        kind: "failed",
+        message: "A filter the query uses has no value, so nothing was sent.",
+      });
+      return;
+    }
+    const { signal } = summarising.current;
+    setChatSummary(id, { kind: "asking" });
+    askSummary(
+      {
+        connectionId,
+        database,
+        chartType,
+        sentence: words,
+        query: reply.query,
+        ...(input.params && { params: input.params }),
+        ...(model && { model }),
+      },
+      signal,
+    )
+      .then(({ summary, sent, cut, cellsCut }) => {
+        if (signal.aborted) {
+          setChatSummary(id, undefined);
+          return;
+        }
+        setChatSummary(id, {
+          kind: "done",
+          text: summary,
+          sent,
+          cut,
+          cellsCut,
+        });
+      })
+      .catch((e: unknown) => {
+        if (signal.aborted) {
+          setChatSummary(id, undefined);
+          return;
+        }
+        const known = e instanceof DescribeError ? e : undefined;
+        // The ticks or the switch changed under an open editor.
+        if (
+          known?.reason === "model_not_offered" ||
+          known?.reason === "summaries_off"
+        ) {
+          void refetch();
+        }
+        setChatSummary(id, {
+          kind: "failed",
+          message: known?.message ?? "The rows could not be summarised.",
+        });
+      });
+  }
+
   function askAgain(turn: ChatTurn) {
     useWidgetEditorStore.getState().dropChatTurn(turn.id);
     ask(turn.words);
@@ -258,6 +324,8 @@ export function useAskAi({
     turns,
     ask,
     askAgain,
+    summaries,
+    summarise,
     stop,
     running: run.isPending,
     stoppable,

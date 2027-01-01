@@ -640,3 +640,129 @@ describe("the models offered in the chat (#2854)", () => {
     expect(screen.getByTitle("Solo (solo)")).toBeInTheDocument();
   });
 });
+
+describe("the summaries switch (#2852)", () => {
+  const box = () =>
+    screen.queryByRole("switch", { name: "Allow summaries of results" });
+  const save = () =>
+    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+  const put = (calls: ReturnType<typeof stub>) =>
+    calls.find((c) => c.method === "PUT")?.body;
+
+  it("is off for a saved provider, and turning it on saves it", async () => {
+    const calls = stub(SAVED);
+    await loaded();
+    expect(box()).not.toBeChecked();
+    fireEvent.click(box()!);
+    save();
+    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(true));
+  });
+
+  it("shows a switch that is on, and turns it off", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    expect(box()).toBeChecked();
+    fireEvent.click(box()!);
+    save();
+    await waitFor(() => expect(put(calls)?.allowSummaries).toBe(false));
+  });
+
+  it("has no switch before a provider is saved", async () => {
+    stub(NOT_SET);
+    await loaded();
+    expect(box()).toBeNull();
+  });
+
+  it("does not carry it to another endpoint", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    expect(box()).toBeNull();
+    type("Address", "http://localhost:11434/v1");
+    type("Model", "qwen");
+    save();
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  // Another admin may have turned it off since this page was opened.
+  it("is not sent by a save that did not flip it", async () => {
+    const calls = stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  it("is not carried by a switch flipped before the address changed", async () => {
+    const calls = stub({
+      ...SAVED,
+      kind: "openai-compatible",
+      baseUrl: "http://localhost:11434/v1",
+    });
+    await loaded();
+    fireEvent.click(box()!);
+    type("Address", "http://localhost:8000/v1");
+    expect(box()).toBeNull();
+    save();
+    await waitFor(() => expect(put(calls)).toBeDefined());
+    expect(put(calls)).not.toHaveProperty("allowSummaries");
+  });
+
+  it("follows the saved value for a switch left alone while a save ran", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const bodies: Record<string, unknown>[] = [];
+    // Another admin turns it off before this page's first save lands.
+    global.fetch = vi.fn(async (_: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        bodies.push(JSON.parse(String(init.body)));
+        if (bodies.length === 1) await gate;
+        return envelope({ success: true });
+      }
+      return envelope({ ...SAVED, allowSummaries: bodies.length === 0 });
+    }) as never;
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    type("Model", "claude-typed-meanwhile");
+    release();
+    await waitFor(() => expect(box()).not.toBeChecked());
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).not.toHaveProperty("allowSummaries");
+  });
+
+  it("keeps a switch flipped while a save ran, and sends it next", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const bodies: Record<string, unknown>[] = [];
+    global.fetch = vi.fn(async (_: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        bodies.push(JSON.parse(String(init.body)));
+        if (bodies.length === 1) await gate;
+        return envelope({ success: true });
+      }
+      return envelope({ ...SAVED, allowSummaries: false });
+    }) as never;
+    await loaded();
+    type("Model", "claude-y");
+    save();
+    fireEvent.click(box()!);
+    release();
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(box()).toBeChecked();
+    save();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1].allowSummaries).toBe(true);
+  });
+
+  it("brings the saved switch back with the saved kind", async () => {
+    stub({ ...SAVED, allowSummaries: true });
+    await loaded();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenAI-compatible/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Anthropic/ }));
+    expect(box()).toBeChecked();
+  });
+});

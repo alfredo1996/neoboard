@@ -1,6 +1,7 @@
 /**
  * What the routes that send a sentence to the model provider share: Describe
- * (#2418), the Build window's picks (#2663) and the editor chat (#2845).
+ * (#2418), the Build window's picks (#2663), the editor chat (#2845) and its
+ * summaries (#2852).
  * Server only.
  */
 import { z } from "zod";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/api/api-utils";
 import { auditRequest } from "@/lib/audit/audit";
 import { RateLimiter } from "@/lib/crypto/rate-limiter";
-import { ProviderError } from "@/lib/ai/provider";
+import { ProviderError, type ModelChoice } from "@/lib/ai/provider";
 import {
   complete,
   getProviderRow,
@@ -64,6 +65,9 @@ export const bodySchema = z.object({
 
 export type Session = Awaited<ReturnType<typeof requireSession>>;
 export type SentenceBody = z.infer<typeof bodySchema>;
+
+/** ponytail: ceiling on the query the chat takes; the Model already takes 36k. */
+export const MAX_QUERY = 8_000;
 
 /** The reason is what the editor words; no provider text ever travels. */
 export const refuse = (
@@ -121,6 +125,20 @@ export async function refusedCall({ userId, tenantId }: Session) {
   return undefined;
 }
 
+/**
+ * The model that answers (#2854): the one asked for only if the tenant's admin
+ * ticked it, else the first ticked. None ticked: the typed one (undefined).
+ */
+export function chosenModel(
+  ticked: readonly ModelChoice[],
+  asked: string | undefined,
+) {
+  if (asked && !ticked.some((m) => m.id === asked)) {
+    return { refused: modelNotOffered() };
+  }
+  return { model: asked ?? ticked[0]?.id };
+}
+
 /** The connection's Model as it is sent, or why it is not. */
 export async function sendableModel(session: Session, connectionId: string) {
   const model = await getGroundingModel(session, connectionId);
@@ -137,28 +155,43 @@ export async function sendableModel(session: Session, connectionId: string) {
 }
 
 /**
- * One completion, then its audit row: who and on what, never the sentence, the
- * prompt or the answer.
+ * One completion and its audit row: who and on what, never the sentence, the
+ * prompt or the answer. A summary carries rows (#2852), so its row is written
+ * before they leave: a provider that fails has still been sent them. `complete`
+ * calls for it only once the switch has let them go.
  */
 export async function askProvider(
   request: Request,
   { tenantId, userId }: Session,
   { system, prompt, model }: { system: string; prompt: string; model?: string },
-  details: { connectionId: string; chartType: string; as?: "picks" },
+  details: {
+    connectionId: string;
+    chartType: string;
+    as?: "picks" | "summary";
+  },
 ): Promise<string> {
   const timeout = AbortSignal.timeout(GENERATE_TIMEOUT_MS);
   const signal = request.signal
     ? AbortSignal.any([request.signal, timeout])
     : timeout;
-  const answer = await complete(system, prompt, signal, model);
-  auditRequest(request, {
-    tenantId,
-    userId,
-    action: "query.generate",
-    resourceType: "connection",
-    resourceId: details.connectionId,
-    details,
-  });
+  const audit = () =>
+    auditRequest(request, {
+      tenantId,
+      userId,
+      action: "query.generate",
+      resourceType: "connection",
+      resourceId: details.connectionId,
+      details,
+    });
+  const carriesRows = details.as === "summary";
+  const answer = await complete(
+    system,
+    prompt,
+    signal,
+    model,
+    carriesRows ? audit : undefined,
+  );
+  if (!carriesRows) audit();
   return answer;
 }
 
