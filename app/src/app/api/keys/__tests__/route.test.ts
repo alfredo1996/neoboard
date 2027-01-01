@@ -368,6 +368,11 @@ describe("POST /api/keys", () => {
       canWrite: true,
     });
 
+    // relative: the route refuses an expiry in the past (#2874)
+    const expiresAt = new Date(
+      Date.now() + 365 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+
     let capturedValues: Record<string, unknown> | null = null;
     const insertChain = {
       values: (vals: Record<string, unknown>) => {
@@ -379,16 +384,14 @@ describe("POST /api/keys", () => {
           {
             id: "k5",
             name: "Key",
-            expiresAt: "2027-01-01T00:00:00.000Z",
+            expiresAt,
             createdAt: new Date(),
           },
         ]),
     };
     mockDb.insert.mockReturnValue(insertChain);
 
-    const res = await POST(
-      makeRequest({ name: "Key", expiresAt: "2027-01-01T00:00:00.000Z" }),
-    );
+    const res = await POST(makeRequest({ name: "Key", expiresAt }));
     expect(res.status).toBe(201);
     expect(capturedValues).not.toBeNull();
     expect(capturedValues!.expiresAt).toBeInstanceOf(Date);
