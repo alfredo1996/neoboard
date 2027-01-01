@@ -519,10 +519,12 @@ describe("listModelsWith: what is passed on (#2854)", () => {
   );
 });
 
-// Two real tests, so `beforeEach(startTest)` itself is what is proved. The
-// second needs the first, so it fails when run alone with `-t`.
-describe("a request a test left behind (#2878)", { shuffle: false }, () => {
-  it("is abandoned before the stub reads it", async () => {
+describe("a request a test left behind (#2878)", () => {
+  // The earlier test, as a fixture so the one below also runs alone with `-t`:
+  // it takes a path and abandons a request before the stub reads it. The
+  // file's `beforeEach(startTest)` runs after it, and is what is proved.
+  beforeAll(async () => {
+    startTest();
     reply = () => ({ status: 200, json: { data: [] } });
     const ctl = new AbortController();
     // Written by fetch, not yet read by the stub. A microtask, because a
