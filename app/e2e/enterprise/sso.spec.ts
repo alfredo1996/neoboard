@@ -117,7 +117,7 @@ test("a mapped reader signs in through the identity provider and cannot open the
   }
 });
 
-test("a sign-in the identity provider refuses lands on the sign-in page with the reason", async ({
+test("a sign-in the identity provider refuses lands on the sign-in page with the provider-error message", async ({
   page,
 }) => {
   idp.service.once("beforeAuthorizeRedirect", ({ url }) => {

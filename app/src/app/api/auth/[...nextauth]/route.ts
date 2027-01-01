@@ -22,45 +22,44 @@ function prefixed(req: NextRequest): NextRequest {
   return next;
 }
 
+/** A path segment as sent, if it does not decode. */
+function decoded(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 /**
  * Why the identity provider refused a sign-in. Auth.js drops its `error` and
  * `error_description` before its logger sees them (#2869). Anyone can send
- * this request, so nothing is looked up for it.
+ * this request, so nothing is looked up for it and its body is not read: no
+ * provider here answers with `response_mode=form_post`.
  */
-async function logRefusal(req: NextRequest): Promise<void> {
+function logRefusal(req: NextRequest): void {
   const url = new URL(req.url);
   const provider = /\/api\/auth\/callback\/([^/]+)/.exec(url.pathname)?.[1];
-  if (!provider) return;
-  let params = url.searchParams;
-  // `response_mode=form_post`: read a clone, Auth.js still needs the body.
-  const type = req.headers.get("content-type");
-  if (
-    req.method === "POST" &&
-    type?.includes("application/x-www-form-urlencoded")
-  ) {
-    const form = new URLSearchParams(await req.clone().text());
-    if (form.has("error")) params = form;
-  }
-  const error = params.get("error");
-  if (!error) return;
+  const error = url.searchParams.get("error");
+  if (!provider || !error) return;
   const text = (v: unknown) => providerText(v, LOG_ANONYMIZE);
   authLogger.warn(
     {
       event: "sso_provider_refused",
-      provider: text(provider),
+      provider: text(decoded(provider)),
       providerError: text(error),
-      providerErrorDescription: text(params.get("error_description")),
+      providerErrorDescription: text(url.searchParams.get("error_description")),
     },
     "sso_provider_refused",
   );
 }
 
-export async function GET(req: NextRequest) {
-  await logRefusal(req);
+export function GET(req: NextRequest) {
+  logRefusal(req);
   return authGet(prefixed(req));
 }
 
-export async function POST(req: NextRequest) {
-  await logRefusal(req);
+export function POST(req: NextRequest) {
+  logRefusal(req);
   return authPost(prefixed(req));
 }

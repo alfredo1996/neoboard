@@ -56,9 +56,12 @@ const REDACTED = "[REDACTED]";
  * Deliberately narrow: the userinfo may not contain `/`, whitespace or `@`,
  * so a URL *path* holding a colon and an at-sign ("https://h/a:b@c") is not
  * mistaken for credentials. Group 3 (the password) is dropped; groups 1 and 2
- * (scheme and username) are kept.
+ * (`://` and username) are kept.
+ *
+ * Anchored on `://`, not on the scheme before it: matching the scheme rescans
+ * from every word boundary, quadratic on `a.a.a.…://` (#2869).
  */
-const URI_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s/:@]+):([^\s/@]*)@/gi;
+const URI_CREDENTIALS = /(:\/\/)([^\s/:@]+):([^\s/@]*)@/g;
 
 /**
  * `PASSWORD 'literal'`, `IDENTIFIED BY "literal"`, `password='literal'`.

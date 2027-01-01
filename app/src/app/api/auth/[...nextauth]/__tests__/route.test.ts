@@ -176,6 +176,16 @@ describe("a callback the identity provider refused (#2869)", () => {
     expect(refusals()[0].obj.providerErrorDescription).toBe(expected);
   });
 
+  it.each([
+    ["encoded", "postgres%3A%2F%2Fapp:hunter2@db", "postgres://app:***@db"],
+    ["malformed", "sso%E0%A4%A", "sso%E0%A4%A"],
+  ])("reads an %s provider id before the scrub", async (_n, id, expected) => {
+    // Auth.js's answer to such an id is its own.
+    await send(callback({ error: "access_denied" }, id)).catch(() => {});
+
+    expect(refusals()).toMatchObject([{ obj: { provider: expected } }]);
+  });
+
   it("scrubs and cuts the code and the provider id too", async () => {
     await send(
       callback(
@@ -190,21 +200,13 @@ describe("a callback the identity provider refused (#2869)", () => {
     expect(line.obj.providerError).not.toContain("hunter2");
   });
 
-  it("logs a refusal posted as a form, and Auth.js gets the same request", async () => {
+  it("never reads a posted body, and Auth.js gets the same request", async () => {
     const url = `${ORIGIN}/api/auth/callback/sso-acme`;
     const form = "error=access_denied&error_description=Consent+refused";
 
     await send(url, form);
 
-    expect(refusals()).toMatchObject([
-      {
-        obj: {
-          provider: "sso-acme",
-          providerError: "access_denied",
-          providerErrorDescription: "Consent refused",
-        },
-      },
-    ]);
+    expect(refusals()).toEqual([]);
     const [received] = seen.requests;
     expect([received.method, received.url]).toEqual(["POST", url]);
     expect(await received.text()).toBe(form);
